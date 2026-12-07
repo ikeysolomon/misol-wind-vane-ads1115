@@ -322,6 +322,30 @@ def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, mess
     assert message in capsys.readouterr().err
 
 
+def test_cli_reports_hardware_errors_in_one_line(tmp_path):
+    def missing_bus(args):
+        raise FileNotFoundError(2, "No such file or directory: '/dev/i2c-1'")
+    out = io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=missing_bus, out=out) == 1
+    assert "Can't open the ADC" in out.getvalue()
+
+    class NaNADC(FakeADC):
+        def read_voltage(self, channel):
+            return float("nan")
+    out = io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda a: NaNADC({}), out=out) == 1
+    assert "Read failed" in out.getvalue()
+
+
+def test_cli_calibrate_checks_the_output_path_before_prompting(tmp_path):
+    out = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(tmp_path / "missing" / "v.json")],
+                    adc_factory=lambda a: pytest.fail("ADC opened"),
+                    input_fn=lambda p: pytest.fail("prompted"), out=out)
+    assert code == 1
+    assert "Can't write" in out.getvalue()
+
+
 def test_cli_read_reports_an_unusable_table_file(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text('{"entries": [{"heading_deg": 0}]}')

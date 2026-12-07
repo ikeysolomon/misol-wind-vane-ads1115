@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-from .ads1115 import ADS1115, GAINS
+from .ads1115 import ADS1115, GAINS, ADS1115Error
 from .vane import (
     DEFAULT_CALIBRATION_SAMPLES,
     DEFAULT_MIN_SEPARATION,
@@ -223,13 +223,32 @@ def main(
     if args.command == "table":
         return cmd_table(args, out)
 
-    adc = adc_factory(args)
+    if args.command == "calibrate":
+        # Fail now rather than after the whole 16-position procedure.
+        existed = args.output.exists()
+        try:
+            with open(args.output, "a"):
+                pass
+            if not existed:
+                args.output.unlink()
+        except OSError as error:
+            out.write(f"Can't write {args.output}: {error}\n")
+            return 1
+
+    try:
+        adc = adc_factory(args)
+    except (ADS1115Error, OSError) as error:
+        out.write(f"Can't open the ADC: {error}\n")
+        return 1
     try:
         if args.command == "read":
             return cmd_read(args, adc, out, sleep)
         return cmd_calibrate(args, adc, out, input_fn)
     except KeyboardInterrupt:
         return 130
+    except (ADS1115Error, OSError, RuntimeError) as error:
+        out.write(f"Read failed: {error}\n")
+        return 1
     finally:
         close = getattr(adc, "close", None)
         if close is not None:
