@@ -169,6 +169,20 @@ def test_read_average_skips_faulty_samples():
     assert vane.read_average(4) == pytest.approx(0.0, abs=1e-9)
 
 
+@pytest.mark.parametrize("kwargs, name", [
+    ({"samples": 0}, "samples"),
+    ({"samples": -5}, "samples"),
+    ({"samples": 2.0}, "samples"),
+    ({"samples": True}, "samples"),
+    ({"samples": 2, "interval": -1.0}, "interval"),
+    ({"samples": 2, "interval": math.nan}, "interval"),
+])
+def test_read_average_rejects_invalid_arguments(kwargs, name):
+    vane = WindVane(FakeADC({0: vane_voltage(0.0)}))
+    with pytest.raises(ValueError, match=name):
+        vane.read_average(**kwargs)
+
+
 def test_compass_point_boundaries():
     assert compass_point(11.24) == "N"
     assert compass_point(11.25) == "NNE"

@@ -267,7 +267,16 @@ class WindVane:
         )
 
     def read_average(self, samples: int, sleep=None, interval: float = 0.0) -> Optional[float]:
-        """Return the circular mean of ``samples`` good readings, or None if none were good."""
+        """Return the circular mean of ``samples`` good readings, or None if none were good.
+
+        ``samples`` must be a whole number of at least 1 and ``interval`` a finite
+        number of seconds, 0 or more; anything else raises ValueError.
+        """
+        if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1:
+            raise ValueError(f"samples must be a whole number of at least 1, not {samples!r}")
+        interval = finite_number(interval, "interval")
+        if interval < 0:
+            raise ValueError(f"interval must not be negative, not {interval!r}")
         headings = []
         for index in range(samples):
             reading = self.read()

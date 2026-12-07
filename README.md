@@ -87,7 +87,7 @@ with ADS1115(bus=1, address=0x48) as adc:
     vane = WindVane(adc, channel=0, supply_channel=1)   # supply_channel=None without the A1 jumper
     reading = vane.read()
     print(reading.heading_deg, reading.compass, reading.fault)
-    print(vane.read_average(samples=8))                 # circular mean in degrees, or None
+    print(vane.read_average(samples=8))                 # circular mean in degrees; None if every sample faulted
 ```
 
 `reading.fault` reports an open or shorted vane. A reading the ADC itself gets
