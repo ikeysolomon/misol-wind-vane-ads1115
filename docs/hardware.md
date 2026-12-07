@@ -75,6 +75,32 @@ its `+` pin lets the code measure the rail on every reading (`--supply-channel
 1`), which removes this error. `misol-vane table` prints the tolerance for your
 pull-up.
 
+### Power consumption
+
+The vane has no powered electronics, but the divider still draws current:
+current flows from VCC through the 10 kΩ pull-up and the vane's selected
+resistance to GND. The ADS1115 input itself is high impedance; it does not
+provide the excitation current. With the nominal table, the divider draws
+about 25–309 µA at 3.3 V, or 38–468 µA at 5 V, depending on vane direction.
+The largest draw is at ESE (688 Ω); the smallest is at W (120 kΩ). That is
+about 0.08–1.02 mW at 3.3 V.
+
+The ADS1115's own conversion current is small by comparison. In single-shot
+mode it powers down between conversions. At the configured 128 samples per
+second, one conversion takes about 8 ms; at one reading per second, the
+converter's average current is only a few microamps, rather than its roughly
+150 µA while converting continuously. The I²C pull-ups add little at that
+reading rate.
+
+These figures describe the divider and ADC, not necessarily the complete
+DFRobot breakout. A power LED or regulator on a particular board revision can
+draw more than the sensor circuit, so measure the module's supply current if
+you need an accurate system budget. For a Raspberry Pi, an extra milliwatt is
+negligible beside the computer's own consumption. For a battery-powered build,
+the divider is the main load to address: switching its supply on only while
+taking a reading can reduce its average draw, but requires coordinating the
+switched rail, ADC reading and supply-ratio measurement.
+
 ## Address and cascading
 
 The board's ADDR switch selects 0x48 (default) or 0x49. Two boards can share
