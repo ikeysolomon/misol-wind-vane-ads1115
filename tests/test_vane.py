@@ -121,6 +121,26 @@ def test_dead_supply_channel_raises():
         WindVane(FakeADC({0: 1.0, 1: 0.0}), supply_channel=1).read()
 
 
+@pytest.mark.parametrize("vane_volts, supply_volts, where", [
+    (math.nan, 3.3, "vane channel 0"),
+    (math.inf, 3.3, "vane channel 0"),
+    (-math.inf, 3.3, "vane channel 0"),
+    (1.0, math.nan, "supply channel 1"),
+    (1.0, math.inf, "supply channel 1"),
+])
+def test_non_finite_adc_reading_is_not_decoded_as_a_direction(vane_volts, supply_volts, where):
+    vane = WindVane(FakeADC({0: vane_volts, 1: supply_volts}), supply_channel=1)
+    with pytest.raises(RuntimeError, match=where):
+        vane.read()
+
+
+def test_match_rejects_a_non_finite_ratio():
+    table = DirectionTable.from_resistances()
+    for ratio in (math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="ratio"):
+            table.match(ratio)
+
+
 def test_supply_channel_must_differ_from_vane_channel():
     with pytest.raises(ValueError):
         WindVane(FakeADC({}), channel=1, supply_channel=1)
@@ -360,6 +380,11 @@ def test_library_rejects_non_finite_values_with_value_error(build, name):
 def test_divider_ratio_allows_a_short():
     assert divider_ratio(0, 10_000) == 0.0
     assert divider_ratio(1_000, 10_000) == pytest.approx(1 / 11)
+
+
+def test_divider_ratio_does_not_overflow_for_huge_finite_values():
+    assert divider_ratio(1e308, 1e308) == 0.5
+    assert divider_ratio(1e-300, 1e308) == 0.0
 
 
 def test_cli_read_accepts_zero_interval():

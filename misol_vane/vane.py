@@ -85,7 +85,10 @@ def divider_ratio(resistance_ohms: float, pullup_ohms: float) -> float:
     if resistance_ohms < 0:
         raise ValueError(f"resistance_ohms must not be negative, not {resistance_ohms!r}")
     pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
-    return resistance_ohms / (resistance_ohms + pullup_ohms)
+    if resistance_ohms == 0:
+        return 0.0
+    # 1 / (1 + p/R) equals R / (R + p) but cannot overflow when R + p would.
+    return 1.0 / (1.0 + pullup_ohms / resistance_ohms)
 
 
 def compass_point(heading_deg: float) -> str:
@@ -181,7 +184,8 @@ class DirectionTable:
         return self.entries[0][1] / 2.0
 
     def match(self, ratio: float) -> Tuple[Optional[float], Optional[str]]:
-        """Return ``(heading, fault)`` for a ratio."""
+        """Return ``(heading, fault)`` for a ratio; a non-finite ratio raises ValueError."""
+        ratio = finite_number(ratio, "ratio")
         if ratio >= self.open_threshold:
             return None, FAULT_OPEN
         if ratio <= self.short_threshold:
@@ -230,11 +234,20 @@ class WindVane:
         self.table = table or DirectionTable.from_resistances()
         self.offset_deg = offset_deg
 
+    def _read_channel(self, channel: int, what: str) -> float:
+        # NaN would otherwise compare False against every threshold and match()
+        # could report an arbitrary table entry as a valid direction.
+        value = self.adc.read_voltage(channel)
+        try:
+            return finite_number(value, what)
+        except ValueError:
+            raise RuntimeError(f"{what} {channel} returned {value!r}, not a finite voltage") from None
+
     def read_ratio(self) -> Tuple[float, float, float]:
-        voltage = self.adc.read_voltage(self.channel)
+        voltage = self._read_channel(self.channel, "vane channel")
         supply = self.supply_voltage
         if self.supply_channel is not None:
-            supply = self.adc.read_voltage(self.supply_channel)
+            supply = self._read_channel(self.supply_channel, "supply channel")
             if supply <= 0.1:
                 raise RuntimeError(f"supply channel {self.supply_channel} reads {supply:.3f} V")
         return voltage / supply, voltage, supply

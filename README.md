@@ -90,6 +90,10 @@ with ADS1115(bus=1, address=0x48) as adc:
     print(vane.read_average(samples=8))                 # circular mean in degrees, or None
 ```
 
+`reading.fault` reports an open or shorted vane. A reading the ADC itself gets
+wrong is different: a NaN or infinite voltage, or a supply channel at 0.1 V or
+below, raises `RuntimeError`. It is never decoded as a direction.
+
 The package needs Python 3.9 or newer and `smbus2`, which is installed
 automatically on Linux. Both are pure Python (smbus2 ships only a
 `py2.py3-none-any` wheel), so nothing is compiled and there is no NumPy. It
