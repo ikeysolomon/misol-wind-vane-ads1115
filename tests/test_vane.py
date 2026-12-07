@@ -341,10 +341,25 @@ def _cal(heading=None, sample=None):
     (lambda: calibrated_table(nominal_measurements(), min_separation=HUGE), "min_separation"),
     (_cal(heading=math.nan), "heading_deg"),
     (_cal(sample=math.nan), "sample at"),
+    (lambda: DirectionTable([(True, 0.2), (90, 0.5)]), "heading_deg"),
+    (lambda: DirectionTable.from_resistances(pullup_ohms=True), "pullup_ohms"),
+    (lambda: WindVane(FakeADC({}), supply_voltage=True), "supply_voltage"),
+    (lambda: WindVane(FakeADC({}), offset_deg=False), "offset_deg"),
+    (lambda: divider_ratio(math.nan, 10_000), "resistance_ohms"),
+    (lambda: divider_ratio(-1.0, 10_000), "resistance_ohms"),
+    (lambda: divider_ratio(True, 10_000), "resistance_ohms"),
+    (lambda: divider_ratio(1_000, 0), "pullup_ohms"),
+    (lambda: divider_ratio(1_000, math.inf), "pullup_ohms"),
+    (lambda: divider_ratio(HUGE, 10_000), "resistance_ohms"),
 ])
 def test_library_rejects_non_finite_values_with_value_error(build, name):
     with pytest.raises(ValueError, match=name):
         build()
+
+
+def test_divider_ratio_allows_a_short():
+    assert divider_ratio(0, 10_000) == 0.0
+    assert divider_ratio(1_000, 10_000) == pytest.approx(1 / 11)
 
 
 def test_cli_read_accepts_zero_interval():

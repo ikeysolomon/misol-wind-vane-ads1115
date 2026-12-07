@@ -61,8 +61,11 @@ def finite_number(value: float, name: str, positive: bool = False) -> float:
 
     Converting first turns an int too large for a float into a ValueError, not
     an OverflowError, and makes NaN fail explicitly instead of relying on how a
-    later comparison happens to treat it.
+    later comparison happens to treat it. ``bool`` is rejected even though it is
+    an ``int`` subclass: True is not a meaningful resistance, heading or voltage.
     """
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number, not {value!r}")
     try:
         number = float(value)
     except (OverflowError, TypeError, ValueError):
@@ -74,6 +77,14 @@ def finite_number(value: float, name: str, positive: bool = False) -> float:
 
 
 def divider_ratio(resistance_ohms: float, pullup_ohms: float) -> float:
+    """Fraction of the supply across the vane: R / (R + pull-up).
+
+    0 ohms (a short) is allowed and gives 0; the pull-up must be positive.
+    """
+    resistance_ohms = finite_number(resistance_ohms, "resistance_ohms")
+    if resistance_ohms < 0:
+        raise ValueError(f"resistance_ohms must not be negative, not {resistance_ohms!r}")
+    pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
     return resistance_ohms / (resistance_ohms + pullup_ohms)
 
 
