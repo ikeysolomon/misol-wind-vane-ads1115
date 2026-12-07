@@ -231,8 +231,8 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 - Before it writes the file, it checks that the table can be used:
   - headings are unique and ratios lie strictly between 0 and 1;
   - **minimum separation:** neighbouring positions, in ratio order, must be at
-    least `--min-separation` apart (default 0.004). That is 13 mV at 3.3 V,
-    about 106 counts on ±4.096 V, and 25 % of the nominal closest gap (ENE/E,
+    least `--min-separation` apart (default 0.007). That is 23 mV at 3.3 V,
+    about 185 counts on ±4.096 V, and 44 % of the nominal closest gap (ENE/E,
     0.0161). A smaller gap means the vane differs markedly from the nominal
     table, or two marks were recorded at the same position;
   - **noise margin:** no sample may stray more than a quarter of the gap from its

@@ -306,10 +306,10 @@ class WindVane:
         return VaneAverage(circular_mean(headings), len(headings), samples)
 
 
-# 0.004 is 13 mV at 3.3 V (about 100 counts on the +/-4.096 V range) and 25 %
+# 0.007 is 23 mV at 3.3 V (about 185 counts on the +/-4.096 V range) and 44 %
 # of the nominal closest gap (ENE/E, 0.0161). A vane whose closest pair has
 # shrunk below that is suspect even when the samples look quiet.
-DEFAULT_MIN_SEPARATION = 0.004
+DEFAULT_MIN_SEPARATION = 0.007
 # Every sample must sit within this fraction of the gap from its own median.
 # Half the gap is the decision boundary, so 0.25 leaves a 2x margin.
 NOISE_FRACTION = 0.25

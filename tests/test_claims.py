@@ -130,9 +130,9 @@ def test_pullup_from_the_pi_5v_pin_would_exceed_the_limit():
 def test_default_calibration_separation_threshold():
     from misol_vane.vane import DEFAULT_MIN_SEPARATION
 
-    assert DEFAULT_MIN_SEPARATION * 3.3 * 1000 == pytest.approx(13.2)
-    assert counts(DEFAULT_MIN_SEPARATION * 3.3, 4.096) == pytest.approx(106, abs=0.5)
-    assert DEFAULT_MIN_SEPARATION / TABLE.min_separation == pytest.approx(0.25, abs=0.005)
+    assert DEFAULT_MIN_SEPARATION * 3.3 * 1000 == pytest.approx(23.1)
+    assert counts(DEFAULT_MIN_SEPARATION * 3.3, 4.096) == pytest.approx(185, abs=0.5)
+    assert DEFAULT_MIN_SEPARATION / TABLE.min_separation == pytest.approx(0.44, abs=0.005)
 
 
 def test_optional_filter_time_constant():

@@ -278,14 +278,14 @@ def nominal_measurements(**overrides):
 
 def test_calibration_rejects_neighbours_closer_than_min_separation():
     east = divider_ratio(1_000, DEFAULT_PULLUP_OHMS)
-    # ENE measured 0.003 below E: unique and ordered, but too close to trust.
-    measured = [(h, [east - 0.003] * 4) if h == 67.5 else (h, s) for h, s in nominal_measurements()]
+    # ENE measured 0.006 below E: unique and ordered, but too close to trust.
+    measured = [(h, [east - 0.006] * 4) if h == 67.5 else (h, s) for h, s in nominal_measurements()]
     with pytest.raises(CalibrationError) as caught:
         calibrated_table(measured)
     assert caught.value.problems == [
-        "ENE (67.5) and E (90) are only 0.0030 apart (minimum 0.004)"
+        "ENE (67.5) and E (90) are only 0.0060 apart (minimum 0.007)"
     ]
-    assert len(calibrated_table(measured, min_separation=0.002).entries) == 16
+    assert len(calibrated_table(measured, min_separation=0.005).entries) == 16
 
 
 def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
@@ -407,21 +407,33 @@ def test_cli_read_stops_quietly_when_the_output_pipe_closes():
         def write(self, text):
             raise BrokenPipeError
     err = io.StringIO()
-    code = cli.main(["read", "--count", "2"], adc_factory=lambda a: FakeADC({0: lambda: 1.0}),
+    code = cli.main(["read", "--count", "2", "--supply-channel", "1"],
+                    adc_factory=lambda a: FakeADC({0: lambda: 1.0, 1: lambda: 3.3}),
                     out=ClosedPipe(), err=err)
     assert code == 0
     assert err.getvalue() == ""
 
 
+def test_cli_read_warns_when_the_supply_is_assumed():
+    err = io.StringIO()
+    cli.main(["read", "--count", "1"], adc_factory=lambda a: FakeADC({0: 1.0}),
+             out=io.StringIO(), err=err)
+    assert err.getvalue() == (
+        "Warning: assuming a 3.3 V supply; an error over 1.35% (±45 mV) misreads headings. "
+        "Jumper A1 and use --supply-channel 1.\n"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="closed-pipe semantics differ; the package targets Linux")
 def test_cli_read_into_a_closed_pipe_exits_cleanly_in_a_real_process(tmp_path):
     root = Path(cli.__file__).resolve().parents[1]
     script = (
         f"import sys; sys.path.insert(0, {str(root)!r})\n"
         "from misol_vane import cli\n"
         "class A:\n"
-        "    def read_voltage(self, channel): return 1.0\n"
-        "sys.exit(cli.main(['read', '--count', '100000', '--interval', '0'],"
-        " adc_factory=lambda a: A()))\n"
+        "    def read_voltage(self, channel): return 3.3 if channel == 1 else 1.0\n"
+        "sys.exit(cli.main(['read', '--count', '100000', '--interval', '0',"
+        " '--supply-channel', '1'], adc_factory=lambda a: A()))\n"
     )
     proc = subprocess.Popen([sys.executable, "-c", script],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

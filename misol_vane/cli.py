@@ -159,6 +159,13 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
         err.write(f"Can't use table {args.table}: {error!r}\n")
         return 2
     vane = _make_vane(args, adc, table)
+    if args.supply_channel is None:
+        tolerance = vane.table.supply_tolerance
+        err.write(
+            f"Warning: assuming a {args.supply_voltage:g} V supply; an error over "
+            f"{tolerance * 100:.2f}% (±{tolerance * args.supply_voltage * 1000:.0f} mV) "
+            "misreads headings. Jumper A1 and use --supply-channel 1.\n"
+        )
     index = 0
     while args.count == 0 or index < args.count:
         reading = vane.read()

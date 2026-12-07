@@ -46,8 +46,15 @@ pull-ups), so the ADS1115 runs from whatever powers the board
 The code and diagrams default to 4.7 kΩ: it increases the smallest separation
 between positions to 53 mV at 3.3 V. The trade-offs are higher divider current
 and tighter supply tolerance ([details](docs/hardware.md#divider-and-input-limits)).
-If changing an existing build's pull-up, regenerate its calibration table;
-saved ratios depend on the physical resistor.
+
+**The pull-up value in software must match the resistor fitted.** Check the
+resistor on your board (colour bands or a meter). If you fit 10 kΩ, pass
+`--pullup 10000` (or `pullup_ohms=10_000` in Python). A mismatch raises no
+fault; it just decodes the wrong headings. Simulated on the nominal table, a
+10 kΩ resistor decoded as 4.7 kΩ gets 1 of 16 headings right, and the reverse
+gets 0 of 16. A calibrated table avoids the problem because it stores measured
+ratios. If changing an existing build's pull-up, regenerate its calibration
+table; saved ratios depend on the physical resistor.
 
 ![Expected voltages](docs/wiring/direction-voltages.svg)
 
