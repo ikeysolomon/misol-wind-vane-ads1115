@@ -102,8 +102,9 @@ class ADS1115:
             raise ValueError("address must be 0x48-0x4B")
 
         try:
-            finite = not isinstance(timeout, bool) and 0 < float(timeout) < float("inf")
-        except (OverflowError, TypeError, ValueError):
+            finite = (isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
+                      and 0 < float(timeout) < float("inf"))
+        except OverflowError:
             finite = False
         if not finite:
             raise ValueError("timeout must be a finite positive number of seconds")
@@ -113,7 +114,7 @@ class ADS1115:
         self.address = address
         self.full_scale = full_scale
         self.data_rate = data_rate
-        self.timeout = timeout
+        self.timeout = float(timeout)
         self._sleep = sleep
         self._monotonic = monotonic
 

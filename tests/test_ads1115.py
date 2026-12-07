@@ -83,7 +83,7 @@ def test_times_out_when_conversion_never_finishes():
 @pytest.mark.parametrize(
     "kwargs",
     [{"full_scale": 5.0}, {"data_rate": 100}, {"address": 0x50},
-     {"timeout": 0}, {"timeout": True}, {"timeout": 10**400}, {"timeout": -1}, {"timeout": float("nan")}, {"timeout": float("inf")}],
+     {"timeout": 0}, {"timeout": True}, {"timeout": 10**400}, {"timeout": "0.5"}, {"timeout": None}, {"timeout": -1}, {"timeout": float("nan")}, {"timeout": float("inf")}],
 )
 def test_rejects_invalid_settings(kwargs):
     with pytest.raises(ValueError):
