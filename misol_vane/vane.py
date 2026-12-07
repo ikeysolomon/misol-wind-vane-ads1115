@@ -242,6 +242,10 @@ NOISE_FRACTION = 0.25
 # The short and open thresholds are themselves the decision boundaries, so
 # half the distance to them is the same 2x margin.
 OUTER_FRACTION = 0.5
+# The noise checks compare each position's spread with its gaps; one sample
+# has no spread, so it would pass them whatever the real noise.
+MIN_CALIBRATION_SAMPLES = 2
+DEFAULT_CALIBRATION_SAMPLES = 16
 
 
 class CalibrationError(ValueError):
@@ -272,11 +276,19 @@ def calibrated_table(
     a quarter of the gap towards a neighbour, or when the lowest or highest
     position's samples stray more than half way towards the short or open
     threshold. A mislabelled position can still pass every check.
+
+    Raises :class:`ValueError` when ``min_separation`` isn't a finite positive
+    number or a position has fewer than ``MIN_CALIBRATION_SAMPLES`` samples,
+    since either would silently disable a check.
     """
+    if not (math.isfinite(min_separation) and min_separation > 0):
+        raise ValueError(f"min_separation must be a finite positive number, not {min_separation!r}")
     positions = []
     for heading, ratios in measurements:
-        if not ratios:
-            raise ValueError(f"no samples recorded for {heading} degrees")
+        if len(ratios) < MIN_CALIBRATION_SAMPLES:
+            raise ValueError(
+                f"{heading} degrees has {len(ratios)} sample(s); at least "
+                f"{MIN_CALIBRATION_SAMPLES} are needed to measure noise")
         positions.append((float(heading), median(ratios), min(ratios), max(ratios)))
     table = DirectionTable((h, m) for h, m, _, _ in positions)
 

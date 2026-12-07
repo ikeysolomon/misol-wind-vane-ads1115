@@ -1,5 +1,6 @@
 import io
 import json
+import math
 
 import pytest
 
@@ -262,6 +263,34 @@ def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
     assert code == 1
     assert not output.exists()
     assert "ENE (67.5) and E (90) are only 0.0006 apart" in out.getvalue()
+
+
+@pytest.mark.parametrize("option, value, reason", [
+    ("--samples", "1", "noise checks need at least 2"),
+    ("--samples", "0", "noise checks need at least 2"),
+    ("--samples", "-5", "noise checks need at least 2"),
+    ("--min-separation", "0", "would disable the check"),
+    ("--min-separation", "-0.004", "would disable the check"),
+    ("--min-separation", "nan", "would disable the check"),
+    ("--min-separation", "inf", "would disable the check"),
+])
+def test_cli_calibrate_rejects_options_that_disable_a_check(tmp_path, capsys, option, value, reason):
+    output = tmp_path / "vane.json"
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["calibrate", "--output", str(output), option, value],
+                 adc_factory=lambda args: pytest.fail("ADC opened"), input_fn=lambda p: "")
+    assert exited.value.code == 2
+    assert reason in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_calibrated_table_rejects_single_samples_and_bad_min_separation():
+    single = [(h, s[:1]) for h, s in nominal_measurements()]
+    with pytest.raises(ValueError, match="at least 2 are needed"):
+        calibrated_table(single)
+    for bad in (0.0, -0.004, math.nan, math.inf):
+        with pytest.raises(ValueError, match="finite positive"):
+            calibrated_table(nominal_measurements(), min_separation=bad)
 
 
 def test_cli_table_prints_all_sixteen_points():

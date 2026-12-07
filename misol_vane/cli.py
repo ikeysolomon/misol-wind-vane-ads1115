@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -11,8 +12,10 @@ from typing import Callable, Optional, Sequence
 
 from .ads1115 import ADS1115, GAINS
 from .vane import (
+    DEFAULT_CALIBRATION_SAMPLES,
     DEFAULT_MIN_SEPARATION,
     DEFAULT_PULLUP_OHMS,
+    MIN_CALIBRATION_SAMPLES,
     NOMINAL_RESISTANCES,
     CalibrationError,
     DirectionTable,
@@ -26,6 +29,25 @@ from .vane import (
 
 def _int_auto(value: str) -> int:
     return int(value, 0)
+
+
+def _calibration_samples(value: str) -> int:
+    count = int(value)
+    if count < MIN_CALIBRATION_SAMPLES:
+        raise argparse.ArgumentTypeError(
+            f"{count} is too few: the noise checks need at least {MIN_CALIBRATION_SAMPLES} "
+            f"readings per position to see any spread "
+            f"(keep the default of {DEFAULT_CALIBRATION_SAMPLES} unless you have a reason not to)")
+    return count
+
+
+def _positive_ratio(value: str) -> float:
+    number = float(value)
+    if not (math.isfinite(number) and number > 0):
+        raise argparse.ArgumentTypeError(
+            f"{value} would disable the check; give a finite ratio greater than 0 "
+            f"(default {DEFAULT_MIN_SEPARATION:g})")
+    return number
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,8 +81,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     cal = sub.add_parser("calibrate", parents=[hw, divider], help="record a table for your vane")
     cal.add_argument("--output", type=Path, required=True, help="where to write the JSON table")
-    cal.add_argument("--samples", type=int, default=16, help="readings per position")
-    cal.add_argument("--min-separation", type=float, default=DEFAULT_MIN_SEPARATION,
+    cal.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
+                     help=f"readings per position, at least {MIN_CALIBRATION_SAMPLES} "
+                          f"(default {DEFAULT_CALIBRATION_SAMPLES})")
+    cal.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                      help=f"smallest ratio gap allowed between neighbouring positions "
                           f"(default {DEFAULT_MIN_SEPARATION:g})")
 
@@ -132,7 +156,7 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
     measurements = []
     for heading, _ in NOMINAL_RESISTANCES:
         input_fn(f"Turn the vane to {compass_point(heading)} ({heading:g} deg), hold it, press Enter: ")
-        ratios = [vane.read_ratio()[0] for _ in range(max(1, args.samples))]
+        ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
         mid = median(ratios)
         expected, _ = vane.table.match(mid)
         note = "" if expected == heading else f"  (nominal table says {expected})"
