@@ -219,6 +219,9 @@ class WindVane:
     With ``supply_channel`` set, the divider supply is measured on every read
     (wire that channel's signal pin to its VCC pin). Otherwise ``supply_voltage``
     is assumed.
+
+    ``pullup_ohms`` must match the fitted resistor; it builds the nominal table
+    and can't be combined with ``table`` (a calibrated table already has it).
     """
 
     def __init__(
@@ -229,16 +232,23 @@ class WindVane:
         supply_channel: Optional[int] = None,
         table: Optional[DirectionTable] = None,
         offset_deg: float = 0.0,
+        pullup_ohms: Optional[float] = None,
     ) -> None:
         if supply_channel is not None and supply_channel == channel:
             raise ValueError("supply_channel must differ from the vane channel")
+        if table is not None and pullup_ohms is not None:
+            raise ValueError("pass either table or pullup_ohms, not both")
+        if table is None:
+            table = DirectionTable.from_resistances(
+                pullup_ohms=DEFAULT_PULLUP_OHMS if pullup_ohms is None else pullup_ohms
+            )
         supply_voltage = finite_number(supply_voltage, "supply_voltage", positive=True)
         offset_deg = finite_number(offset_deg, "offset_deg")
         self.adc = adc
         self.channel = channel
         self.supply_voltage = supply_voltage
         self.supply_channel = supply_channel
-        self.table = table or DirectionTable.from_resistances()
+        self.table = table
         self.offset_deg = offset_deg
 
     def _read_channel(self, channel: int, what: str) -> float:

@@ -121,6 +121,19 @@ def test_divider_fed_from_the_pi_3v3_stays_inside_the_input_limit():
     assert highest < open_circuit <= vdd + ADS_INPUT_MARGIN_V
 
 
+def test_pullup_mismatch_decodes_wrong_headings():
+    def correct(fitted, assumed):
+        readings = [
+            WindVane(_Fixed(3.3 * divider_ratio(ohms, fitted)), pullup_ohms=assumed).read()
+            for _, ohms in NOMINAL_RESISTANCES
+        ]
+        return sum(r.heading_deg == h for r, (h, _) in zip(readings, NOMINAL_RESISTANCES))
+
+    assert correct(10_000, 4_700) == 1      # README: 1 of 16
+    assert correct(4_700, 10_000) == 0      # README: 0 of 16
+    assert correct(10_000, 10_000) == correct(4_700, 4_700) == 16
+
+
 def test_pullup_from_the_pi_5v_pin_would_exceed_the_limit():
     west = 5.0 * divider_ratio(120_000, PULLUP)
     assert west == pytest.approx(4.81, abs=0.005)

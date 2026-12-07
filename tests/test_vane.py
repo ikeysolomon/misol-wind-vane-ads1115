@@ -49,6 +49,17 @@ def test_every_nominal_position_decodes_to_its_heading(heading, _):
     assert reading.fault is None
 
 
+def test_pullup_ohms_builds_the_nominal_table():
+    vane = WindVane(FakeADC({0: vane_voltage(202.5, pullup=10_000)}), pullup_ohms=10_000)
+    assert vane.read().heading_deg == 202.5
+
+
+def test_pullup_ohms_and_table_are_exclusive():
+    with pytest.raises(ValueError, match="table or pullup_ohms"):
+        WindVane(FakeADC({}), table=DirectionTable.from_resistances(), pullup_ohms=10_000)
+    with pytest.raises(ValueError, match="pullup_ohms"):
+        WindVane(FakeADC({}), pullup_ohms=-1)
+
 # Voltage column of the Argent Data Systems 80422 datasheet (5 V supply, 10 kOhm pull-up).
 ARGENT_PUBLISHED_VOLTS = {
     0.0: 3.84, 22.5: 1.98, 45.0: 2.25, 67.5: 0.41, 90.0: 0.45, 112.5: 0.32,

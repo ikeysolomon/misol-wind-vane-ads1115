@@ -49,7 +49,7 @@ and tighter supply tolerance ([details](docs/hardware.md#divider-and-input-limit
 
 **The pull-up value in software must match the resistor fitted.** Check the
 resistor on your board (colour bands or a meter). If you fit 10 kΩ, pass
-`--pullup 10000` (or `pullup_ohms=10_000` in Python). A mismatch raises no
+`--pullup 10000` (or `WindVane(adc, pullup_ohms=10_000)` in Python). A mismatch raises no
 fault; it just decodes the wrong headings. Simulated on the nominal table, a
 10 kΩ resistor decoded as 4.7 kΩ gets 1 of 16 headings right, and the reverse
 gets 0 of 16. A calibrated table avoids the problem because it stores measured
