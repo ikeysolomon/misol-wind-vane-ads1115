@@ -56,6 +56,23 @@ class VoltageSource(Protocol):
     def read_voltage(self, channel: int) -> float: ...
 
 
+def finite_number(value: float, name: str, positive: bool = False) -> float:
+    """Return ``value`` as a float, or raise ValueError if it isn't finite (or positive).
+
+    Converting first turns an int too large for a float into a ValueError, not
+    an OverflowError, and makes NaN fail explicitly instead of relying on how a
+    later comparison happens to treat it.
+    """
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number) or (positive and number <= 0):
+        kind = "a finite positive number" if positive else "a finite number"
+        raise ValueError(f"{name} must be {kind}, not {value!r:.40}")
+    return number
+
+
 def divider_ratio(resistance_ohms: float, pullup_ohms: float) -> float:
     return resistance_ohms / (resistance_ohms + pullup_ohms)
 
@@ -105,7 +122,10 @@ class DirectionTable:
 
     def __init__(self, entries: Iterable[Tuple[float, float]]) -> None:
         """``entries`` are ``(heading_deg, ratio)`` pairs."""
-        pairs = sorted(((float(h) % 360.0, float(r)) for h, r in entries), key=lambda p: p[1])
+        pairs = sorted(
+            ((finite_number(h, "heading_deg") % 360.0, finite_number(r, "ratio")) for h, r in entries),
+            key=lambda p: p[1],
+        )
         if len(pairs) < 2:
             raise ValueError("a direction table needs at least two entries")
         headings = [h for h, _ in pairs]
@@ -125,9 +145,11 @@ class DirectionTable:
         resistances: Iterable[Tuple[float, float]] = NOMINAL_RESISTANCES,
         pullup_ohms: float = DEFAULT_PULLUP_OHMS,
     ) -> "DirectionTable":
-        if pullup_ohms <= 0:
-            raise ValueError("pullup_ohms must be positive")
-        return cls((h, divider_ratio(r, pullup_ohms)) for h, r in resistances)
+        pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
+        return cls(
+            (h, divider_ratio(finite_number(r, "resistance", positive=True), pullup_ohms))
+            for h, r in resistances
+        )
 
     @property
     def min_separation(self) -> float:
@@ -188,10 +210,8 @@ class WindVane:
     ) -> None:
         if supply_channel is not None and supply_channel == channel:
             raise ValueError("supply_channel must differ from the vane channel")
-        if supply_voltage <= 0:
-            raise ValueError("supply_voltage must be positive")
-        if not math.isfinite(offset_deg):
-            raise ValueError("offset_deg must be a finite number of degrees")
+        supply_voltage = finite_number(supply_voltage, "supply_voltage", positive=True)
+        offset_deg = finite_number(offset_deg, "offset_deg")
         self.adc = adc
         self.channel = channel
         self.supply_voltage = supply_voltage
@@ -283,15 +303,17 @@ def calibrated_table(
     number or a position has fewer than ``MIN_CALIBRATION_SAMPLES`` samples,
     since either would silently disable a check.
     """
-    if not (math.isfinite(min_separation) and min_separation > 0):
-        raise ValueError(f"min_separation must be a finite positive number, not {min_separation!r}")
+    min_separation = finite_number(min_separation, "min_separation", positive=True)
     positions = []
     for heading, ratios in measurements:
+        heading = finite_number(heading, "heading_deg")
         if len(ratios) < MIN_CALIBRATION_SAMPLES:
             raise ValueError(
                 f"{heading} degrees has {len(ratios)} sample(s); at least "
                 f"{MIN_CALIBRATION_SAMPLES} are needed to measure noise")
-        positions.append((float(heading), median(ratios), min(ratios), max(ratios)))
+        # One NaN would make sorted(), min() and max() quietly wrong.
+        ratios = [finite_number(r, f"sample at {heading:g} degrees") for r in ratios]
+        positions.append((heading, median(ratios), min(ratios), max(ratios)))
     table = DirectionTable((h, m) for h, m, _, _ in positions)
 
     positions.sort(key=lambda p: p[1])

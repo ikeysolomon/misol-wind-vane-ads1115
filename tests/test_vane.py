@@ -311,10 +311,40 @@ def test_cli_accepts_huge_counts_and_any_finite_offset():
     assert args.count == int(huge) and args.offset == -90.0
 
 
-def test_wind_vane_rejects_non_finite_offset():
-    for bad in (math.nan, math.inf, -math.inf):
-        with pytest.raises(ValueError, match="offset_deg"):
-            WindVane(FakeADC({0: vane_voltage(0.0)}), offset_deg=bad)
+HUGE = 10 ** 400                        # an int too large for a float
+
+
+def _cal(heading=None, sample=None):
+    measured = nominal_measurements()
+    if heading is not None:
+        measured[-1] = (heading, measured[-1][1])
+    if sample is not None:
+        measured[0] = (measured[0][0], [sample] + list(measured[0][1][1:]))
+    return lambda: calibrated_table(measured)
+
+
+@pytest.mark.parametrize("build, name", [
+    (lambda: DirectionTable.from_resistances(pullup_ohms=math.nan), "pullup_ohms"),
+    (lambda: DirectionTable.from_resistances(pullup_ohms=math.inf), "pullup_ohms"),
+    (lambda: DirectionTable.from_resistances(pullup_ohms=0), "pullup_ohms"),
+    (lambda: DirectionTable.from_resistances([(0, math.nan), (90, 1_000)]), "resistance"),
+    (lambda: DirectionTable([(0, 0.2), (90, math.nan)]), "ratio"),
+    (lambda: DirectionTable([(math.nan, 0.2), (90, 0.5)]), "heading_deg"),
+    (lambda: DirectionTable([(math.inf, 0.2), (90, 0.5)]), "heading_deg"),
+    (lambda: DirectionTable([(HUGE, 0.2), (90, 0.5)]), "heading_deg"),
+    (lambda: WindVane(FakeADC({}), supply_voltage=math.nan), "supply_voltage"),
+    (lambda: WindVane(FakeADC({}), supply_voltage=math.inf), "supply_voltage"),
+    (lambda: WindVane(FakeADC({}), supply_voltage=-3.3), "supply_voltage"),
+    (lambda: WindVane(FakeADC({}), offset_deg=math.nan), "offset_deg"),
+    (lambda: WindVane(FakeADC({}), offset_deg=-math.inf), "offset_deg"),
+    (lambda: WindVane(FakeADC({}), offset_deg=HUGE), "offset_deg"),
+    (lambda: calibrated_table(nominal_measurements(), min_separation=HUGE), "min_separation"),
+    (_cal(heading=math.nan), "heading_deg"),
+    (_cal(sample=math.nan), "sample at"),
+])
+def test_library_rejects_non_finite_values_with_value_error(build, name):
+    with pytest.raises(ValueError, match=name):
+        build()
 
 
 def test_cli_read_accepts_zero_interval():

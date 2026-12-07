@@ -43,6 +43,11 @@ def test_third_party_field_data_fits_the_nominal_table():
     close = {h for (h, _), e in zip(nearest, errors) if e < 0.012}
     assert {270.0, 315.0, 0.0, 337.5, 225.0, 45.0} <= close
     assert len({h for h, _ in nearest}) == 12
+    # The 40 mV window is wider than the closest gap in either orientation, so the
+    # fit shows resemblance, not identification of every position.
+    levels = sorted(inverted.values())
+    assert min(b - a for a, b in zip(levels, levels[1:])) * 1000 == pytest.approx(30.0, abs=0.5)
+    assert 0.040 > TABLE.min_separation * 3.3
     # The conventional orientation (vane to ground) fits far worse.
     normal = [3.3 * r / (r + PULLUP) for r in OHMS]
     assert sum(min(abs(v - n) for n in normal) < 0.040 for v in RROCHATI_VOLTS) == 8
