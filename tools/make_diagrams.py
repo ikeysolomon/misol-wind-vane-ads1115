@@ -14,10 +14,13 @@ from xml.sax.saxutils import escape
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from misol_vane.vane import NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio  # noqa: E402
+from misol_vane.vane import (  # noqa: E402
+    DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio,
+)
 
 OUT_DIR = ROOT / "docs" / "wiring"
 FONT = "Segoe UI, Helvetica, Arial, sans-serif"
+PULLUP_LABEL = f"{DEFAULT_PULLUP_OHMS / 1000:g} k\u03a9"
 
 RED = "#d62828"
 BLACK = "#1b1b1b"
@@ -197,7 +200,7 @@ def host_diagram(
     right = bx + bw
     vcc_x = 860
     svg.wire([(right + 6, a0["VCC"]), (vcc_x, a0["VCC"])], RED)
-    svg.resistor_vertical(vcc_x, a0["VCC"], a0["SIG"], label="10 k\u03a9 pull-up")
+    svg.resistor_vertical(vcc_x, a0["VCC"], a0["SIG"], label=f"{PULLUP_LABEL} pull-up")
     svg.wire([(right + 6, a0["SIG"]), (1030, a0["SIG"])], GREEN)
     svg.dot(vcc_x, a0["SIG"])
     svg.wire([(right + 6, a0["GND"]), (1030, a0["GND"])], BLACK)
@@ -258,7 +261,7 @@ def raspberry_pi_diagram() -> Tuple[str, str]:
             "1. Enable I2C (sudo raspi-config \u2192 Interface Options \u2192 I2C) and reboot.",
             "2. Wire the Gravity I2C port to pins 1, 3, 5 and 6. Leave the ADDR switch on 0x48.",
             "3. Check the board appears: i2cdetect -y 1 shows 48.",
-            "4. Find the vane pair with a multimeter, then wire it and the 10 k\u03a9 pull-up to port A0.",
+            f"4. Find the vane pair with a multimeter, then wire it and the {PULLUP_LABEL} pull-up to port A0.",
             "    The pull-up goes to A0's + pin (3V3), never to the Pi's 5 V pins 2 and 4.",
             "5. pip install . then run: misol-vane read   (add --supply-channel 1 with the A1 jumper).",
             "6. Turn the vane to each mark; calibrate with misol-vane calibrate if any point is off.",
@@ -282,7 +285,7 @@ def divider_schematic() -> Tuple[str, str]:
              weight="bold", fill=RED)
 
     node_x = 355
-    svg.resistor_vertical(node_x, rail_y, node_y, label="R pull-up 10 k\u03a9")
+    svg.resistor_vertical(node_x, rail_y, node_y, label=f"R pull-up {PULLUP_LABEL}")
     svg.dot(node_x, rail_y)
     svg.dot(node_x, node_y)
 
@@ -332,7 +335,7 @@ def divider_schematic() -> Tuple[str, str]:
 
     svg.rect(40, 570, 900, 126, "#f8f9fa", stroke="#ced4da")
     svg.lines(60, 596, [
-        "V_A0 = VCC \u00d7 R_vane / (R_vane + 10 k\u03a9). Between marks two switches close, giving the 8 "
+        f"V_A0 = VCC \u00d7 R_vane / (R_vane + {PULLUP_LABEL}). Between marks two switches close, giving the 8 "
         "in-between values (e.g. N\u2016NE = 6.57 k\u03a9).",
         "The decoder matches V_A0 / VCC to the nearest of 16 ratios; near 1 means an open circuit, near 0 a short.",
         "The port's + pin is the ADS1115's own VDD (DFR0553 schematic), so A0 stays within its VDD + 0.3 V limit.",
@@ -342,16 +345,16 @@ def divider_schematic() -> Tuple[str, str]:
 
 
 def voltage_chart() -> Tuple[str, str]:
-    rows = sorted(NOMINAL_RESISTANCES, key=lambda entry: divider_ratio(entry[1], 10_000))
+    rows = sorted(NOMINAL_RESISTANCES, key=lambda entry: divider_ratio(entry[1], DEFAULT_PULLUP_OHMS))
     row_h, top = 28, 90
     svg = Svg(
         960,
         top + row_h * len(rows) + 70,
         "Expected vane voltages",
-        "Expected A0 voltage for each of the 16 vane positions with a 10 kOhm pull-up, generated "
+        f"Expected A0 voltage for each of the 16 vane positions with a {DEFAULT_PULLUP_OHMS / 1000:g} kOhm pull-up, generated "
         "from misol_vane.vane.NOMINAL_RESISTANCES.",
     )
-    svg.text(40, 40, "Expected A0 voltage per heading (10 k\u03a9 pull-up), sorted by voltage", size=20,
+    svg.text(40, 40, f"Expected A0 voltage per heading ({PULLUP_LABEL} pull-up), sorted by voltage", size=20,
              weight="bold")
     svg.text(40, 64, "Generated from NOMINAL_RESISTANCES \u2014 the decoder picks the nearest bar.",
              size=12, fill="#444")
@@ -359,22 +362,23 @@ def voltage_chart() -> Tuple[str, str]:
     for offset, heading_text in ((70, "ratio"), (150, "@ 3.3 V")):
         svg.text(bar_x + bar_w + offset, top - 6, heading_text, size=12, anchor="end", weight="bold")
     previous = None
+    table = DirectionTable.from_resistances()
     for index, (heading, ohms) in enumerate(rows):
-        ratio = divider_ratio(ohms, 10_000)
+        ratio = divider_ratio(ohms, DEFAULT_PULLUP_OHMS)
         y = top + index * row_h
         svg.text(40, y + 18, f"{compass_point(heading):>3}  {heading:g}\u00b0", size=13, weight="bold")
         svg.text(178, y + 18, f"{ohms / 1000:g} k\u03a9", size=12, anchor="end", fill="#444")
         svg.rect(bar_x, y + 5, round(bar_w * ratio, 1), row_h - 10, GREEN, stroke="none", rx=3)
         svg.text(bar_x + bar_w + 70, y + 18, f"{ratio:.4f}", size=12, anchor="end")
         svg.text(bar_x + bar_w + 150, y + 18, f"{ratio * 3.3:.3f} V", size=12, anchor="end")
-        if previous is not None and (ratio - previous) * 3.3 < 0.035:
+        if previous is not None and ratio - previous <= table.min_separation:
             svg.text(920, y + 4, f"\u0394 {(ratio - previous) * 3300:.0f} mV", size=11, anchor="end",
                      fill=ORANGE, weight="bold")
         previous = ratio
     footer = top + row_h * len(rows) + 30
-    tolerance = DirectionTable.from_resistances().supply_tolerance
+    tolerance = table.supply_tolerance
     svg.text(40, footer, "Closest pair: ENE/E (891 \u03a9 vs 1 k\u03a9). Supply error tolerance without "
-             f"--supply-channel is {tolerance * 100:.1f}% (SW vs WSW).", size=12, fill="#444")
+             f"--supply-channel is {tolerance * 100:.2f}% (SW vs WSW).", size=12, fill="#444")
     return "direction-voltages.svg", svg.render()
 
 

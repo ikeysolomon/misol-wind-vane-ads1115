@@ -5,7 +5,7 @@ Datasheet constants are named with their source so a reviewer can check them.
 
 import pytest
 
-from misol_vane.vane import NOMINAL_RESISTANCES, DirectionTable, WindVane, divider_ratio
+from misol_vane.vane import DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, WindVane, divider_ratio
 
 # TI ADS1115 datasheet SBAS444E, 5.1 Absolute Maximum Ratings and 5.5 Electrical Characteristics.
 ADS_INPUT_MARGIN_V = 0.3            # AINx may not exceed VDD + 0.3 V
@@ -19,7 +19,7 @@ LP5907_IQ_UA = 12.0
 # DFRobot DFR0553 schematic V1.0: R5-R8 in series with A0-A3.
 DFR0553_SERIES_OHMS = 300.0
 
-PULLUP = 10_000.0
+PULLUP = DEFAULT_PULLUP_OHMS
 TABLE = DirectionTable.from_resistances()
 OHMS = [r for _, r in NOMINAL_RESISTANCES]
 
@@ -36,7 +36,8 @@ RROCHATI_VOLTS = [0.252, 0.254, 0.441, 0.602, 0.763, 1.043, 1.260, 1.261,
 
 
 def test_third_party_field_data_fits_the_nominal_table():
-    inverted = {h: 3.3 * PULLUP / (r + PULLUP) for h, r in NOMINAL_RESISTANCES}
+    published_pullup = 10_000.0
+    inverted = {h: 3.3 * published_pullup / (r + published_pullup) for h, r in NOMINAL_RESISTANCES}
     nearest = [min(inverted.items(), key=lambda kv: abs(kv[1] - v)) for v in RROCHATI_VOLTS]
     errors = [abs(v - level) for v, (_, level) in zip(RROCHATI_VOLTS, nearest)]
     assert sum(e < 0.040 for e in errors) == 14
@@ -47,29 +48,31 @@ def test_third_party_field_data_fits_the_nominal_table():
     # fit shows resemblance, not identification of every position.
     levels = sorted(inverted.values())
     assert min(b - a for a, b in zip(levels, levels[1:])) * 1000 == pytest.approx(30.0, abs=0.5)
-    assert 0.040 > TABLE.min_separation * 3.3
+    assert 0.040 > DirectionTable.from_resistances(pullup_ohms=published_pullup).min_separation * 3.3
     # The conventional orientation (vane to ground) fits far worse.
-    normal = [3.3 * r / (r + PULLUP) for r in OHMS]
+    normal = [3.3 * r / (r + published_pullup) for r in OHMS]
     assert sum(min(abs(v - n) for n in normal) < 0.040 for v in RROCHATI_VOLTS) == 8
 
 
 def test_closest_pair_and_pullup_alternatives():
-    assert TABLE.min_separation * 3.3 * 1000 == pytest.approx(30.0, abs=0.05)
-    assert counts(TABLE.min_separation * 3.3, 4.096) == pytest.approx(240, abs=0.5)
+    assert TABLE.min_separation * 3.3 * 1000 == pytest.approx(53.0, abs=0.1)
+    assert counts(TABLE.min_separation * 3.3, 4.096) == pytest.approx(424, abs=0.5)
     gap = lambda pullup: DirectionTable.from_resistances(pullup_ohms=pullup).min_separation * 3.3 * 1000
-    assert gap(4_700) == pytest.approx(53.0, abs=0.1)
+    assert gap(10_000) == pytest.approx(30.0, abs=0.05)
     assert gap(22_000) == pytest.approx(15.0, abs=0.05)
+    assert DirectionTable.from_resistances(pullup_ohms=10_000).supply_tolerance == pytest.approx(
+        0.0244, abs=0.00005)
 
 
 def test_supply_tolerance_example():
-    assert TABLE.supply_tolerance == pytest.approx(0.0244, abs=0.00005)
+    assert TABLE.supply_tolerance == pytest.approx(0.0135, abs=0.00005)
 
     def reads(rail):
         volts = rail * divider_ratio(16_000, PULLUP)    # SW, with the code assuming 3.3 V
         return WindVane(_Fixed(volts), supply_voltage=3.3).read().compass
 
-    assert reads(3.22) == "SW"      # 2.4 % low: just inside the tolerance
-    assert reads(3.20) == "WSW"     # 3.0 % low: misread
+    assert reads(3.26) == "SW"      # 1.21 % low: inside the tolerance
+    assert reads(3.25) == "WSW"     # 1.52 % low: misread
 
 
 def test_divider_current_and_power():
@@ -77,8 +80,8 @@ def test_divider_current_and_power():
         return volts / (PULLUP + max(OHMS)), volts / (PULLUP + min(OHMS))
 
     lo, hi = span(3.3)
-    assert (lo * 1e6, hi * 1e6) == pytest.approx((25.4, 308.8), abs=0.05)
-    assert (lo * 3.3 * 1e3, hi * 3.3 * 1e3) == pytest.approx((0.084, 1.019), abs=0.001)
+    assert (lo * 1e6, hi * 1e6) == pytest.approx((26.5, 612.5), abs=0.05)
+    assert (lo * 3.3 * 1e3, hi * 3.3 * 1e3) == pytest.approx((0.087, 2.021), abs=0.001)
 
 
 def test_board_idle_and_conversion_current():
@@ -104,7 +107,7 @@ def test_input_loading_error_is_well_inside_the_supply_tolerance():
     z_in = 1 / (1 / ADS_ZCM_4V096 + 1 / ADS_ZDIFF_4V096)
     thevenin = max(PULLUP * r / (PULLUP + r) for r in OHMS) + DFR0553_SERIES_OHMS
     error = thevenin / (z_in + thevenin)
-    assert error * 100 == pytest.approx(0.22, abs=0.005)
+    assert error * 100 == pytest.approx(0.113, abs=0.001)
     assert error < TABLE.supply_tolerance / 10
     # The supply-sense channel is driven straight from VDD through 300 ohms only.
     assert DFR0553_SERIES_OHMS / z_in < 1e-4
@@ -113,14 +116,14 @@ def test_input_loading_error_is_well_inside_the_supply_tolerance():
 def test_divider_fed_from_the_pi_3v3_stays_inside_the_input_limit():
     vdd = 3.3
     highest = vdd * max(divider_ratio(r, PULLUP) for r in OHMS)
-    assert highest == pytest.approx(3.05, abs=0.005)
+    assert highest == pytest.approx(3.18, abs=0.005)
     open_circuit = vdd
     assert highest < open_circuit <= vdd + ADS_INPUT_MARGIN_V
 
 
 def test_pullup_from_the_pi_5v_pin_would_exceed_the_limit():
     west = 5.0 * divider_ratio(120_000, PULLUP)
-    assert west == pytest.approx(4.62, abs=0.005)
+    assert west == pytest.approx(4.81, abs=0.005)
     assert west > 3.3 + ADS_INPUT_MARGIN_V
 
 
@@ -129,13 +132,13 @@ def test_default_calibration_separation_threshold():
 
     assert DEFAULT_MIN_SEPARATION * 3.3 * 1000 == pytest.approx(13.2)
     assert counts(DEFAULT_MIN_SEPARATION * 3.3, 4.096) == pytest.approx(106, abs=0.5)
-    assert DEFAULT_MIN_SEPARATION / TABLE.min_separation == pytest.approx(0.44, abs=0.005)
+    assert DEFAULT_MIN_SEPARATION / TABLE.min_separation == pytest.approx(0.25, abs=0.005)
 
 
 def test_optional_filter_time_constant():
     thevenin = max(PULLUP * r / (PULLUP + r) for r in OHMS) + DFR0553_SERIES_OHMS
-    assert thevenin == pytest.approx(9_530, abs=1)
-    assert thevenin * 100e-9 * 1000 == pytest.approx(0.95, abs=0.005)
+    assert thevenin == pytest.approx(4_823, abs=1)
+    assert thevenin * 100e-9 * 1000 == pytest.approx(0.48, abs=0.005)
 
 
 class _Fixed:

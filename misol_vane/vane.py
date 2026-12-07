@@ -18,7 +18,7 @@ import math
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Protocol, Sequence, Tuple
 
-DEFAULT_PULLUP_OHMS = 10_000.0
+DEFAULT_PULLUP_OHMS = 4_700.0
 
 # Nominal heading (degrees) -> vane resistance (ohms), as published for the
 # Argent 80422 and SparkFun SEN-15901 vanes. The MISOL WH-SP-WD is assumed to be
@@ -129,6 +129,13 @@ class VaneReading:
             "supply_voltage": None if self.supply_voltage is None else round(self.supply_voltage, 5),
             "fault": self.fault,
         }
+
+
+@dataclass(frozen=True)
+class VaneAverage:
+    heading_deg: Optional[float]
+    good_samples: int
+    total_samples: int
 
 
 class DirectionTable:
@@ -267,8 +274,20 @@ class WindVane:
         )
 
     def read_average(self, samples: int, sleep=None, interval: float = 0.0) -> Optional[float]:
-        """Return the circular mean of ``samples`` good readings, or None if none were good.
+        """Return the circular mean, or None if no good readings or they cancel out.
 
+        See ``read_average_with_counts`` for sample counts and argument validation.
+        """
+        return self.read_average_with_counts(samples, sleep=sleep, interval=interval).heading_deg
+
+    def read_average_with_counts(
+        self, samples: int, sleep=None, interval: float = 0.0,
+    ) -> VaneAverage:
+        """Read ``samples`` times and return the circular mean with good/total counts.
+
+        Fault readings are excluded from the mean. ``heading_deg`` is None when
+        no readings were good or the good headings cancel out; ``good_samples``
+        distinguishes those cases. ADC errors propagate as they do in ``read``.
         ``samples`` must be a whole number of at least 1 and ``interval`` a finite
         number of seconds, 0 or more; anything else raises ValueError.
         """
@@ -284,11 +303,11 @@ class WindVane:
                 headings.append(reading.heading_deg)
             if sleep is not None and interval > 0 and index + 1 < samples:
                 sleep(interval)
-        return circular_mean(headings)
+        return VaneAverage(circular_mean(headings), len(headings), samples)
 
 
-# 0.004 is 13 mV at 3.3 V (about 100 counts on the +/-4.096 V range) and 44 %
-# of the nominal closest gap (ENE/E, 0.0091). A vane whose closest pair has
+# 0.004 is 13 mV at 3.3 V (about 100 counts on the +/-4.096 V range) and 25 %
+# of the nominal closest gap (ENE/E, 0.0161). A vane whose closest pair has
 # shrunk below that is suspect even when the samples look quiet.
 DEFAULT_MIN_SEPARATION = 0.004
 # Every sample must sit within this fraction of the gap from its own median.

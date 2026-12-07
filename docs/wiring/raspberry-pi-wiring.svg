@@ -56,7 +56,7 @@
   <text x="385" y="190" font-size="12" text-anchor="middle" font-weight="normal" fill="#444">Gravity I2C cable</text>
   <polyline points="776,175 860,175" fill="none" stroke="#d62828" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline points="860,175 860,185.0 868,187.5 852,192.5 868,197.5 852,202.5 868,207.5 852,212.5 860,215.0 860,225" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="874" y="204.0" font-size="12" text-anchor="start" font-weight="bold" fill="#111">10 kΩ pull-up</text>
+  <text x="874" y="204.0" font-size="12" text-anchor="start" font-weight="bold" fill="#111">4.7 kΩ pull-up</text>
   <polyline points="776,225 1030,225" fill="none" stroke="#2a9d3c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="860" cy="225" r="4.5" fill="#1b1b1b"/>
   <polyline points="776,275 1030,275" fill="none" stroke="#1b1b1b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -99,7 +99,7 @@
   <text x="60" y="622" font-size="13" text-anchor="start" font-weight="normal" fill="#111">1. Enable I2C (sudo raspi-config → Interface Options → I2C) and reboot.</text>
   <text x="60" y="642" font-size="13" text-anchor="start" font-weight="normal" fill="#111">2. Wire the Gravity I2C port to pins 1, 3, 5 and 6. Leave the ADDR switch on 0x48.</text>
   <text x="60" y="662" font-size="13" text-anchor="start" font-weight="normal" fill="#111">3. Check the board appears: i2cdetect -y 1 shows 48.</text>
-  <text x="60" y="682" font-size="13" text-anchor="start" font-weight="normal" fill="#111">4. Find the vane pair with a multimeter, then wire it and the 10 kΩ pull-up to port A0.</text>
+  <text x="60" y="682" font-size="13" text-anchor="start" font-weight="normal" fill="#111">4. Find the vane pair with a multimeter, then wire it and the 4.7 kΩ pull-up to port A0.</text>
   <text x="60" y="702" font-size="13" text-anchor="start" font-weight="normal" fill="#111">    The pull-up goes to A0's + pin (3V3), never to the Pi's 5 V pins 2 and 4.</text>
   <text x="60" y="722" font-size="13" text-anchor="start" font-weight="normal" fill="#111">5. pip install . then run: misol-vane read   (add --supply-channel 1 with the A1 jumper).</text>
   <text x="60" y="742" font-size="13" text-anchor="start" font-weight="normal" fill="#111">6. Turn the vane to each mark; calibrate with misol-vane calibrate if any point is off.</text>

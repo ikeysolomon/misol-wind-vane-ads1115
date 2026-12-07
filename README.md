@@ -18,7 +18,7 @@ vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 
 The vane is a ring of reed switches and resistors. A magnet on the shaft closes
 one or two switches, so the resistance between the two vane wires changes from
-about 0.7 kΩ to 120 kΩ across 16 positions. With a 10 kΩ pull-up, that
+about 0.7 kΩ to 120 kΩ across 16 positions. With a **4.7 kΩ pull-up**, that
 resistance becomes a voltage on ADS1115 input A0. The decoder then picks the
 nearest expected ratio.
 
@@ -37,11 +37,17 @@ pull-ups), so the ADS1115 runs from whatever powers the board
   range, which covers 0–3.3 V.
 - Wire the pull-up to A0's `+` pin. The divider then can't exceed the chip's
   VDD + 0.3 V input limit. **Never take the pull-up from the Pi's 5 V pins**
-  (2 and 4): at W the divider would put 4.62 V on A0, above the 3.6 V limit.
+  (2 and 4): at W the divider would put 4.81 V on A0, above the 3.6 V limit.
 - **Optional:** jumper A1's signal pin to its `+` pin so the code measures the
   actual supply voltage instead of assuming it (`--supply-channel 1`). This is
   recommended: with an assumed supply, a supply error of more than about
-  **2.4 %** can make SW read as WSW.
+  **1.35 %** can make SW read as WSW.
+
+The code and diagrams default to 4.7 kΩ: it increases the smallest separation
+between positions to 53 mV at 3.3 V. The trade-offs are higher divider current
+and tighter supply tolerance ([details](docs/hardware.md#divider-and-input-limits)).
+If changing an existing build's pull-up, regenerate its calibration table;
+saved ratios depend on the physical resistor.
 
 ![Expected voltages](docs/wiring/direction-voltages.svg)
 
@@ -87,8 +93,14 @@ with ADS1115(bus=1, address=0x48) as adc:
     vane = WindVane(adc, channel=0, supply_channel=1)   # supply_channel=None without the A1 jumper
     reading = vane.read()
     print(reading.heading_deg, reading.compass, reading.fault)
-    print(vane.read_average(samples=8))                 # circular mean in degrees; None if every sample faulted
+    average = vane.read_average_with_counts(samples=8)
+    print(average.heading_deg, average.good_samples, average.total_samples)
 ```
+
+The average excludes fault readings; `good_samples` distinguishes 1 good
+sample out of 8 from 8 out of 8. `heading_deg` is `None` if every sample
+faulted or the good headings cancel out. The existing `read_average(samples=8)`
+method still returns only the heading (or `None`) for compatibility.
 
 `reading.fault` reports an open or shorted vane. A reading the ADC itself gets
 wrong is different: a NaN or infinite voltage, or a supply channel at 0.1 V or

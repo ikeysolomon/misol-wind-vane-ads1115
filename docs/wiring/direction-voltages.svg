@@ -1,91 +1,91 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="608" viewBox="0 0 960 608" font-family="Segoe UI, Helvetica, Arial, sans-serif">
   <title>Expected vane voltages</title>
-  <desc>Expected A0 voltage for each of the 16 vane positions with a 10 kOhm pull-up, generated from misol_vane.vane.NOMINAL_RESISTANCES.</desc>
+  <desc>Expected A0 voltage for each of the 16 vane positions with a 4.7 kOhm pull-up, generated from misol_vane.vane.NOMINAL_RESISTANCES.</desc>
   <rect width="960" height="608" fill="#ffffff"/>
-  <text x="40" y="40" font-size="20" text-anchor="start" font-weight="bold" fill="#111">Expected A0 voltage per heading (10 kΩ pull-up), sorted by voltage</text>
+  <text x="40" y="40" font-size="20" text-anchor="start" font-weight="bold" fill="#111">Expected A0 voltage per heading (4.7 kΩ pull-up), sorted by voltage</text>
   <text x="40" y="64" font-size="12" text-anchor="start" font-weight="normal" fill="#444">Generated from NOMINAL_RESISTANCES — the decoder picks the nearest bar.</text>
   <text x="700" y="84" font-size="12" text-anchor="end" font-weight="bold" fill="#111">ratio</text>
   <text x="780" y="84" font-size="12" text-anchor="end" font-weight="bold" fill="#111">@ 3.3 V</text>
   <text x="40" y="108" font-size="13" text-anchor="start" font-weight="bold" fill="#111">ESE  112.5°</text>
   <text x="178" y="108" font-size="12" text-anchor="end" font-weight="normal" fill="#444">0.688 kΩ</text>
-  <rect x="190" y="95" width="28.3" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="108" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.0644</text>
-  <text x="780" y="108" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.212 V</text>
+  <rect x="190" y="95" width="56.2" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="108" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.1277</text>
+  <text x="780" y="108" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.421 V</text>
   <text x="40" y="136" font-size="13" text-anchor="start" font-weight="bold" fill="#111">ENE  67.5°</text>
   <text x="178" y="136" font-size="12" text-anchor="end" font-weight="normal" fill="#444">0.891 kΩ</text>
-  <rect x="190" y="123" width="36.0" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="136" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.0818</text>
-  <text x="780" y="136" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.270 V</text>
+  <rect x="190" y="123" width="70.1" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="136" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.1594</text>
+  <text x="780" y="136" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.526 V</text>
   <text x="40" y="164" font-size="13" text-anchor="start" font-weight="bold" fill="#111">  E  90°</text>
   <text x="178" y="164" font-size="12" text-anchor="end" font-weight="normal" fill="#444">1 kΩ</text>
-  <rect x="190" y="151" width="40.0" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="164" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.0909</text>
-  <text x="780" y="164" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.300 V</text>
-  <text x="920" y="150" font-size="11" text-anchor="end" font-weight="bold" fill="#f77f00">Δ 30 mV</text>
+  <rect x="190" y="151" width="77.2" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="164" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.1754</text>
+  <text x="780" y="164" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.579 V</text>
+  <text x="920" y="150" font-size="11" text-anchor="end" font-weight="bold" fill="#f77f00">Δ 53 mV</text>
   <text x="40" y="192" font-size="13" text-anchor="start" font-weight="bold" fill="#111">SSE  157.5°</text>
   <text x="178" y="192" font-size="12" text-anchor="end" font-weight="normal" fill="#444">1.41 kΩ</text>
-  <rect x="190" y="179" width="54.4" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="192" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.1236</text>
-  <text x="780" y="192" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.408 V</text>
+  <rect x="190" y="179" width="101.5" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="192" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.2308</text>
+  <text x="780" y="192" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.762 V</text>
   <text x="40" y="220" font-size="13" text-anchor="start" font-weight="bold" fill="#111"> SE  135°</text>
   <text x="178" y="220" font-size="12" text-anchor="end" font-weight="normal" fill="#444">2.2 kΩ</text>
-  <rect x="190" y="207" width="79.3" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="220" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.1803</text>
-  <text x="780" y="220" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.595 V</text>
+  <rect x="190" y="207" width="140.3" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="220" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.3188</text>
+  <text x="780" y="220" font-size="12" text-anchor="end" font-weight="normal" fill="#111">1.052 V</text>
   <text x="40" y="248" font-size="13" text-anchor="start" font-weight="bold" fill="#111">SSW  202.5°</text>
   <text x="178" y="248" font-size="12" text-anchor="end" font-weight="normal" fill="#444">3.14 kΩ</text>
-  <rect x="190" y="235" width="105.1" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="248" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.2390</text>
-  <text x="780" y="248" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.789 V</text>
+  <rect x="190" y="235" width="176.2" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="248" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.4005</text>
+  <text x="780" y="248" font-size="12" text-anchor="end" font-weight="normal" fill="#111">1.322 V</text>
   <text x="40" y="276" font-size="13" text-anchor="start" font-weight="bold" fill="#111">  S  180°</text>
   <text x="178" y="276" font-size="12" text-anchor="end" font-weight="normal" fill="#444">3.9 kΩ</text>
-  <rect x="190" y="263" width="123.5" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="276" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.2806</text>
-  <text x="780" y="276" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.926 V</text>
+  <rect x="190" y="263" width="199.5" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="276" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.4535</text>
+  <text x="780" y="276" font-size="12" text-anchor="end" font-weight="normal" fill="#111">1.497 V</text>
   <text x="40" y="304" font-size="13" text-anchor="start" font-weight="bold" fill="#111">NNE  22.5°</text>
   <text x="178" y="304" font-size="12" text-anchor="end" font-weight="normal" fill="#444">6.57 kΩ</text>
-  <rect x="190" y="291" width="174.5" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="304" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.3965</text>
-  <text x="780" y="304" font-size="12" text-anchor="end" font-weight="normal" fill="#111">1.308 V</text>
+  <rect x="190" y="291" width="256.5" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="304" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.5830</text>
+  <text x="780" y="304" font-size="12" text-anchor="end" font-weight="normal" fill="#111">1.924 V</text>
   <text x="40" y="332" font-size="13" text-anchor="start" font-weight="bold" fill="#111"> NE  45°</text>
   <text x="178" y="332" font-size="12" text-anchor="end" font-weight="normal" fill="#444">8.2 kΩ</text>
-  <rect x="190" y="319" width="198.2" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="332" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.4505</text>
-  <text x="780" y="332" font-size="12" text-anchor="end" font-weight="normal" fill="#111">1.487 V</text>
+  <rect x="190" y="319" width="279.7" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="332" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.6357</text>
+  <text x="780" y="332" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.098 V</text>
   <text x="40" y="360" font-size="13" text-anchor="start" font-weight="bold" fill="#111">WSW  247.5°</text>
   <text x="178" y="360" font-size="12" text-anchor="end" font-weight="normal" fill="#444">14.12 kΩ</text>
-  <rect x="190" y="347" width="257.6" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="360" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.5854</text>
-  <text x="780" y="360" font-size="12" text-anchor="end" font-weight="normal" fill="#111">1.932 V</text>
+  <rect x="190" y="347" width="330.1" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="360" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.7503</text>
+  <text x="780" y="360" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.476 V</text>
   <text x="40" y="388" font-size="13" text-anchor="start" font-weight="bold" fill="#111"> SW  225°</text>
   <text x="178" y="388" font-size="12" text-anchor="end" font-weight="normal" fill="#444">16 kΩ</text>
-  <rect x="190" y="375" width="270.8" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="388" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.6154</text>
-  <text x="780" y="388" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.031 V</text>
+  <rect x="190" y="375" width="340.1" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="388" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.7729</text>
+  <text x="780" y="388" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.551 V</text>
   <text x="40" y="416" font-size="13" text-anchor="start" font-weight="bold" fill="#111">NNW  337.5°</text>
   <text x="178" y="416" font-size="12" text-anchor="end" font-weight="normal" fill="#444">21.88 kΩ</text>
-  <rect x="190" y="403" width="302.0" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="416" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.6863</text>
-  <text x="780" y="416" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.265 V</text>
+  <rect x="190" y="403" width="362.2" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="416" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.8232</text>
+  <text x="780" y="416" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.716 V</text>
   <text x="40" y="444" font-size="13" text-anchor="start" font-weight="bold" fill="#111">  N  0°</text>
   <text x="178" y="444" font-size="12" text-anchor="end" font-weight="normal" fill="#444">33 kΩ</text>
-  <rect x="190" y="431" width="337.7" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="444" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.7674</text>
-  <text x="780" y="444" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.533 V</text>
+  <rect x="190" y="431" width="385.1" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="444" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.8753</text>
+  <text x="780" y="444" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.889 V</text>
   <text x="40" y="472" font-size="13" text-anchor="start" font-weight="bold" fill="#111">WNW  292.5°</text>
   <text x="178" y="472" font-size="12" text-anchor="end" font-weight="normal" fill="#444">42.12 kΩ</text>
-  <rect x="190" y="459" width="355.6" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="472" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.8081</text>
-  <text x="780" y="472" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.667 V</text>
+  <rect x="190" y="459" width="395.8" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="472" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.8996</text>
+  <text x="780" y="472" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.969 V</text>
   <text x="40" y="500" font-size="13" text-anchor="start" font-weight="bold" fill="#111"> NW  315°</text>
   <text x="178" y="500" font-size="12" text-anchor="end" font-weight="normal" fill="#444">64.9 kΩ</text>
-  <rect x="190" y="487" width="381.3" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="500" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.8665</text>
-  <text x="780" y="500" font-size="12" text-anchor="end" font-weight="normal" fill="#111">2.859 V</text>
+  <rect x="190" y="487" width="410.3" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="500" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.9325</text>
+  <text x="780" y="500" font-size="12" text-anchor="end" font-weight="normal" fill="#111">3.077 V</text>
   <text x="40" y="528" font-size="13" text-anchor="start" font-weight="bold" fill="#111">  W  270°</text>
   <text x="178" y="528" font-size="12" text-anchor="end" font-weight="normal" fill="#444">120 kΩ</text>
-  <rect x="190" y="515" width="406.2" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
-  <text x="700" y="528" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.9231</text>
-  <text x="780" y="528" font-size="12" text-anchor="end" font-weight="normal" fill="#111">3.046 V</text>
-  <text x="40" y="568" font-size="12" text-anchor="start" font-weight="normal" fill="#444">Closest pair: ENE/E (891 Ω vs 1 kΩ). Supply error tolerance without --supply-channel is 2.4% (SW vs WSW).</text>
+  <rect x="190" y="515" width="423.4" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
+  <text x="700" y="528" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.9623</text>
+  <text x="780" y="528" font-size="12" text-anchor="end" font-weight="normal" fill="#111">3.176 V</text>
+  <text x="40" y="568" font-size="12" text-anchor="start" font-weight="normal" fill="#444">Closest pair: ENE/E (891 Ω vs 1 kΩ). Supply error tolerance without --supply-channel is 1.35% (SW vs WSW).</text>
 </svg>

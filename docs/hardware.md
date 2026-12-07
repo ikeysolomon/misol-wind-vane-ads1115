@@ -19,6 +19,9 @@ the vane reads the two resistors in parallel. That gives 16 distinct values
 
 The values in this repo come from the Argent and SparkFun datasheets:
 
+This design uses a **4.7 kΩ pull-up**. The source descriptions below retain
+their published resistor values; they are not wiring instructions for this build.
+
 | Source | What it publishes |
 | --- | --- |
 | [Argent Data Systems 80422 datasheet](https://www.argentdata.com/files/80422_datasheet.pdf) | All 16 resistances, plus the expected voltage for each with a 5 V supply and a 10 kΩ pull-up. |
@@ -41,7 +44,7 @@ and none amounts to a 16-position validation.
 | [rrochati/weather-station `windvane.py`](https://github.com/rrochati/weather-station/blob/5433edb4d089fb63122ed854225ae142039f8bb3/modules/windvane.py) | The same DFR0553 board on a Pi 5, ±4.096 V range, 10 kΩ divider, with 16 voltages described as "Custom calibrated values from your SparkFun Weather Kit". If the 10 kΩ goes to ground and the vane to 3.3 V, 14 of the 16 fall within 40 mV of the values calculated from the nominal table, and W, NW, N, NNW, SW and NE within 12 mV. **This shows the measurements resemble the expected voltage pattern, not that all 16 positions were identified:** 40 mV is wider than the 30 mV closest gap between two directions, so a value within 40 mV can't single out which of two neighbouring levels it belongs to. | SparkFun, not MISOL. The divider orientation isn't stated, so it is inferred from the fit. Only 12 of the 16 nominal levels appear; two pairs of headings share a value (0.252/0.254 V, 1.260/1.261 V); and the headings don't line up with the nominal ones. That looks like missed or mislabelled positions, the failure described in [Calibration and mounting](#calibration-and-mounting). |
 | [switchdoclabs/SDL_Pi_WeatherRack](https://github.com/switchdoclabs/SDL_Pi_WeatherRack/blob/bdb93ef0683216d53f36e2e50a1b09f1542d7be9/SDL_Pi_WeatherRack.py) | A long-standing Python driver reading the 80422 vane through an ADS1015/ADS1115 on a Pi. | It uses Argent's 5 V voltage column with a ±5 % window and a fixed 0.66 scale factor for 3.3 V, rather than ratios. A comment calls the 315° chart value wrong. The current Argent sheet gives 4.33 V, which matches 64.9 kΩ. |
 | [AndresMercad0/PiZero_LowCost_WeatherAirQualityStation](https://github.com/AndresMercad0/PiZero_LowCost_WeatherAirQualityStation/blob/2b890e615cb4036377a07964a5e75111c2254f93/codeAllSensors.py) | SparkFun kit, ADS1115, 10 kΩ pull-up, on a Pi Zero 2 W. It measures the divider supply on A3 "because of the voltage drop", the same idea as `--supply-channel`. | Calculated table only. |
-| [Raspberry Pi Foundation, "Build your own weather station"](https://github.com/RaspberryPiLearning/build-your-own-weather-station/blob/master/en/step_8.md) | Calculates the vane voltages for 3.3 V from the same resistances, and recommends 4.7 kΩ for its 10-bit MCP3008. | Calculated, not measured. A 16-bit ADS1115 doesn't need the larger gaps 4.7 kΩ gives ([Divider and input limits](#divider-and-input-limits)). |
+| [Raspberry Pi Foundation, "Build your own weather station"](https://github.com/RaspberryPiLearning/build-your-own-weather-station/blob/master/en/step_8.md) | Calculates the vane voltages for 3.3 V from the same resistances, and recommends 4.7 kΩ for its 10-bit MCP3008. | Calculated, not measured. This build also uses 4.7 kΩ to increase the voltage-noise margin, even though the ADS1115 has finer resolution ([Divider and input limits](#divider-and-input-limits)). |
 | [BeardedTinker/SolarWS](https://github.com/BeardedTinker/SolarWS/blob/1eab2558224f7d6ccda740a5a76d7353458d248d/README.md) | Uses a MISOL MS-WH-SP-WD and advises measuring the resistance at each position by hand. | Publishes no values. |
 
 Searches of GitHub found no published measurement of a MISOL vane's
@@ -110,9 +113,9 @@ What follows from that:
 - *Input limit.* The ADS1115's analogue inputs must stay within GND − 0.3 V and
   VDD + 0.3 V ([TI ADS1115 datasheet, SBAS444E](https://www.ti.com/lit/ds/symlink/ads1115.pdf),
   Absolute Maximum Ratings and Equation 3). The pull-up goes to A0's `+` pin,
-  which is VDD, so the divider's highest output is VDD × 0.923 at W (3.05 V)
+  which is VDD, so the divider's highest output is VDD × 0.962 at W (3.18 V)
   and VDD on an open circuit, both inside the limit. A pull-up taken from the
-  Pi's 5 V pins (2 and 4) would put 4.62 V on A0 at W, above the 3.6 V limit.
+  Pi's 5 V pins (2 and 4) would put 4.81 V on A0 at W, above the 3.6 V limit.
   Don't wire the pull-up to anything except the port's `+` pin.
   `test_divider_fed_from_the_pi_3v3_stays_inside_the_input_limit` and
   `test_pullup_from_the_pi_5v_pin_would_exceed_the_limit` compute both cases.
@@ -122,8 +125,8 @@ What follows from that:
   capacitor that draws a small average current. TI specifies 6 MΩ common-mode and
   15 MΩ differential input impedance on the ±4.096 V range. Treating a
   single-ended input as those two in parallel (4.3 MΩ) and taking the worst
-  source impedance (10 kΩ ∥ 120 kΩ at W, plus 300 Ω, = 9.5 kΩ), the vane reading
-  is pulled low by at most 0.22 %. That is under a tenth of the 2.44 % ratio
+  source impedance (4.7 kΩ ∥ 120 kΩ at W, plus 300 Ω, = 4.82 kΩ), the vane reading
+  is pulled low by at most 0.113 %. That is under a tenth of the 1.35 % ratio
   error the table tolerates, and calibration absorbs it. The supply-sense
   channel sees only the 300 Ω, an error below 0.01 %.
   `test_input_loading_error_is_well_inside_the_supply_tolerance` reproduces
@@ -132,24 +135,28 @@ What follows from that:
 ## Divider and input limits
 
 - The pull-up runs from the A0 port's `+` pin (the board's VDD) to A0, with the
-  vane from A0 to GND. A 10 kΩ pull-up keeps every pair at least 30.0 mV apart
-  (ENE vs E at 3.3 V), which is 240 ADC counts on the ±4.096 V range
-  (125 µV per count). A 4.7 kΩ pull-up widens that gap to 53 mV but draws more
-  current. A 22 kΩ pull-up shrinks it to 15 mV.
+  vane from A0 to GND. The chosen **4.7 kΩ pull-up** keeps every pair at least
+  53.0 mV apart (ENE vs E at 3.3 V), which is 424 ADC counts on the ±4.096 V
+  range (125 µV per count). Compared with 10 kΩ (30.0 mV / 240 counts), it
+  increases the margin against voltage noise, but draws more current and cuts
+  supply tolerance from **2.44 % to 1.35 %**. Measure the supply on A1 to
+  remove supply error. A 22 kΩ pull-up shrinks the gap to 15 mV.
 - The input limit is covered under [The DFR0553 board](#the-dfr0553-board).
 - A 100 nF capacitor from A0 to GND is shown as optional. It would form a
-  low-pass filter of at most 0.95 ms with the 9.5 kΩ source, short compared with
+  low-pass filter of at most 0.48 ms with the 4.82 kΩ source, short compared with
   the 1 s reading interval, but its benefit on long cables hasn't been tested.
-- `misol-vane table --pullup 4700` prints the expected voltages for other
-  values.
+- `misol-vane table` prints the expected voltages for the default 4.7 kΩ
+  pull-up; `--pullup` accepts other values in ohms. If you change the physical
+  pull-up, regenerate any saved calibration table: its ratios depend on that
+  resistor.
 
 ### Supply tolerance
 
 The decoder works on the ratio `V(A0) / V(supply)`. Without supply sensing, the
 code assumes 3.3 V, and every ratio is off by the supply's relative error. The
-nominal table tolerates **2.44 %**, limited by SW (0.615) and WSW (0.585). A
-3.22 V rail (2.4 % low) still decodes SW, but a 3.2 V rail (3.0 % low) reads
-SW as WSW (`test_supply_tolerance_example`). Jumpering the A1 port's signal pin
+nominal table with 4.7 kΩ tolerates **1.35 %**, limited by SW (0.773) and
+WSW (0.750). A 3.26 V rail (1.21 % low) still decodes SW, but a 3.25 V rail
+(1.52 % low) reads SW as WSW (`test_supply_tolerance_example`). Jumpering the A1 port's signal pin
 to its `+` pin lets the code measure the rail on every reading
 (`--supply-channel 1`), which removes this error. `misol-vane table` prints the
 tolerance for your pull-up.
@@ -157,11 +164,11 @@ tolerance for your pull-up.
 ### Power consumption
 
 The vane has no powered electronics, but the divider still draws current:
-current flows from VDD through the 10 kΩ pull-up and the vane's selected
+current flows from VDD through the 4.7 kΩ pull-up and the vane's selected
 resistance to GND. The ADS1115 input is high impedance (see above) and doesn't
-supply that current. With the nominal table, the divider draws 25.4–308.8 µA at
+supply that current. With the nominal table, the divider draws 26.5–612.5 µA at
 3.3 V, depending on direction: most at ESE (688 Ω),
-least at W (120 kΩ). That is 0.08–1.02 mW at 3.3 V.
+least at W (120 kΩ). That is 0.09–2.02 mW at 3.3 V.
 
 The ADS1115 takes 150 µA (typical) while converting and 0.5 µA in power-down
 (TI SBAS444E, Electrical Characteristics). In single-shot mode it powers down
@@ -225,8 +232,8 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   - headings are unique and ratios lie strictly between 0 and 1;
   - **minimum separation:** neighbouring positions, in ratio order, must be at
     least `--min-separation` apart (default 0.004). That is 13 mV at 3.3 V,
-    about 106 counts on ±4.096 V, and 44 % of the nominal closest gap (ENE/E,
-    0.0091). A smaller gap means the vane differs markedly from the nominal
+    about 106 counts on ±4.096 V, and 25 % of the nominal closest gap (ENE/E,
+    0.0161). A smaller gap means the vane differs markedly from the nominal
     table, or two marks were recorded at the same position;
   - **noise margin:** no sample may stray more than a quarter of the gap from its
     own median towards its neighbour. Half the gap is the decision boundary, so
@@ -273,12 +280,12 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
    R5–R8 marked 300 Ω (code `301` or `3000`), and any LED. Measure its supply
    current at idle (see [Power consumption](#power-consumption)). Then tie A0 to
    GND, then to the `+` pin, then to the middle of two equal resistors (for
-   example 10 kΩ + 10 kΩ) across `+`/GND. Compare
+   example 4.7 kΩ + 4.7 kΩ) across `+`/GND. Compare
    `misol-vane read --json --count 5` with a multimeter on the A0 signal pin.
    Expect 0, VDD and VDD/2 within a few millivolts.
 2. **Divider without the vane.** Replace the vane with known resistors near
    table values (for example 1 kΩ, 3.9 kΩ, 33 kΩ, 120 kΩ). Each should decode to
-   its heading, with a ratio within 1 % of `R / (R + 10 kΩ)` measured with the
+   its heading, with a ratio within 1 % of `R / (R + 4.7 kΩ)` measured with the
    meter's actual resistor values.
 3. **The vane.** Unplugged, measure the vane pair at all 16 positions and
    compare with the table. This is what would confirm or refute the MISOL
@@ -296,8 +303,8 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
-| Input loading error ≤ 0.22 % | Typical TI impedances; `test_claims.py` | Calculated, not measured |
-| Closest gap 30 mV / 240 counts; 2.44 % tolerance | `test_claims.py` | Calculated |
+| Input loading error ≤ 0.113 % | Typical TI impedances; `test_claims.py` | Calculated, not measured |
+| Closest gap 53 mV / 424 counts; 1.35 % tolerance (4.7 kΩ) | `test_claims.py` | Calculated |
 | Divider current, ADC conversion current | TI datasheets + schematic; `test_claims.py` | Calculated, not measured |
 | Board standby ≈ 12.5 µA | TI typical figures + V1.0 schematic | **Theoretical estimate only** |
 | Board operating current 2–3 mA | [DFRobot product page](https://www.dfrobot.com/product-1730.html) | Published; conditions not stated, not reconciled with the estimate |

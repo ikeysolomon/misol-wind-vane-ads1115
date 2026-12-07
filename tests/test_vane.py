@@ -6,6 +6,7 @@ import pytest
 
 from misol_vane import cli
 from misol_vane.vane import (
+    DEFAULT_PULLUP_OHMS,
     NOMINAL_RESISTANCES,
     CalibrationError,
     DirectionTable,
@@ -31,7 +32,7 @@ class FakeADC:
         self.closed = True
 
 
-def vane_voltage(heading, supply=3.3, pullup=10_000):
+def vane_voltage(heading, supply=3.3, pullup=DEFAULT_PULLUP_OHMS):
     ohms = dict(NOMINAL_RESISTANCES)[heading]
     return supply * divider_ratio(ohms, pullup)
 
@@ -56,7 +57,7 @@ ARGENT_PUBLISHED_VOLTS = {
 def test_nominal_table_matches_argent_published_voltages():
     assert set(dict(NOMINAL_RESISTANCES)) == set(ARGENT_PUBLISHED_VOLTS)
     for heading, published in ARGENT_PUBLISHED_VOLTS.items():
-        assert vane_voltage(heading, supply=5.0) == pytest.approx(published, abs=0.006), heading
+        assert vane_voltage(heading, supply=5.0, pullup=10_000) == pytest.approx(published, abs=0.006), heading
 
 
 @pytest.mark.parametrize("heading, _", NOMINAL_RESISTANCES)
@@ -69,11 +70,11 @@ def test_noise_just_under_half_the_closest_gap_is_tolerated(heading, _, sign):
 
 
 def test_nominal_table_is_resolvable_by_a_16_bit_adc():
-    # 891 and 1000 ohm (67.5 and 90 degrees) are the closest pair: 30 mV apart
-    # at 3.3 V, which is ~240 counts on the 4.096 V range.
+    # 891 and 1000 ohm (67.5 and 90 degrees) are the closest pair: 53 mV apart
+    # at 3.3 V, which is ~424 counts on the 4.096 V range.
     gap_volts = DirectionTable.from_resistances().min_separation * 3.3
-    assert gap_volts == pytest.approx(0.030, abs=0.0005)
-    assert gap_volts / (4.096 / 32768) > 200
+    assert gap_volts == pytest.approx(0.053, abs=0.0005)
+    assert gap_volts / (4.096 / 32768) > 400
 
 
 @pytest.mark.parametrize(
@@ -102,8 +103,8 @@ def test_supply_channel_makes_decoding_independent_of_supply_voltage():
 
 def test_supply_error_within_tolerance_does_not_change_heading():
     table = DirectionTable.from_resistances()
-    # SW (16k) and WSW (14.12k) limit this to ~2.4%, hence --supply-channel.
-    assert table.supply_tolerance == pytest.approx(0.0244, abs=0.0005)
+    # SW (16k) and WSW (14.12k) limit this to ~1.35%, hence --supply-channel.
+    assert table.supply_tolerance == pytest.approx(0.0135, abs=0.00005)
     for scale in (1 - 0.95 * table.supply_tolerance, 1 + 0.95 * table.supply_tolerance):
         for heading, _ in NOMINAL_RESISTANCES:
             adc = FakeADC({0: vane_voltage(heading) * scale})
@@ -169,6 +170,42 @@ def test_read_average_skips_faulty_samples():
     assert vane.read_average(4) == pytest.approx(0.0, abs=1e-9)
 
 
+@pytest.mark.parametrize("good_samples", [1, 8])
+def test_read_average_with_counts_distinguishes_sample_quality(good_samples):
+    values = iter([vane_voltage(90.0)] * good_samples + [3.3] * (8 - good_samples))
+    vane = WindVane(FakeADC({0: lambda: next(values)}), offset_deg=22.5)
+    sleeps = []
+    average = vane.read_average_with_counts(8, sleep=sleeps.append, interval=0.1)
+    assert average.heading_deg == pytest.approx(112.5)
+    assert average.good_samples == good_samples
+    assert average.total_samples == 8
+    assert sleeps == [0.1] * 7
+
+
+@pytest.mark.parametrize("voltages, good_samples", [
+    ([0.0, 3.3], 0),
+    ([vane_voltage(90.0), vane_voltage(270.0)], 2),
+    ([vane_voltage(337.5), 3.3, vane_voltage(22.5)], 2),
+])
+def test_read_average_with_counts_handles_faults_cancellation_and_wraparound(voltages, good_samples):
+    values = iter(voltages)
+    vane = WindVane(FakeADC({0: lambda: next(values)}))
+    average = vane.read_average_with_counts(len(voltages))
+    assert average.good_samples == good_samples
+    assert average.total_samples == len(voltages)
+    if len(voltages) == 3:
+        assert average.heading_deg == pytest.approx(0.0, abs=1e-9)
+    else:
+        assert average.heading_deg is None
+
+
+@pytest.mark.parametrize("method", ["read_average", "read_average_with_counts"])
+def test_read_average_propagates_adc_errors(method):
+    vane = WindVane(FakeADC({0: math.nan}))
+    with pytest.raises(RuntimeError, match="vane channel 0"):
+        getattr(vane, method)(2)
+
+
 @pytest.mark.parametrize("kwargs, name", [
     ({"samples": 0}, "samples"),
     ({"samples": -5}, "samples"),
@@ -179,10 +216,11 @@ def test_read_average_skips_faulty_samples():
     ({"samples": 2, "interval": math.inf}, "interval"),
     ({"samples": 2, "interval": -math.inf}, "interval"),
 ])
-def test_read_average_rejects_invalid_arguments(kwargs, name):
+@pytest.mark.parametrize("method", ["read_average", "read_average_with_counts"])
+def test_read_average_rejects_invalid_arguments(kwargs, name, method):
     vane = WindVane(FakeADC({0: vane_voltage(0.0)}))
     with pytest.raises(ValueError, match=name):
-        vane.read_average(**kwargs)
+        getattr(vane, method)(**kwargs)
 
 
 def test_compass_point_boundaries():
@@ -202,10 +240,12 @@ def test_table_rejects_ambiguous_entries():
 
 
 def test_calibrated_table_uses_median_and_round_trips_through_json():
-    measured = [(h, [divider_ratio(r, 10_000) * 1.02] * 3) for h, r in NOMINAL_RESISTANCES]
-    measured[0] = (0.0, [0.765, 0.775, 0.77])
+    measured = [(h, [divider_ratio(r, DEFAULT_PULLUP_OHMS) * 1.02] * 3)
+                for h, r in NOMINAL_RESISTANCES]
+    north = divider_ratio(33_000, DEFAULT_PULLUP_OHMS) * 1.02
+    measured[0] = (0.0, [north - 0.001, north + 0.001, north])
     table = calibrated_table(measured)
-    assert dict((h, r) for h, r in table.entries)[0.0] == 0.77
+    assert dict((h, r) for h, r in table.entries)[0.0] == north
 
     restored = DirectionTable.from_json(table.to_json())
     for (h1, r1), (h2, r2) in zip(restored.entries, table.entries):
@@ -219,7 +259,7 @@ def test_median_averages_the_two_middle_samples_for_even_counts():
 
 
 def test_calibrated_table_with_sixteen_samples_uses_conventional_median():
-    nominal = {h: divider_ratio(r, 10_000) for h, r in NOMINAL_RESISTANCES}
+    nominal = {h: divider_ratio(r, DEFAULT_PULLUP_OHMS) for h, r in NOMINAL_RESISTANCES}
     measured = [(h, [ratio] * 16) for h, ratio in nominal.items()]
     north = nominal[0.0]
     measured[0] = (0.0, [north - 0.001] * 8 + [north + 0.001] * 8)
@@ -228,13 +268,13 @@ def test_calibrated_table_with_sixteen_samples_uses_conventional_median():
 
 
 def nominal_measurements(**overrides):
-    measured = {h: [divider_ratio(r, 10_000)] * 4 for h, r in NOMINAL_RESISTANCES}
+    measured = {h: [divider_ratio(r, DEFAULT_PULLUP_OHMS)] * 4 for h, r in NOMINAL_RESISTANCES}
     measured.update({float(h): v for h, v in overrides.items()})
     return sorted(measured.items())
 
 
 def test_calibration_rejects_neighbours_closer_than_min_separation():
-    east = divider_ratio(1_000, 10_000)
+    east = divider_ratio(1_000, DEFAULT_PULLUP_OHMS)
     # ENE measured 0.003 below E: unique and ordered, but too close to trust.
     measured = [(h, [east - 0.003] * 4) if h == 67.5 else (h, s) for h, s in nominal_measurements()]
     with pytest.raises(CalibrationError) as caught:
@@ -246,7 +286,7 @@ def test_calibration_rejects_neighbours_closer_than_min_separation():
 
 
 def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
-    ene, east = divider_ratio(891, 10_000), divider_ratio(1_000, 10_000)
+    ene, east = divider_ratio(891, DEFAULT_PULLUP_OHMS), divider_ratio(1_000, DEFAULT_PULLUP_OHMS)
     gap = east - ene
     quiet = [ene] * 4
     noisy = [ene, ene, ene, ene + 0.3 * gap]   # median unchanged, one sample 30% across
@@ -257,7 +297,7 @@ def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
 
 @pytest.mark.parametrize("fraction, ok", [(0.4, True), (0.6, False)])
 def test_calibration_checks_the_lowest_position_against_the_short_threshold(fraction, ok):
-    ese = divider_ratio(688, 10_000)            # lowest ratio; short threshold is half of it
+    ese = divider_ratio(688, DEFAULT_PULLUP_OHMS)  # lowest ratio; short threshold is half of it
     low = ese - fraction * (ese - ese / 2)
     measured = nominal_measurements(**{"112.5": [ese, ese, ese, low]})
     if ok:
@@ -269,7 +309,7 @@ def test_calibration_checks_the_lowest_position_against_the_short_threshold(frac
 
 @pytest.mark.parametrize("fraction, ok", [(0.4, True), (0.6, False)])
 def test_calibration_checks_the_highest_position_against_the_open_threshold(fraction, ok):
-    west = divider_ratio(120_000, 10_000)       # highest ratio; open threshold is half way to 1
+    west = divider_ratio(120_000, DEFAULT_PULLUP_OHMS)  # highest ratio; open threshold is half way to 1
     high = west + fraction * ((west + 1) / 2 - west)
     measured = nominal_measurements(**{"270": [west, west, west, high]})
     if ok:
@@ -299,6 +339,26 @@ def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
     assert code == 1
     assert not output.exists()
     assert "ENE (67.5) and E (90) are only 0.0006 apart" in out.getvalue()
+
+
+@pytest.mark.parametrize("voltage", [0.0, 3.3])
+def test_cli_calibrate_labels_fault_readings(tmp_path, voltage):
+    headings = iter(h for h, _ in NOMINAL_RESISTANCES)
+
+    def turn_vane(prompt):
+        if next(headings) != 0.0:
+            raise KeyboardInterrupt
+        return ""
+
+    adc = FakeADC({0: voltage})
+    output = tmp_path / "vane.json"
+    out = io.StringIO()
+    assert cli.main(["calibrate", "--output", str(output), "--samples", "2"],
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane) == 130
+    assert "(nominal table says fault)" in out.getvalue()
+    assert "nominal table says None" not in out.getvalue()
+    assert not output.exists()
+    assert adc.closed
 
 
 @pytest.mark.parametrize("option, value, reason", [
@@ -421,13 +481,19 @@ def test_calibrated_table_rejects_single_samples_and_bad_min_separation():
             calibrated_table(nominal_measurements(), min_separation=bad)
 
 
-def test_cli_table_prints_all_sixteen_points():
+@pytest.mark.parametrize("options, west_row, gap, tolerance", [
+    ([], "| 270.0 deg |   W |   120,000 ohm | 0.9623 | 3.176 V |", "53.0", "1.35"),
+    (["--pullup", "10000"],
+     "| 270.0 deg |   W |   120,000 ohm | 0.9231 | 3.046 V |", "30.0", "2.44"),
+])
+def test_cli_table_prints_all_sixteen_points(options, west_row, gap, tolerance):
     out = io.StringIO()
-    assert cli.main(["table", "--supply-voltage", "3.3"], out=out) == 0
+    assert cli.main(["table", "--supply-voltage", "3.3"] + options, out=out) == 0
     text = out.getvalue()
     assert text.count(" deg |") == 16
-    assert "| 270.0 deg |   W |   120,000 ohm | 0.9231 | 3.046 V |" in text
-    assert "Closest pair is 30.0 mV apart" in text
+    assert west_row in text
+    assert f"Closest pair is {gap} mV apart" in text
+    assert f"within {tolerance}% of --supply-voltage" in text
 
 
 def test_cli_read_json_with_offset_and_closes_adc():

@@ -86,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     divider.add_argument("--supply-voltage", type=_positive_float, default=3.3,
                          help="divider supply when --supply-channel isn't used (default 3.3)")
     divider.add_argument("--pullup", type=_positive_float, default=DEFAULT_PULLUP_OHMS,
-                         help="pull-up resistor in ohms (default 10000)")
+                         help=f"pull-up resistor in ohms (default {DEFAULT_PULLUP_OHMS:g})")
 
     read = sub.add_parser("read", parents=[hw, divider], help="print vane readings")
     read.add_argument("--offset", type=_finite_float, default=0.0,
@@ -143,7 +143,7 @@ def cmd_table(args: argparse.Namespace, out) -> int:
         f"open circuit above {table.open_threshold * args.supply_voltage:.3f} V, "
         f"short below {table.short_threshold * args.supply_voltage:.3f} V.\n"
         f"Without --supply-channel the real supply must be within "
-        f"{table.supply_tolerance * 100:.1f}% of --supply-voltage.\n"
+        f"{table.supply_tolerance * 100:.2f}% of --supply-voltage.\n"
     )
     return 0
 
@@ -179,8 +179,8 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
         input_fn(f"Turn the vane to {compass_point(heading)} ({heading:g} deg), hold it, press Enter: ")
         ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
         mid = median(ratios)
-        expected, _ = vane.table.match(mid)
-        note = "" if expected == heading else f"  (nominal table says {expected})"
+        expected, fault = vane.table.match(mid)
+        note = "" if expected == heading else f"  (nominal table says {'fault' if fault else expected})"
         out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
         measurements.append((heading, ratios))
 

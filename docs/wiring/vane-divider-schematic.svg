@@ -6,7 +6,7 @@
   <polyline points="60,90 940,90" fill="none" stroke="#d62828" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="60" y="78" font-size="13" text-anchor="start" font-weight="bold" fill="#d62828">VCC — the A0 port's + pin (the Pi's 3V3)</text>
   <polyline points="355,90 355,112.0 363,117.5 347,128.5 363,139.5 347,150.5 363,161.5 347,172.5 355,178.0 355,200" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="369" y="149.0" font-size="12" text-anchor="start" font-weight="bold" fill="#111">R pull-up 10 kΩ</text>
+  <text x="369" y="149.0" font-size="12" text-anchor="start" font-weight="bold" fill="#111">R pull-up 4.7 kΩ</text>
   <circle cx="355" cy="90" r="4.5" fill="#1b1b1b"/>
   <circle cx="355" cy="200" r="4.5" fill="#1b1b1b"/>
   <rect x="720" y="170" width="200" height="110" rx="6" fill="#1f5fae" stroke="#222" stroke-width="1.5"/>
@@ -112,7 +112,7 @@
   <polyline points="355,520 355,534" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="377" y="546" font-size="13" text-anchor="start" font-weight="bold" fill="#111">GND — the A0 port's − pin</text>
   <rect x="40" y="570" width="900" height="126" rx="6" fill="#f8f9fa" stroke="#ced4da" stroke-width="1.5"/>
-  <text x="60" y="596" font-size="13" text-anchor="start" font-weight="normal" fill="#111">V_A0 = VCC × R_vane / (R_vane + 10 kΩ). Between marks two switches close, giving the 8 in-between values (e.g. N‖NE = 6.57 kΩ).</text>
+  <text x="60" y="596" font-size="13" text-anchor="start" font-weight="normal" fill="#111">V_A0 = VCC × R_vane / (R_vane + 4.7 kΩ). Between marks two switches close, giving the 8 in-between values (e.g. N‖NE = 6.57 kΩ).</text>
   <text x="60" y="618" font-size="13" text-anchor="start" font-weight="normal" fill="#111">The decoder matches V_A0 / VCC to the nearest of 16 ratios; near 1 means an open circuit, near 0 a short.</text>
   <text x="60" y="640" font-size="13" text-anchor="start" font-weight="normal" fill="#111">The port's + pin is the ADS1115's own VDD (DFR0553 schematic), so A0 stays within its VDD + 0.3 V limit.</text>
   <text x="60" y="662" font-size="13" text-anchor="start" font-weight="normal" fill="#111">A magnet on the shaft closes one reed switch, or two adjacent ones. The 100 nF capacitor is optional and untested.</text>
