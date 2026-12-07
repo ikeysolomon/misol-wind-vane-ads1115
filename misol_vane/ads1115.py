@@ -101,6 +101,9 @@ class ADS1115:
         if address not in (0x48, 0x49, 0x4A, 0x4B):
             raise ValueError("address must be 0x48-0x4B")
 
+        if not (isinstance(timeout, (int, float)) and 0 < timeout < float("inf")):
+            raise ValueError("timeout must be a finite positive number of seconds")
+
         self._owns_bus = isinstance(bus, int)
         self._bus: Optional[I2CBus] = open_bus(bus) if isinstance(bus, int) else bus
         self.address = address

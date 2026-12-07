@@ -301,6 +301,37 @@ def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
     assert "ENE (67.5) and E (90) are only 0.0006 apart" in out.getvalue()
 
 
+def test_cli_calibrate_reports_an_open_circuit_instead_of_crashing(tmp_path):
+    output = tmp_path / "vane.json"
+    out = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(output), "--samples", "2"],
+                    adc_factory=lambda args: FakeADC({0: lambda: 3.3}), out=out, input_fn=lambda p: "")
+    assert code == 1
+    assert not output.exists()
+    assert "ratios must be between 0 and 1" in out.getvalue()
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["read", "--address", "0x50"], "not an ADS1115 address"),
+    (["read", "--channel", "1", "--supply-channel", "1"], "must differ"),
+])
+def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, message):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(argv, adc_factory=lambda args: pytest.fail("ADC opened"), out=io.StringIO())
+    assert exited.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_cli_read_reports_an_unusable_table_file(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"entries": [{"heading_deg": 0}]}')
+    out = io.StringIO()
+    code = cli.main(["read", "--table", str(bad), "--count", "1"],
+                    adc_factory=lambda args: FakeADC({0: lambda: 1.0}), out=out)
+    assert code == 2
+    assert "Can't use table" in out.getvalue()
+
+
 @pytest.mark.parametrize("option, value, reason", [
     ("--samples", "1", "noise checks need at least 2"),
     ("--samples", "0", "noise checks need at least 2"),
