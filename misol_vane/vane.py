@@ -190,6 +190,8 @@ class WindVane:
             raise ValueError("supply_channel must differ from the vane channel")
         if supply_voltage <= 0:
             raise ValueError("supply_voltage must be positive")
+        if not math.isfinite(offset_deg):
+            raise ValueError("offset_deg must be a finite number of degrees")
         self.adc = adc
         self.channel = channel
         self.supply_voltage = supply_voltage

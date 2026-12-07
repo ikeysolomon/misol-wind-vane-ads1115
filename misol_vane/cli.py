@@ -53,12 +53,16 @@ def _positive_ratio(value: str) -> float:
 def _finite(convert: Callable[[str], float], minimum: float, inclusive: bool, what: str):
     def parse(value: str):
         number = convert(value)
+        # Python ints never overflow, but math.isfinite() converts to float and can.
+        finite = isinstance(number, int) or math.isfinite(number)
         ok = number >= minimum if inclusive else number > minimum
-        if not (math.isfinite(number) and ok):
+        if not (finite and ok):
             raise argparse.ArgumentTypeError(f"{value} is not {what}")
         return number
     return parse
 
+
+_finite_float = _finite(float, -math.inf, False, "a finite number")
 
 _positive_float = _finite(float, 0, False, "a finite number greater than 0")
 _non_negative_float = _finite(float, 0, True, "a finite number of seconds, 0 or more")
@@ -85,7 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="pull-up resistor in ohms (default 10000)")
 
     read = sub.add_parser("read", parents=[hw, divider], help="print vane readings")
-    read.add_argument("--offset", type=float, default=0.0,
+    read.add_argument("--offset", type=_finite_float, default=0.0,
                       help="degrees added to every heading to correct the mounting")
     read.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
     read.add_argument("--interval", type=_non_negative_float, default=1.0,

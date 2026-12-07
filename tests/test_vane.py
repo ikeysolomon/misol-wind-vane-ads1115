@@ -294,12 +294,27 @@ def test_cli_calibrate_rejects_options_that_disable_a_check(tmp_path, capsys, op
     ["read", "--interval", "-1"],
     ["read", "--interval", "nan"],
     ["read", "--count", "-1"],
+    ["read", "--count", "-" + "9" * 400],
+    ["read", "--offset", "nan"],
+    ["read", "--offset", "inf"],
 ])
 def test_cli_rejects_invalid_numeric_options(capsys, argv):
     with pytest.raises(SystemExit) as exited:
         cli.main(argv, adc_factory=lambda args: pytest.fail("ADC opened"), out=io.StringIO())
     assert exited.value.code == 2
     assert f"argument {argv[1]}: {argv[2]} is not" in capsys.readouterr().err
+
+
+def test_cli_accepts_huge_counts_and_any_finite_offset():
+    huge = "9" * 400                    # far beyond float range; must not raise OverflowError
+    args = cli.build_parser().parse_args(["read", "--count", huge, "--offset", "-90"])
+    assert args.count == int(huge) and args.offset == -90.0
+
+
+def test_wind_vane_rejects_non_finite_offset():
+    for bad in (math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="offset_deg"):
+            WindVane(FakeADC({0: vane_voltage(0.0)}), offset_deg=bad)
 
 
 def test_cli_read_accepts_zero_interval():
