@@ -101,12 +101,20 @@ class ADS1115:
         if address not in (0x48, 0x49, 0x4A, 0x4B):
             raise ValueError("address must be 0x48-0x4B")
 
+        try:
+            finite = (isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
+                      and 0 < float(timeout) < float("inf"))
+        except OverflowError:
+            finite = False
+        if not finite:
+            raise ValueError("timeout must be a finite positive number of seconds")
+
         self._owns_bus = isinstance(bus, int)
         self._bus: Optional[I2CBus] = open_bus(bus) if isinstance(bus, int) else bus
         self.address = address
         self.full_scale = full_scale
         self.data_rate = data_rate
-        self.timeout = timeout
+        self.timeout = float(timeout)
         self._sleep = sleep
         self._monotonic = monotonic
 

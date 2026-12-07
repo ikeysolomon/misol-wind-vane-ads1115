@@ -1,6 +1,9 @@
 import io
 import json
 import math
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -359,6 +362,105 @@ def test_cli_calibrate_labels_fault_readings(tmp_path, voltage):
     assert "nominal table says None" not in out.getvalue()
     assert not output.exists()
     assert adc.closed
+
+
+def test_cli_calibrate_reports_an_open_circuit_instead_of_crashing(tmp_path):
+    output = tmp_path / "vane.json"
+    out = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(output), "--samples", "2"],
+                    adc_factory=lambda args: FakeADC({0: lambda: 3.3}), out=out, input_fn=lambda p: "")
+    assert code == 1
+    assert not output.exists()
+    assert "ratios must be between 0 and 1" in out.getvalue()
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["read", "--address", "0x50"], "not an ADS1115 address"),
+    (["read", "--channel", "1", "--supply-channel", "1"], "must differ"),
+])
+def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, message):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(argv, adc_factory=lambda args: pytest.fail("ADC opened"), out=io.StringIO())
+    assert exited.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_cli_reports_hardware_errors_in_one_line(tmp_path):
+    def missing_bus(args):
+        raise FileNotFoundError(2, "No such file or directory: '/dev/i2c-1'")
+    out = io.StringIO()
+    err = io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=missing_bus, out=out, err=err) == 1
+    assert out.getvalue() == ""
+    assert "Can't open the ADC" in err.getvalue()
+
+    class NaNADC(FakeADC):
+        def read_voltage(self, channel):
+            return float("nan")
+    err = io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda a: NaNADC({}), out=io.StringIO(), err=err) == 1
+    assert "Error: " in err.getvalue()
+
+
+def test_cli_read_stops_quietly_when_the_output_pipe_closes():
+    class ClosedPipe(io.StringIO):
+        def write(self, text):
+            raise BrokenPipeError
+    err = io.StringIO()
+    code = cli.main(["read", "--count", "2"], adc_factory=lambda a: FakeADC({0: lambda: 1.0}),
+                    out=ClosedPipe(), err=err)
+    assert code == 0
+    assert err.getvalue() == ""
+
+
+def test_cli_read_into_a_closed_pipe_exits_cleanly_in_a_real_process(tmp_path):
+    root = Path(cli.__file__).resolve().parents[1]
+    script = (
+        f"import sys; sys.path.insert(0, {str(root)!r})\n"
+        "from misol_vane import cli\n"
+        "class A:\n"
+        "    def read_voltage(self, channel): return 1.0\n"
+        "sys.exit(cli.main(['read', '--count', '100000', '--interval', '0'],"
+        " adc_factory=lambda a: A()))\n"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", script],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc.stdout.readline()
+    proc.stdout.close()                 # like `| head -n 1`
+    stderr = proc.stderr.read()
+    assert proc.wait(timeout=30) == 0
+    assert stderr == ""
+
+
+def test_cli_calibrate_checks_the_output_path_before_prompting(tmp_path):
+    err = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(tmp_path / "missing" / "v.json")],
+                    adc_factory=lambda a: pytest.fail("ADC opened"),
+                    input_fn=lambda p: pytest.fail("prompted"), out=io.StringIO(), err=err)
+    assert code == 1
+    assert "Can't write" in err.getvalue()
+
+
+def test_cli_calibrate_handles_closed_stdin(tmp_path):
+    def closed(prompt):
+        raise EOFError
+    err = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(tmp_path / "v.json")],
+                    adc_factory=lambda a: FakeADC({0: lambda: 1.0}), input_fn=closed,
+                    out=io.StringIO(), err=err)
+    assert code == 1
+    assert "Input closed" in err.getvalue()
+    assert not (tmp_path / "v.json").exists()
+
+
+def test_cli_read_reports_an_unusable_table_file(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"entries": [{"heading_deg": 0}]}')
+    err = io.StringIO()
+    code = cli.main(["read", "--table", str(bad), "--count", "1"],
+                    adc_factory=lambda args: FakeADC({0: lambda: 1.0}), out=io.StringIO(), err=err)
+    assert code == 2
+    assert "Can't use table" in err.getvalue()
 
 
 @pytest.mark.parametrize("option, value, reason", [

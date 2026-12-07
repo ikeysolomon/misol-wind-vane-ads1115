@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
-from .ads1115 import ADS1115, GAINS
+from .ads1115 import ADS1115, GAINS, ADS1115Error
 from .vane import (
     DEFAULT_CALIBRATION_SAMPLES,
     DEFAULT_MIN_SEPARATION,
@@ -27,8 +28,11 @@ from .vane import (
 )
 
 
-def _int_auto(value: str) -> int:
-    return int(value, 0)
+def _address(value: str) -> int:
+    address = int(value, 0)
+    if address not in (0x48, 0x49, 0x4A, 0x4B):
+        raise argparse.ArgumentTypeError(f"{value} is not an ADS1115 address (0x48-0x4B)")
+    return address
 
 
 def _calibration_samples(value: str) -> int:
@@ -75,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     hw = argparse.ArgumentParser(add_help=False)
     hw.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
-    hw.add_argument("--address", type=_int_auto, default=0x48, help="0x48 or 0x49 (board switch)")
+    hw.add_argument("--address", type=_address, default=0x48, help="0x48 or 0x49 (board switch)")
     hw.add_argument("--channel", type=int, default=0, choices=range(4), help="vane input (default A0)")
     hw.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
                     help="ADC range in volts; must exceed the supply (default 4.096 for the Pi's 3.3 V)")
@@ -148,8 +152,12 @@ def cmd_table(args: argparse.Namespace, out) -> int:
     return 0
 
 
-def cmd_read(args, adc, out, sleep: Callable[[float], None]) -> int:
-    table = DirectionTable.from_json(args.table.read_text()) if args.table else None
+def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
+    try:
+        table = DirectionTable.from_json(args.table.read_text()) if args.table else None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        err.write(f"Can't use table {args.table}: {error!r}\n")
+        return 2
     vane = _make_vane(args, adc, table)
     index = 0
     while args.count == 0 or index < args.count:
@@ -186,9 +194,12 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
 
     try:
         table = calibrated_table(measurements, min_separation=args.min_separation)
-    except CalibrationError as error:
+    except ValueError as error:
+        # Includes CalibrationError; a plain ValueError means a ratio outside 0-1
+        # (an open circuit or short during calibration).
+        problems = error.problems if isinstance(error, CalibrationError) else [str(error)]
         out.write(f"Calibration rejected; {args.output} not written:\n")
-        for problem in error.problems:
+        for problem in problems:
             out.write(f"  - {problem}\n")
         return 1
     args.output.write_text(table.to_json() + "\n")
@@ -204,19 +215,57 @@ def main(
     out=None,
     input_fn: Callable[[str], str] = input,
     sleep: Callable[[float], None] = time.sleep,
+    err=None,
 ) -> int:
     out = out or sys.stdout
-    args = build_parser().parse_args(argv)
+    err = err or sys.stderr
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command != "table" and args.supply_channel == args.channel:
+        parser.error("--supply-channel must differ from --channel")
     if args.command == "table":
         return cmd_table(args, out)
 
-    adc = adc_factory(args)
+    if args.command == "calibrate":
+        # Fail now rather than after the whole 16-position procedure.
+        existed = args.output.exists()
+        try:
+            with open(args.output, "a"):
+                pass
+            if not existed:
+                args.output.unlink()
+        except OSError as error:
+            err.write(f"Can't write {args.output}: {error}\n")
+            return 1
+
+    try:
+        adc = adc_factory(args)
+    except (ADS1115Error, OSError) as error:
+        err.write(f"Can't open the ADC: {error}\n")
+        return 1
     try:
         if args.command == "read":
-            return cmd_read(args, adc, out, sleep)
+            return cmd_read(args, adc, out, sleep, err)
         return cmd_calibrate(args, adc, out, input_fn)
     except KeyboardInterrupt:
         return 130
+    except RecursionError:
+        raise
+    except EOFError:
+        err.write("Input closed before calibration finished; nothing written.\n")
+        return 1
+    except BrokenPipeError:
+        # The reader of our output (e.g. `| head`) went away; that's a normal stop.
+        # Point stdout at /dev/null so the flush at interpreter exit can't fail again.
+        if out is sys.stdout:
+            try:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            except (OSError, ValueError):
+                pass
+        return 0
+    except (ADS1115Error, OSError, RuntimeError) as error:
+        err.write(f"Error: {error}\n")
+        return 1
     finally:
         close = getattr(adc, "close", None)
         if close is not None:
