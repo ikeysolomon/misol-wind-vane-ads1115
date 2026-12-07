@@ -37,7 +37,7 @@ def _calibration_samples(value: str) -> int:
         raise argparse.ArgumentTypeError(
             f"{count} is too few: the noise checks need at least {MIN_CALIBRATION_SAMPLES} "
             f"readings per position to see any spread "
-            f"(keep the default of {DEFAULT_CALIBRATION_SAMPLES} unless you have a reason not to)")
+            f"(16 is the recommended setting)")
     return count
 
 
@@ -48,6 +48,21 @@ def _positive_ratio(value: str) -> float:
             f"{value} would disable the check; give a finite ratio greater than 0 "
             f"(default {DEFAULT_MIN_SEPARATION:g})")
     return number
+
+
+def _finite(convert: Callable[[str], float], minimum: float, inclusive: bool, what: str):
+    def parse(value: str):
+        number = convert(value)
+        ok = number >= minimum if inclusive else number > minimum
+        if not (math.isfinite(number) and ok):
+            raise argparse.ArgumentTypeError(f"{value} is not {what}")
+        return number
+    return parse
+
+
+_positive_float = _finite(float, 0, False, "a finite number greater than 0")
+_non_negative_float = _finite(float, 0, True, "a finite number of seconds, 0 or more")
+_non_negative_int = _finite(int, 0, True, "0 (forever) or a positive whole number")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,17 +79,19 @@ def build_parser() -> argparse.ArgumentParser:
                     help="input tied to the divider supply, measured on every read")
 
     divider = argparse.ArgumentParser(add_help=False)
-    divider.add_argument("--supply-voltage", type=float, default=3.3,
+    divider.add_argument("--supply-voltage", type=_positive_float, default=3.3,
                          help="divider supply when --supply-channel isn't used (default 3.3)")
-    divider.add_argument("--pullup", type=float, default=DEFAULT_PULLUP_OHMS,
+    divider.add_argument("--pullup", type=_positive_float, default=DEFAULT_PULLUP_OHMS,
                          help="pull-up resistor in ohms (default 10000)")
 
     read = sub.add_parser("read", parents=[hw, divider], help="print vane readings")
     read.add_argument("--offset", type=float, default=0.0,
                       help="degrees added to every heading to correct the mounting")
     read.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
-    read.add_argument("--interval", type=float, default=1.0, help="seconds between readings")
-    read.add_argument("--count", type=int, default=0, help="number of readings (0 = forever)")
+    read.add_argument("--interval", type=_non_negative_float, default=1.0,
+                      help="seconds between readings")
+    read.add_argument("--count", type=_non_negative_int, default=0,
+                      help="number of readings (0 = forever)")
     read.add_argument("--json", action="store_true", help="print one JSON object per reading")
 
     sub.add_parser("table", parents=[divider], help="print expected voltages for the nominal table")
@@ -82,8 +99,8 @@ def build_parser() -> argparse.ArgumentParser:
     cal = sub.add_parser("calibrate", parents=[hw, divider], help="record a table for your vane")
     cal.add_argument("--output", type=Path, required=True, help="where to write the JSON table")
     cal.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
-                     help=f"readings per position, at least {MIN_CALIBRATION_SAMPLES} "
-                          f"(default {DEFAULT_CALIBRATION_SAMPLES})")
+                     help=f"readings per position; at least {MIN_CALIBRATION_SAMPLES}, "
+                          f"{DEFAULT_CALIBRATION_SAMPLES} recommended (default {DEFAULT_CALIBRATION_SAMPLES})")
     cal.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                      help=f"smallest ratio gap allowed between neighbouring positions "
                           f"(default {DEFAULT_MIN_SEPARATION:g})")

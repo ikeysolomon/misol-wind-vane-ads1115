@@ -175,8 +175,9 @@ times the estimate above. The two haven't been reconciled. Possible reasons:
   as a power LED.
 - The figure may be a conservative rating rather than a measurement.
 
-Until someone measures a real board, budget for DFRobot's **2–3 mA** and treat
-12.5 µA as a lower bound that the schematic suggests is possible.
+Until someone measures a real board, budget for DFRobot's **2–3 mA**. The
+12.5 µA figure is a theoretical estimate from typical datasheet values and the
+V1.0 schematic, not a guaranteed lower bound.
 
 None of the figures in this section has been measured. Board revisions after
 V1.0 may differ, so measure the module's supply current if you need an
@@ -199,8 +200,10 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   of the 16 marks and takes `--samples` readings (default 16) at each. It stores
   the median ratio, averaging the two middle samples when the count is even.
   `--samples` below 2 is rejected, because one reading has no spread and would
-  pass the noise and fault-margin checks below whatever the real noise; keep
-  the default of 16 unless you have a reason not to. `--min-separation` must be
+  pass the noise and fault-margin checks below whatever the real noise. Two is
+  only the technical minimum: two readings say very little about noise, so
+  **16 is the recommended setting**, not merely a convenient default.
+  `--min-separation` must be
   a finite number greater than 0, since 0 or less would switch that check off.
 - Before it writes the file, it checks that the table can be used:
   - headings are unique and ratios lie strictly between 0 and 1;

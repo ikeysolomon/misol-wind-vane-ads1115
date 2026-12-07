@@ -284,6 +284,33 @@ def test_cli_calibrate_rejects_options_that_disable_a_check(tmp_path, capsys, op
     assert not output.exists()
 
 
+@pytest.mark.parametrize("argv", [
+    ["table", "--supply-voltage", "0"],
+    ["table", "--supply-voltage", "-3.3"],
+    ["table", "--supply-voltage", "nan"],
+    ["table", "--pullup", "0"],
+    ["table", "--pullup", "-10000"],
+    ["table", "--pullup", "inf"],
+    ["read", "--interval", "-1"],
+    ["read", "--interval", "nan"],
+    ["read", "--count", "-1"],
+])
+def test_cli_rejects_invalid_numeric_options(capsys, argv):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(argv, adc_factory=lambda args: pytest.fail("ADC opened"), out=io.StringIO())
+    assert exited.value.code == 2
+    assert f"argument {argv[1]}: {argv[2]} is not" in capsys.readouterr().err
+
+
+def test_cli_read_accepts_zero_interval():
+    out = io.StringIO()
+    code = cli.main(["read", "--count", "2", "--interval", "0"],
+                    adc_factory=lambda args: FakeADC({0: vane_voltage(90.0)}), out=out,
+                    sleep=lambda s: None)
+    assert code == 0
+    assert out.getvalue().count("\n") == 2
+
+
 def test_calibrated_table_rejects_single_samples_and_bad_min_separation():
     single = [(h, s[:1]) for h, s in nominal_measurements()]
     with pytest.raises(ValueError, match="at least 2 are needed"):
