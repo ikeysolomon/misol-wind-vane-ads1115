@@ -28,6 +28,26 @@ def counts(volts, full_scale):
     return volts / (full_scale / 32768)
 
 
+# rrochati/weather-station @5433edb, modules/windvane.py VOLTAGE_TO_DIR: a SparkFun
+# vane on a DFR0553 with a 10 kOhm divider at 3.3 V. Keys are volts; their labels are
+# deliberately not used, because they don't line up with the nominal headings.
+RROCHATI_VOLTS = [0.252, 0.254, 0.441, 0.602, 0.763, 1.043, 1.260, 1.261,
+                  1.802, 1.974, 2.255, 2.356, 2.437, 2.681, 2.858, 2.973]
+
+
+def test_third_party_field_data_fits_the_nominal_table():
+    inverted = {h: 3.3 * PULLUP / (r + PULLUP) for h, r in NOMINAL_RESISTANCES}
+    nearest = [min(inverted.items(), key=lambda kv: abs(kv[1] - v)) for v in RROCHATI_VOLTS]
+    errors = [abs(v - level) for v, (_, level) in zip(RROCHATI_VOLTS, nearest)]
+    assert sum(e < 0.040 for e in errors) == 14
+    close = {h for (h, _), e in zip(nearest, errors) if e < 0.012}
+    assert {270.0, 315.0, 0.0, 337.5, 225.0, 45.0} <= close
+    assert len({h for h, _ in nearest}) == 12
+    # The conventional orientation (vane to ground) fits far worse.
+    normal = [3.3 * r / (r + PULLUP) for r in OHMS]
+    assert sum(min(abs(v - n) for n in normal) < 0.040 for v in RROCHATI_VOLTS) == 8
+
+
 def test_closest_pair_and_pullup_alternatives():
     assert TABLE.min_separation * 3.3 * 1000 == pytest.approx(30.0, abs=0.05)
     assert counts(TABLE.min_separation * 3.3, 4.096) == pytest.approx(240, abs=0.5)

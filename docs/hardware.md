@@ -31,6 +31,21 @@ Other projects that name the MISOL WH-SP-WD use the same table:
 - [Lucasgb7/Weather_Station](https://github.com/Lucasgb7/Weather_Station/blob/master/src/main.cpp) uses ESP32 ADC windows for 3.3 V and 10 kΩ, labelled with the same resistances.
 - [mmornati/weather-station-zigbee](https://github.com/mmornati/weather-station-zigbee/blob/main/docs/01-hardware-and-wiring.md) describes the kit as "Misol / Fine Offset … also sold as SparkFun SEN-15901".
 
+### Prior art and field data
+
+Similar projects corroborate parts of this design. None measured a MISOL vane.
+
+| Project | What it shows | Limits |
+| --- | --- | --- |
+| [rrochati/weather-station `windvane.py`](https://github.com/rrochati/weather-station/blob/5433edb4d089fb63122ed854225ae142039f8bb3/modules/windvane.py) | The same DFR0553 board on a Pi 5, ±4.096 V range, 10 kΩ divider, with 16 voltages described as "Custom calibrated values from your SparkFun Weather Kit". If the 10 kΩ goes to ground and the vane to 3.3 V, 14 of the 16 fall within 40 mV of the values calculated from the nominal table, and W, NW, N, NNW, SW and NE within 12 mV. | SparkFun, not MISOL. The divider orientation isn't stated, so it is inferred from the fit. Only 12 of the 16 nominal levels appear; two pairs of headings share a value (0.252/0.254 V, 1.260/1.261 V); and the headings don't line up with the nominal ones. That looks like missed or mislabelled positions, the failure described in [Calibration and mounting](#calibration-and-mounting). |
+| [switchdoclabs/SDL_Pi_WeatherRack](https://github.com/switchdoclabs/SDL_Pi_WeatherRack/blob/bdb93ef0683216d53f36e2e50a1b09f1542d7be9/SDL_Pi_WeatherRack.py) | A long-standing Python driver reading the 80422 vane through an ADS1015/ADS1115 on a Pi. | It uses Argent's 5 V voltage column with a ±5 % window and a fixed 0.66 scale factor for 3.3 V, rather than ratios. A comment calls the 315° chart value wrong. The current Argent sheet gives 4.33 V, which matches 64.9 kΩ. |
+| [AndresMercad0/PiZero_LowCost_WeatherAirQualityStation](https://github.com/AndresMercad0/PiZero_LowCost_WeatherAirQualityStation/blob/2b890e615cb4036377a07964a5e75111c2254f93/codeAllSensors.py) | SparkFun kit, ADS1115, 10 kΩ pull-up, on a Pi Zero 2 W. It measures the divider supply on A3 "because of the voltage drop", the same idea as `--supply-channel`. | Calculated table only. |
+| [Raspberry Pi Foundation, "Build your own weather station"](https://github.com/RaspberryPiLearning/build-your-own-weather-station/blob/master/en/step_8.md) | Calculates the vane voltages for 3.3 V from the same resistances, and recommends 4.7 kΩ for its 10-bit MCP3008. | Calculated, not measured. A 16-bit ADS1115 doesn't need the larger gaps 4.7 kΩ gives ([Divider and input limits](#divider-and-input-limits)). |
+| [BeardedTinker/SolarWS](https://github.com/BeardedTinker/SolarWS/blob/1eab2558224f7d6ccda740a5a76d7353458d248d/README.md) | Uses a MISOL MS-WH-SP-WD and advises measuring the resistance at each position by hand. | Publishes no values. |
+
+Searches of GitHub found no published measurement of a MISOL vane's
+resistances, and no report that a MISOL unit differs from the table.
+
 **This is an assumption, not an established fact.** The datasheets document
 the Argent and SparkFun vanes. Other projects using the table with MISOL vanes,
 and the similar housing, suggest that all three are the same Fine Offset part.
@@ -277,6 +292,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | --- | --- | --- |
 | Resistance table for Argent 80422 / SparkFun SEN-15901 | Datasheets; `test_nominal_table_matches_argent_published_voltages` | Published |
 | MISOL WH-SP-WD uses the same resistances | Other projects, housing photos | **Assumption, needs measurement** |
+| Real SparkFun vane matches the table | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | 14 of 16 within 40 mV; orientation inferred; not MISOL |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error ≤ 0.22 % | Typical TI impedances; `test_claims.py` | Calculated, not measured |
