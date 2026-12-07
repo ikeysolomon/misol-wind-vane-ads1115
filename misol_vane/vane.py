@@ -20,9 +20,10 @@ from typing import Iterable, List, Optional, Protocol, Sequence, Tuple
 
 DEFAULT_PULLUP_OHMS = 10_000.0
 
-# Nominal heading (degrees) -> vane resistance (ohms), as published for this
-# Fine Offset vane (MISOL WH-SP-WD, Argent 80422, SparkFun SEN-15901). Sources
-# are in docs/hardware.md. Calibrate to replace it with measured ratios.
+# Nominal heading (degrees) -> vane resistance (ohms), as published for the
+# Argent 80422 and SparkFun SEN-15901 vanes. The MISOL WH-SP-WD is assumed to be
+# the same Fine Offset part; that isn't confirmed by MISOL or by measurement.
+# Sources are in docs/hardware.md. Calibrate to replace it with measured ratios.
 NOMINAL_RESISTANCES: Tuple[Tuple[float, float], ...] = (
     (0.0, 33_000),
     (22.5, 6_570),
@@ -231,12 +232,63 @@ class WindVane:
         return circular_mean(headings)
 
 
-def calibrated_table(measurements: Sequence[Tuple[float, Sequence[float]]]) -> DirectionTable:
-    """Build a table from ``(heading_deg, [ratios...])`` captured at each position."""
-    entries = []
+# 0.004 is 13 mV at 3.3 V (about 100 counts on the +/-4.096 V range) and 44 %
+# of the nominal closest gap (ENE/E, 0.0091). A vane whose closest pair has
+# shrunk below that is suspect even when the samples look quiet.
+DEFAULT_MIN_SEPARATION = 0.004
+# Every sample must sit within this fraction of the gap from its own median.
+# Half the gap is the decision boundary, so 0.25 leaves a 2x margin.
+NOISE_FRACTION = 0.25
+
+
+class CalibrationError(ValueError):
+    def __init__(self, problems: Sequence[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = list(problems)
+
+
+def median(values: Sequence[float]) -> float:
+    """Median; the mean of the two middle values for an even count."""
+    if not values:
+        raise ValueError("median of no values")
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def calibrated_table(
+    measurements: Sequence[Tuple[float, Sequence[float]]],
+    min_separation: float = DEFAULT_MIN_SEPARATION,
+) -> DirectionTable:
+    """Build a table from ``(heading_deg, [ratios...])`` captured at each position.
+
+    Raises :class:`CalibrationError` when two neighbouring positions are closer
+    than ``min_separation`` in ratio, or when a position's samples stray more
+    than a quarter of the gap towards a neighbour.
+    """
+    positions = []
     for heading, ratios in measurements:
         if not ratios:
             raise ValueError(f"no samples recorded for {heading} degrees")
-        ordered = sorted(ratios)
-        entries.append((heading, ordered[len(ordered) // 2]))
-    return DirectionTable(entries)
+        positions.append((float(heading), median(ratios), min(ratios), max(ratios)))
+    table = DirectionTable((h, m) for h, m, _, _ in positions)
+
+    positions.sort(key=lambda p: p[1])
+    problems = []
+    for (h_lo, m_lo, _, max_lo), (h_hi, m_hi, min_hi, _) in zip(positions, positions[1:]):
+        gap = m_hi - m_lo
+        pair = f"{compass_point(h_lo)} ({h_lo:g}) and {compass_point(h_hi)} ({h_hi:g})"
+        if gap < min_separation:
+            problems.append(f"{pair} are only {gap:.4f} apart (minimum {min_separation:g})")
+            continue
+        drift = max(max_lo - m_lo, m_hi - min_hi)
+        if drift > NOISE_FRACTION * gap:
+            problems.append(
+                f"{pair}: samples stray {drift:.4f} towards each other, "
+                f"more than {NOISE_FRACTION:g} of their {gap:.4f} gap"
+            )
+    if problems:
+        raise CalibrationError(problems)
+    return table

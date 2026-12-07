@@ -1,16 +1,18 @@
 # MISOL wind vane → DFRobot Gravity ADS1115
 
-Read the wind direction from a **MISOL MS-WH-SP-WD** wind vane with a
-**DFRobot Gravity I2C ADS1115 16-bit ADC** (DFR0553), from either a Raspberry Pi
-(Python) or an Arduino (C++).
+Read the wind direction from a standalone **MISOL MS-WH-SP-WD** wind vane (the
+vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
+16-bit ADC** (DFR0553) on a **Raspberry Pi**, in Python.
 
-> **Status: proposed design.** The direction table uses the published resistances
-> for this Fine Offset vane. The same part is sold as the MISOL WH-SP-WD, the
-> Argent 80422 kit and the SparkFun SEN-15901 kit. Every calculated voltage
-> matches Argent's published 5 V / 10 kΩ column (sources in
-> [docs/hardware.md](docs/hardware.md#where-the-table-comes-from)). The board
-> wiring follows the DFRobot documentation. Before you power anything, check
-> which RJ11 pair carries the vane with a multimeter.
+> **Status: proposed design, not yet measured on hardware.** The direction
+> table uses the resistances published for the Argent 80422 and SparkFun
+> SEN-15901 vanes. Other projects associate the same table with the MISOL
+> WH-SP-WD, and the housing looks the same, but MISOL publishes no electrical
+> data. **That the MISOL vane has identical internals is an assumption** until a
+> physical vane has been measured; [docs/hardware.md](docs/hardware.md#where-the-table-comes-from)
+> lists the sources and the check to run. The board wiring follows the DFR0553
+> schematic. Before you power anything, find the vane's RJ11 pair with a
+> multimeter. [What is and isn't verified](docs/hardware.md#evidence-status).
 
 ## How it works
 
@@ -24,17 +26,22 @@ nearest expected ratio.
 
 ## Wiring
 
-| Raspberry Pi | Arduino Uno |
-| --- | --- |
-| ![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg) | ![Arduino wiring](docs/wiring/arduino-uno-wiring.svg) |
+![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg)
 
-- **Pi:** power the board from **3V3**, not 5 V, so that A0 never exceeds what
-  the Pi side expects. The ADS1115 uses the ±4.096 V range.
-- **Arduino:** power the board from 5 V and use the ±6.144 V range.
+On the DFR0553 the ADS1115's VDD, the analogue ports' `+` pins and the I²C
+port's VCC are one net (the on-board 3.3 V regulator only feeds the I²C
+pull-ups), so the ADS1115 runs from whatever powers the board
+([details](docs/hardware.md#the-dfr0553-board)).
+
+- Power the board from the Pi's **3V3** (pin 1). The code uses the ±4.096 V
+  range, which covers 0–3.3 V.
+- Wire the pull-up to A0's `+` pin. The divider then can't exceed the chip's
+  VDD + 0.3 V input limit. **Never take the pull-up from the Pi's 5 V pins**
+  (2 and 4): at W the divider would put 4.62 V on A0, above the 3.6 V limit.
 - **Optional:** jumper A1's signal pin to its `+` pin so the code measures the
-  actual supply voltage instead of assuming it (`--supply-channel 1` on the Pi,
-  `USE_SUPPLY_CHANNEL` in the sketch). This is recommended: with an assumed
-  supply, a supply error of more than about **2.4 %** can make SW read as WSW.
+  actual supply voltage instead of assuming it (`--supply-channel 1`). This is
+  recommended: with an assumed supply, a supply error of more than about
+  **2.4 %** can make SW read as WSW.
 
 ![Expected voltages](docs/wiring/direction-voltages.svg)
 
@@ -64,6 +71,10 @@ misol-vane calibrate --output vane.json   # prompts you to turn the vane to each
 misol-vane read --table vane.json
 ```
 
+Calibration refuses to write a table in which two neighbouring positions are
+too close together, or too noisy, to tell apart reliably
+([details](docs/hardware.md#calibration-and-mounting)).
+
 From Python:
 
 ```python
@@ -77,28 +88,20 @@ with ADS1115(bus=1, address=0x48) as adc:
 ```
 
 The package needs Python 3.9 or newer and `smbus2`, which is installed
-automatically on Linux. It runs on 32-bit and 64-bit Raspberry Pi OS, and it has
-no NumPy or other compiled dependencies.
-
-## Arduino
-
-1. Install the **DFRobot_ADS1115** library: use the Library Manager, or
-   *Sketch → Include Library → Add .ZIP Library* with a zip of
-   [vendor/DFRobot_ADS1115](vendor/DFRobot_ADS1115).
-2. Open [arduino/MisolWindVane/MisolWindVane.ino](arduino/MisolWindVane/MisolWindVane.ino),
-   then adjust `PULLUP_OHMS`, `OFFSET_DEG` and `USE_SUPPLY_CHANNEL` if needed.
-3. Upload the sketch and open the Serial Monitor at 115200 baud.
+automatically on Linux. Both are pure Python (smbus2 ships only a
+`py2.py3-none-any` wheel), so nothing is compiled and there is no NumPy. It
+should therefore install on 32-bit and 64-bit Raspberry Pi OS alike; CI runs it
+on x86-64 only, and it hasn't been run on a Pi yet.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `vendor/DFRobot_ADS1115/` | DFRobot's upstream library, unmodified: the starting point of this repo |
+| `vendor/DFRobot_ADS1115/` | DFRobot's upstream library, unmodified: the starting point of this repo, kept for reference |
 | `misol_vane/` | Python ADS1115 driver, vane decoder and the `misol-vane` CLI |
-| `arduino/MisolWindVane/` | Arduino sketch built on the DFRobot library |
 | `docs/wiring/` | SVG diagrams, generated by `python tools/make_diagrams.py` |
 | `docs/hardware.md` | Electrical notes, finding the vane pair, calibration |
-| `tests/` | pytest suite (no hardware needed) |
+| `tests/` | pytest suite against simulated hardware; `test_claims.py` recomputes every number in the docs |
 
 ## Development
 
@@ -108,8 +111,11 @@ python -m pytest
 python tools/make_diagrams.py   # after changing the vane table or the diagram code
 ```
 
-CI runs the tests on Python 3.9, 3.11 and 3.13, checks that the committed SVGs
-match the generator, and compiles the sketch for the Arduino Uno.
+CI runs the tests on Python 3.9, 3.11 and 3.13 and checks that the committed
+SVGs match the generator. The tests use
+a simulated I²C bus and simulated voltages: they check the register protocol and
+the decoding maths, not the real board's analogue behaviour. See
+[Hardware validation](docs/hardware.md#hardware-validation).
 
 ## Licence
 

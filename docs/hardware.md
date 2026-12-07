@@ -2,8 +2,10 @@
 
 ## The vane
 
-The MS-WH-SP-WD contains eight reed switches, each with its own resistor.
-Published nominal values:
+The MS-WH-SP-WD is assumed to contain eight reed switches, each with its own
+resistor, as the Argent and SparkFun datasheets show for their vanes (see
+[Where the table comes from](#where-the-table-comes-from)). Published nominal
+values:
 
 | Heading | N | NE | E | SE | S | SW | W | NW |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -15,15 +17,13 @@ the vane reads the two resistors in parallel. That gives 16 distinct values
 
 ### Where the table comes from
 
-The vane is a Fine Offset OEM part. The same unit is sold as the MISOL
-WH-SP-WD, the Argent Data Systems 80422 kit and the SparkFun SEN-15901 kit.
-The values in this repo come from these published sources:
+The values in this repo come from the Argent and SparkFun datasheets:
 
 | Source | What it publishes |
 | --- | --- |
 | [Argent Data Systems 80422 datasheet](https://www.argentdata.com/files/80422_datasheet.pdf) | All 16 resistances, plus the expected voltage for each with a 5 V supply and a 10 kΩ pull-up. |
 | [SparkFun SEN-15901 datasheet](https://cdn.sparkfun.com/assets/d/1/e/0/6/DS-15901-Weather_Meter.pdf) | The OEM's bilingual (Chinese/English) sheet, with the same 16 resistances. |
-| [MISOL WH-SP-WD listing](https://www.misolie.net/products/spare-part-for-weather-station-to-test-the-wind-direction) | Photos only, with no electrical data. They show the same housing, with the anemometer's RJ11 socket in the base. |
+| [MISOL WH-SP-WD listing](https://www.misolie.net/products/spare-part-for-weather-station-to-test-the-wind-direction) | Photos only, with no electrical data. The housing looks similar. |
 
 Other projects that name the MISOL WH-SP-WD use the same table:
 
@@ -31,75 +31,142 @@ Other projects that name the MISOL WH-SP-WD use the same table:
 - [Lucasgb7/Weather_Station](https://github.com/Lucasgb7/Weather_Station/blob/master/src/main.cpp) uses ESP32 ADC windows for 3.3 V and 10 kΩ, labelled with the same resistances.
 - [mmornati/weather-station-zigbee](https://github.com/mmornati/weather-station-zigbee/blob/main/docs/01-hardware-and-wiring.md) describes the kit as "Misol / Fine Offset … also sold as SparkFun SEN-15901".
 
+**This is an assumption, not an established fact.** The datasheets document
+the Argent and SparkFun vanes. Other projects using the table with MISOL vanes,
+and the similar housing, suggest that all three are the same Fine Offset part.
+Neither shows that the MISOL unit has identical internal components. Treat the
+table as unverified for a MISOL vane until that vane has been measured
+([Hardware validation](#hardware-validation)). Calibration replaces the table
+with measured ratios in any case.
+
 The code stores only the resistances and calculates every voltage from them
 (`misol-vane table`, the diagrams). With 5 V and a 10 kΩ pull-up, all 16
 calculated voltages match Argent's published column within ±0.005 V, which is
-rounding. `test_nominal_table_matches_argent_published_voltages` pins that.
+rounding. `test_nominal_table_matches_argent_published_voltages` pins that. This
+shows that the code matches the Argent datasheet, not that it matches your vane.
 
 **Checking your vane:** with the vane unplugged, measure the vane pair at N
 (≈33 kΩ), E (≈1 kΩ), S (≈3.9 kΩ) and W (≈120 kΩ). If any reading is far off,
 record your vane with `misol-vane calibrate`, then read with `--table` (see
-[Calibration and mounting](#calibration-and-mounting)).
+[Calibration and mounting](#calibration-and-mounting)). Measuring all 16
+positions is step 3 of [Hardware validation](#hardware-validation).
 
 ### Finding the vane pair
 
-The vane usually arrives on an RJ11 cable, which on many MISOL and
-SparkFun-style kits it shares with the anemometer. Don't rely on pin position:
+This repo targets the vane **on its own, with its own RJ11 cable**, not a full
+weather-station kit.
 
-1. With the plug disconnected, measure resistance between each pair of contacts.
+The [Argent 80422 datasheet](https://www.argentdata.com/files/80422_datasheet.pdf)
+describes the full kit, in which "a short cable connects the two wind sensors"
+and "the anemometer switch is connected to the inner two conductors of the RJ11
+cable shared by the anemometer and wind vane (pins 2 and 3.)" It gives no pin
+numbers for the vane itself. That pinout belongs to the kit's shared cable. It
+says nothing about a standalone MISOL vane's cable, so don't rely on pin
+position:
+
+1. With the plug disconnected, measure resistance between each pair of
+   contacts that has a wire.
 2. The vane pair reads a value from the table above, between 0.7 kΩ and 120 kΩ,
    and changes as you turn the vane.
-3. The anemometer pair flips between open and near 0 Ω as the cups turn. Leave
-   it unconnected, or wire it to a GPIO for wind speed.
+3. Any other pair should read open. If a pair flips between open and near 0 Ω,
+   something else (such as an anemometer) is attached: leave it unconnected.
 
 The vane isn't polarised, so either wire can go to SIG.
 
+## The DFR0553 board
+
+From the [DFR0553 schematic V1.0](https://dfimg.dfrobot.com/wiki/19356/DFR0553_gravity-ads1115-16-big-adc-module_schematics_V1.0.pdf)
+(linked from the [DFRobot wiki](https://wiki.dfrobot.com/dfr0553/)):
+
+- **ADS1115 VDD (pin 8) is the board's `VDD` net**, the same net as the I²C
+  ports' VCC pin (P1/P2 pin 4), every analogue port's `+` pin (P4), the
+  decoupling capacitors C1/C2 and the regulator's input. The chip therefore runs
+  at whatever voltage powers the board: 3.3 V from the Pi's 3V3.
+- **An LP5907-3.3 regulator** takes `VDD` in and produces a separate `3V3` net,
+  clamped by a 3.6 V zener (D1). On the schematic, `3V3` feeds only the I²C
+  pull-ups R1 and R2 (10 kΩ). It does **not** power the ADS1115. With a 3.3 V
+  supply the regulator is in dropout, and its output sits slightly below VDD.
+- **300 Ω resistors (R5–R8) are in series with A0–A3**, between the port
+  signal pins and the chip's inputs.
+
+What follows from that:
+
+- *Input limit.* The ADS1115's analogue inputs must stay within GND − 0.3 V and
+  VDD + 0.3 V ([TI ADS1115 datasheet, SBAS444E](https://www.ti.com/lit/ds/symlink/ads1115.pdf),
+  Absolute Maximum Ratings and Equation 3). The pull-up goes to A0's `+` pin,
+  which is VDD, so the divider's highest output is VDD × 0.923 at W (3.05 V)
+  and VDD on an open circuit, both inside the limit. A pull-up taken from the
+  Pi's 5 V pins (2 and 4) would put 4.62 V on A0 at W, above the 3.6 V limit.
+  Don't wire the pull-up to anything except the port's `+` pin.
+  `test_divider_fed_from_the_pi_3v3_stays_inside_the_input_limit` and
+  `test_pullup_from_the_pi_5v_pin_would_exceed_the_limit` compute both cases.
+- *I²C levels.* SDA and SCL are pulled to the board's `3V3` net, which suits
+  the Pi's 3.3 V GPIO. This hasn't been checked on an oscilloscope.
+- *Series resistors and input loading.* The ADS1115's input is a switched
+  capacitor that draws a small average current. TI specifies 6 MΩ common-mode and
+  15 MΩ differential input impedance on the ±4.096 V range. Treating a
+  single-ended input as those two in parallel (4.3 MΩ) and taking the worst
+  source impedance (10 kΩ ∥ 120 kΩ at W, plus 300 Ω, = 9.5 kΩ), the vane reading
+  is pulled low by at most 0.22 %. That is under a tenth of the 2.44 % ratio
+  error the table tolerates, and calibration absorbs it. The supply-sense
+  channel sees only the 300 Ω, an error below 0.01 %.
+  `test_input_loading_error_is_well_inside_the_supply_tolerance` reproduces
+  this. It is a model from typical datasheet figures, not a measurement.
+
 ## Divider and input limits
 
-- The pull-up runs from the board's VCC to A0, with the vane from A0 to GND. A
-  10 kΩ pull-up keeps every pair at least 30 mV apart (ENE vs E at 3.3 V), which
-  is about 240 ADC counts on the ±4.096 V range. A 4.7 kΩ pull-up widens that
-  gap but draws more current. A 22 kΩ pull-up shrinks it to about 15 mV.
-- Never let an input go above VDD + 0.3 V. The board's own VCC feeds the
-  divider, so this can't happen as wired.
-- A 100 nF capacitor from A0 to GND is optional. It helps on long cable runs.
-- `misol-vane table --supply-voltage 5 --pullup 4700` prints the expected
-  voltages for other values.
+- The pull-up runs from the A0 port's `+` pin (the board's VDD) to A0, with the
+  vane from A0 to GND. A 10 kΩ pull-up keeps every pair at least 30.0 mV apart
+  (ENE vs E at 3.3 V), which is 240 ADC counts on the ±4.096 V range
+  (125 µV per count). A 4.7 kΩ pull-up widens that gap to 53 mV but draws more
+  current. A 22 kΩ pull-up shrinks it to 15 mV.
+- The input limit is covered under [The DFR0553 board](#the-dfr0553-board).
+- A 100 nF capacitor from A0 to GND is shown as optional. It would form a
+  low-pass filter of at most 0.95 ms with the 9.5 kΩ source, short compared with
+  the 1 s reading interval, but its benefit on long cables hasn't been tested.
+- `misol-vane table --pullup 4700` prints the expected voltages for other
+  values.
 
 ### Supply tolerance
 
-The decoder works on the ratio `V(A0) / V(supply)`. If the code assumes 3.3 V
-and the rail is actually 3.22 V, every ratio is about 2.4 % off, which is enough
-to confuse SW (0.615) with WSW (0.585). Jumpering the A1 port's signal pin to
-its `+` pin lets the code measure the rail on every reading (`--supply-channel
-1`), which removes this error. `misol-vane table` prints the tolerance for your
-pull-up.
+The decoder works on the ratio `V(A0) / V(supply)`. Without supply sensing, the
+code assumes 3.3 V, and every ratio is off by the supply's relative error. The
+nominal table tolerates **2.44 %**, limited by SW (0.615) and WSW (0.585). A
+3.22 V rail (2.4 % low) still decodes SW, but a 3.2 V rail (3.0 % low) reads
+SW as WSW (`test_supply_tolerance_example`). Jumpering the A1 port's signal pin
+to its `+` pin lets the code measure the rail on every reading
+(`--supply-channel 1`), which removes this error. `misol-vane table` prints the
+tolerance for your pull-up.
 
 ### Power consumption
 
 The vane has no powered electronics, but the divider still draws current:
-current flows from VCC through the 10 kΩ pull-up and the vane's selected
-resistance to GND. The ADS1115 input itself is high impedance; it does not
-provide the excitation current. With the nominal table, the divider draws
-about 25–309 µA at 3.3 V, or 38–468 µA at 5 V, depending on vane direction.
-The largest draw is at ESE (688 Ω); the smallest is at W (120 kΩ). That is
-about 0.08–1.02 mW at 3.3 V.
+current flows from VDD through the 10 kΩ pull-up and the vane's selected
+resistance to GND. The ADS1115 input is high impedance (see above) and doesn't
+supply that current. With the nominal table, the divider draws 25.4–308.8 µA at
+3.3 V, depending on direction: most at ESE (688 Ω),
+least at W (120 kΩ). That is 0.08–1.02 mW at 3.3 V.
 
-The ADS1115's own conversion current is small by comparison. In single-shot
-mode it powers down between conversions. At the configured 128 samples per
-second, one conversion takes about 8 ms; at one reading per second, the
-converter's average current is only a few microamps, rather than its roughly
-150 µA while converting continuously. The I²C pull-ups add little at that
-reading rate.
+The ADS1115 takes 150 µA (typical) while converting and 0.5 µA in power-down
+(TI SBAS444E, Electrical Characteristics). In single-shot mode it powers down
+after each conversion, and at 128 samples per second a conversion takes
+1/128 s (section 7.3.6). At one reading per second the conversions average
+1.2 µA, or 2.3 µA with the supply-sense channel.
 
-These figures describe the divider and ADC, not necessarily the complete
-DFRobot breakout. A power LED or regulator on a particular board revision can
-draw more than the sensor circuit, so measure the module's supply current if
-you need an accurate system budget. For a Raspberry Pi, an extra milliwatt is
-negligible beside the computer's own consumption. For a battery-powered build,
-the divider is the main load to address: switching its supply on only while
-taking a reading can reduce its average draw, but requires coordinating the
-switched rail, ADC reading and supply-ratio measurement.
+The rest of the board, from the V1.0 schematic, is the LP5907 regulator, with
+12 µA typical quiescent current (TI LP5907 datasheet, SNVS798Q), and the I²C
+pull-ups, which draw current only while a line is held low. The schematic shows
+no power LED. That puts the board's idle draw at roughly 12.5 µA, plus the
+divider. `test_divider_current_and_power` and
+`test_board_idle_and_conversion_current` reproduce these figures.
+
+All of this is calculated from typical datasheet values, and none of it has
+been measured. Board revisions after V1.0 may differ, so measure the module's
+supply current if you need an accurate budget. For a Raspberry Pi, an extra
+milliwatt is negligible beside the computer's own consumption. For a
+battery-powered build, the divider is the main load: powering it only while
+reading would cut its average draw, but the switched rail, the ADC reading and
+the supply-ratio measurement would then need coordinating.
 
 ## Address and cascading
 
@@ -110,29 +177,84 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 ## Calibration and mounting
 
 - `misol-vane calibrate --output vane.json` asks you to point the vane at each
-  of the 16 marks. It records the median ratio at each mark, then checks that
-  the table is usable: unique headings, ratios strictly between 0 and 1, and no
-  two headings with the same ratio.
+  of the 16 marks and takes `--samples` readings (default 16) at each. It stores
+  the median ratio, averaging the two middle samples when the count is even.
+- Before it writes the file, it checks that the table can be used:
+  - headings are unique and ratios lie strictly between 0 and 1;
+  - **minimum separation:** neighbouring positions, in ratio order, must be at
+    least `--min-separation` apart (default 0.004). That is 13 mV at 3.3 V,
+    about 106 counts on ±4.096 V, and 44 % of the nominal closest gap (ENE/E,
+    0.0091). A smaller gap means the vane differs markedly from the nominal
+    table, or two marks were recorded at the same position;
+  - **noise margin:** no sample may stray more than a quarter of the gap from its
+    own median towards its neighbour. Half the gap is the decision boundary, so
+    this leaves a 2× margin over the noise actually seen during calibration.
+
+  If any check fails, the command lists every offending pair, writes nothing
+  and exits with status 1. These thresholds are calculated choices. They haven't
+  been tuned against real vane noise.
 - Mount the vane with its N mark facing true north. If that isn't possible, use
-  `--offset` (Python) or `OFFSET_DEG` (Arduino) to correct the heading.
-- Readings outside the table are reported as faults:
-  - `open` means a cable fault or a broken switch;
-  - `short` means a pinched cable.
+  `--offset` to correct the heading.
+- Readings outside the table are reported as faults: `open` above the midpoint
+  between the highest ratio and 1 (for example a broken cable or switch), and
+  `short` below half the lowest ratio (for example a pinched cable).
+
+## Hardware validation
+
+The test suite runs against a simulated I²C bus and simulated voltages. It
+shows that the driver sends the register sequence the TI datasheet describes,
+and that the decoding maths is right. It cannot show how the real DFR0553, its
+300 Ω input resistors, or a real vane behave. To validate a build:
+
+1. **Board and driver.** Tie A0 to GND, then to the `+` pin, then to the middle
+   of two equal resistors (for example 10 kΩ + 10 kΩ) across `+`/GND. Compare
+   `misol-vane read --json --count 5` with a multimeter on the A0 signal pin.
+   Expect 0, VDD and VDD/2 within a few millivolts.
+2. **Divider without the vane.** Replace the vane with known resistors near
+   table values (for example 1 kΩ, 3.9 kΩ, 33 kΩ, 120 kΩ). Each should decode to
+   its heading, with a ratio within 1 % of `R / (R + 10 kΩ)` measured with the
+   meter's actual resistor values.
+3. **The vane.** Unplugged, measure the vane pair at all 16 positions and
+   compare with the table. This is what would confirm or refute the MISOL
+   assumption.
+4. **Installed.** Run `misol-vane calibrate` and keep the summary line with the
+   closest-pair gap. Record the results (board revision, supply, measured
+   values) in an issue so the docs can cite a measurement.
+
+## Evidence status
+
+| Claim | Basis | Status |
+| --- | --- | --- |
+| Resistance table for Argent 80422 / SparkFun SEN-15901 | Datasheets; `test_nominal_table_matches_argent_published_voltages` | Published |
+| MISOL WH-SP-WD uses the same resistances | Other projects, housing photos | **Assumption, needs measurement** |
+| ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
+| Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
+| Input loading error ≤ 0.22 % | Typical TI impedances; `test_claims.py` | Calculated, not measured |
+| Closest gap 30 mV / 240 counts; 2.44 % tolerance | `test_claims.py` | Calculated |
+| Divider current, ADC and board idle current | TI datasheets + schematic; `test_claims.py` | Calculated, not measured |
+| Driver register protocol | TI datasheet; `tests/test_ads1115.py` (simulated bus) | Tested in simulation only |
+| Calibration median and separation checks | `tests/test_vane.py` | Tested |
+| Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested, not on a Pi |
+| Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
+| Standalone MISOL vane's RJ11 pinout | — | **Unknown, find with a meter** |
+| 100 nF capacitor helps on long cables | — | Untested |
 
 ## Why the Python driver is not imported directly
 
-`vendor/DFRobot_ADS1115` keeps DFRobot's upstream code unchanged. The Arduino
-sketch uses that library as-is. The Python side reimplements the driver
-(`misol_vane/ads1115.py`), because the upstream `python/raspberry` module:
+`vendor/DFRobot_ADS1115` keeps DFRobot's upstream code unchanged, for reference.
+This repo reimplements the driver
+(`misol_vane/ads1115.py`), because the upstream `python/raspberrypi` module
+(`DFRobot_ADS1115.py`; line numbers are for the vendored copy):
 
-- opens `smbus.SMBus(1)` when imported, so importing it fails on a PC or in CI,
-  and bus 1 is hard-coded;
-- keeps gain, channel and address in module globals, so two boards (0x48 and
-  0x49) can't be used at once;
-- sets continuous mode while also requesting a single-shot conversion, then
-  sleeps a fixed 100 ms per read instead of polling the conversion-ready bit;
-- converts negative readings by subtracting 65535 instead of 65536;
-- returns truncated whole millivolts in a dict. That's enough for the vane, but
+- opens `smbus.SMBus(1)` when imported (line 16), so importing it fails on a PC
+  or in CI, and bus 1 is hard-coded;
+- keeps gain, coefficient and address in module globals (lines 106–108), so two
+  boards (0x48 and 0x49) can't be used at once;
+- sets continuous mode while also requesting a single-shot conversion
+  (lines 175–197), then sleeps a fixed 100 ms per read (line 236) instead of
+  polling the conversion-ready bit;
+- converts negative readings by subtracting 65535 instead of 65536 (line 214);
+- returns truncated whole millivolts (line 215). That's enough for the vane, but
   it hides the 16-bit resolution.
 
 The replacement uses the same registers and gain table, with:

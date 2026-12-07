@@ -220,13 +220,14 @@ def host_diagram(
     svg.terminal(1030, a0["GND"], "", side="right", fill="#c9b6e4")
     svg.text(1042, a0["SIG"] + 4, "VANE a", size=11, weight="bold", fill=VANE)
     svg.text(1042, a0["GND"] + 4, "VANE b", size=11, weight="bold", fill=VANE)
-    svg.text(1042, 172, "anemo. (n/c)", size=10, fill=GREY)
-    svg.text(1042, 300, "anemo. (n/c)", size=10, fill=GREY)
+    svg.text(1042, 172, "other (n/c)", size=10, fill=GREY)
+    svg.text(1042, 300, "other (n/c)", size=10, fill=GREY)
     svg.wire([(1110, 250), (1230, 250)], VANE, width=6)
     _vane_icon(svg, 1230, 160)
 
-    svg.lines(1030, 335, ["Vane pair: resistance", "changes 0.7\u2013120 k\u03a9", "as the vane turns.",
-                          "Polarity doesn't matter."], size=11, gap=15, fill="#444")
+    svg.lines(1030, 335, ["Vane pair: find it with a", "meter (0.7\u2013120 k\u03a9, changes",
+                          "as the vane turns), not by", "position. Polarity doesn't matter."],
+              size=11, gap=15, fill="#444")
 
     # Notes and legend.
     svg.rect(40, 570, 1240, 210, "#f8f9fa", stroke="#ced4da")
@@ -252,33 +253,15 @@ def raspberry_pi_diagram() -> Tuple[str, str]:
         "#2e7d4f",
         [("Pin 1 \u00b7 3V3", "VCC"), ("Pin 3 \u00b7 GPIO2 SDA", "SDA"), ("Pin 5 \u00b7 GPIO3 SCL", "SCL"),
          ("Pin 6 \u00b7 GND", "GND")],
-        "Power from 3V3 so A0 never exceeds 3.3 V.",
+        "3V3 supply: the code uses the \u00b14.096 V range.",
         [
             "1. Enable I2C (sudo raspi-config \u2192 Interface Options \u2192 I2C) and reboot.",
             "2. Wire the Gravity I2C port to pins 1, 3, 5 and 6. Leave the ADDR switch on 0x48.",
             "3. Check the board appears: i2cdetect -y 1 shows 48.",
             "4. Find the vane pair with a multimeter, then wire it and the 10 k\u03a9 pull-up to port A0.",
+            "    The pull-up goes to A0's + pin (3V3), never to the Pi's 5 V pins 2 and 4.",
             "5. pip install . then run: misol-vane read   (add --supply-channel 1 with the A1 jumper).",
             "6. Turn the vane to each mark; calibrate with misol-vane calibrate if any point is off.",
-        ],
-    )
-
-
-def arduino_diagram() -> Tuple[str, str]:
-    return host_diagram(
-        "arduino-uno-wiring.svg",
-        "Arduino Uno R3",
-        "5 V logic \u00b7 SDA = A4, SCL = A5",
-        "#00818a",
-        [("5V", "VCC"), ("SDA / A4", "SDA"), ("SCL / A5", "SCL"), ("GND", "GND")],
-        "5 V supply: the sketch uses the \u00b16.144 V range.",
-        [
-            "1. Install the DFRobot_ADS1115 library (Library Manager, or zip vendor/DFRobot_ADS1115).",
-            "2. Wire the Gravity I2C port to 5V, GND, SDA (A4) and SCL (A5). ADDR switch on 0x48.",
-            "3. Find the vane pair with a multimeter, then wire it and the 10 k\u03a9 pull-up to port A0.",
-            "4. Optional: jumper A1 signal to A1 + and keep USE_SUPPLY_CHANNEL 1 in the sketch.",
-            "5. Upload arduino/MisolWindVane and open the serial monitor at 115200 baud.",
-            "6. Turn the vane to each mark and check the printed heading.",
         ],
     )
 
@@ -295,7 +278,7 @@ def divider_schematic() -> Tuple[str, str]:
 
     rail_y, node_y, bus_y, gnd_y = 90, 200, 290, 520
     svg.wire([(60, rail_y), (940, rail_y)], RED)
-    svg.text(60, rail_y - 12, "VCC \u2014 the A0 port's + pin (3.3 V on a Pi, 5 V on an Arduino)", size=13,
+    svg.text(60, rail_y - 12, "VCC \u2014 the A0 port's + pin (the Pi's 3V3)", size=13,
              weight="bold", fill=RED)
 
     node_x = 355
@@ -309,6 +292,7 @@ def divider_schematic() -> Tuple[str, str]:
     svg.text(820, 222, "AIN0 \u2190 vane", size=12, anchor="middle", fill="#fff")
     svg.text(820, 244, "AIN1 \u2190 VCC (optional)", size=12, anchor="middle", fill="#fff")
     svg.text(820, 266, "GND", size=12, anchor="middle", fill="#fff")
+    svg.text(820, 298, "board: 300 \u03a9 in series with each input", size=11, anchor="middle", fill=GREY)
     svg.wire([(node_x, node_y), (720, node_y)], GREEN)
     svg.text(560, node_y - 8, "V_A0", size=13, weight="bold", fill=GREEN)
     svg.wire([(940, rail_y), (940, 240), (920, 240)], ORANGE, width=2.5, dash="7 5")
@@ -320,7 +304,7 @@ def divider_schematic() -> Tuple[str, str]:
 
     # Vane: eight reed switch + resistor branches.
     svg.rect(50, bus_y - 48, 410, 243, "none", stroke=VANE, rx=10, dash="8 5")
-    svg.text(60, bus_y - 56, "Inside the MS-WH-SP-WD (published nominal values)", size=12,
+    svg.text(60, bus_y - 56, "Vane (Argent/SparkFun values, assumed)", size=12,
              weight="bold", fill=VANE)
     svg.wire([(node_x, node_y), (node_x, bus_y)], GREEN)
     branches = [("N", "33k"), ("NE", "8.2k"), ("E", "1k"), ("SE", "2.2k"), ("S", "3.9k"),
@@ -351,8 +335,8 @@ def divider_schematic() -> Tuple[str, str]:
         "V_A0 = VCC \u00d7 R_vane / (R_vane + 10 k\u03a9). Between marks two switches close, giving the 8 "
         "in-between values (e.g. N\u2016NE = 6.57 k\u03a9).",
         "The decoder matches V_A0 / VCC to the nearest of 16 ratios; near 1 means an open circuit, near 0 a short.",
-        "Because the divider runs from the ADC board's own VCC, A0 can never exceed the ADS1115's VDD + 0.3 V limit.",
-        "A magnet on the shaft closes one reed switch, or two adjacent ones. Long cable? Add the 100 nF capacitor at the board.",
+        "The port's + pin is the ADS1115's own VDD (DFR0553 schematic), so A0 stays within its VDD + 0.3 V limit.",
+        "A magnet on the shaft closes one reed switch, or two adjacent ones. The 100 nF capacitor is optional and untested.",
     ], size=13, gap=22)
     return "vane-divider-schematic.svg", svg.render()
 
@@ -372,7 +356,7 @@ def voltage_chart() -> Tuple[str, str]:
     svg.text(40, 64, "Generated from NOMINAL_RESISTANCES \u2014 the decoder picks the nearest bar.",
              size=12, fill="#444")
     bar_x, bar_w = 190, 440
-    for offset, heading_text in ((70, "ratio"), (150, "@ 3.3 V"), (230, "@ 5 V")):
+    for offset, heading_text in ((70, "ratio"), (150, "@ 3.3 V")):
         svg.text(bar_x + bar_w + offset, top - 6, heading_text, size=12, anchor="end", weight="bold")
     previous = None
     for index, (heading, ohms) in enumerate(rows):
@@ -383,7 +367,6 @@ def voltage_chart() -> Tuple[str, str]:
         svg.rect(bar_x, y + 5, round(bar_w * ratio, 1), row_h - 10, GREEN, stroke="none", rx=3)
         svg.text(bar_x + bar_w + 70, y + 18, f"{ratio:.4f}", size=12, anchor="end")
         svg.text(bar_x + bar_w + 150, y + 18, f"{ratio * 3.3:.3f} V", size=12, anchor="end")
-        svg.text(bar_x + bar_w + 230, y + 18, f"{ratio * 5:.3f} V", size=12, anchor="end")
         if previous is not None and (ratio - previous) * 3.3 < 0.035:
             svg.text(920, y + 4, f"\u0394 {(ratio - previous) * 3300:.0f} mV", size=11, anchor="end",
                      fill=ORANGE, weight="bold")
@@ -397,7 +380,7 @@ def voltage_chart() -> Tuple[str, str]:
 
 def render_all() -> dict:
     return dict(
-        [raspberry_pi_diagram(), arduino_diagram(), divider_schematic(), voltage_chart()]
+        [raspberry_pi_diagram(), divider_schematic(), voltage_chart()]
     )
 
 

@@ -4,6 +4,7 @@ from .ads1115 import ADS1115, ADS1115Error
 from .vane import (
     COMPASS_POINTS,
     NOMINAL_RESISTANCES,
+    CalibrationError,
     DirectionTable,
     VaneReading,
     WindVane,
@@ -17,6 +18,7 @@ __all__ = [
     "ADS1115Error",
     "COMPASS_POINTS",
     "NOMINAL_RESISTANCES",
+    "CalibrationError",
     "DirectionTable",
     "VaneReading",
     "WindVane",

@@ -80,8 +80,8 @@
   <text x="1042" y="279" font-size="12" text-anchor="start" font-weight="bold" fill="#fff"></text>
   <text x="1042" y="229" font-size="11" text-anchor="start" font-weight="bold" fill="#7b2cbf">VANE a</text>
   <text x="1042" y="279" font-size="11" text-anchor="start" font-weight="bold" fill="#7b2cbf">VANE b</text>
-  <text x="1042" y="172" font-size="10" text-anchor="start" font-weight="normal" fill="#8a8f98">anemo. (n/c)</text>
-  <text x="1042" y="300" font-size="10" text-anchor="start" font-weight="normal" fill="#8a8f98">anemo. (n/c)</text>
+  <text x="1042" y="172" font-size="10" text-anchor="start" font-weight="normal" fill="#8a8f98">other (n/c)</text>
+  <text x="1042" y="300" font-size="10" text-anchor="start" font-weight="normal" fill="#8a8f98">other (n/c)</text>
   <polyline points="1110,250 1230,250" fill="none" stroke="#7b2cbf" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline points="1230,160 1230,280" fill="none" stroke="#555" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
   <rect x="1216" y="152" width="28" height="22" rx="4" fill="#e9ecef" stroke="#222" stroke-width="1.5"/>
@@ -90,18 +90,19 @@
   <polygon points="1270,134 1306,134 1306,190 1270,190" fill="#dee2e6" stroke="#222" stroke-width="1.5"/>
   <text x="1230" y="136" font-size="12" text-anchor="middle" font-weight="bold" fill="#111">MS-WH-SP-WD</text>
   <text x="1230" y="300" font-size="12" text-anchor="middle" font-weight="normal" fill="#444">wind vane</text>
-  <text x="1030" y="335" font-size="11" text-anchor="start" font-weight="normal" fill="#444">Vane pair: resistance</text>
-  <text x="1030" y="350" font-size="11" text-anchor="start" font-weight="normal" fill="#444">changes 0.7–120 kΩ</text>
-  <text x="1030" y="365" font-size="11" text-anchor="start" font-weight="normal" fill="#444">as the vane turns.</text>
-  <text x="1030" y="380" font-size="11" text-anchor="start" font-weight="normal" fill="#444">Polarity doesn't matter.</text>
+  <text x="1030" y="335" font-size="11" text-anchor="start" font-weight="normal" fill="#444">Vane pair: find it with a</text>
+  <text x="1030" y="350" font-size="11" text-anchor="start" font-weight="normal" fill="#444">meter (0.7–120 kΩ, changes</text>
+  <text x="1030" y="365" font-size="11" text-anchor="start" font-weight="normal" fill="#444">as the vane turns), not by</text>
+  <text x="1030" y="380" font-size="11" text-anchor="start" font-weight="normal" fill="#444">position. Polarity doesn't matter.</text>
   <rect x="40" y="570" width="1240" height="210" rx="6" fill="#f8f9fa" stroke="#ced4da" stroke-width="1.5"/>
   <text x="60" y="598" font-size="15" text-anchor="start" font-weight="bold" fill="#111">Steps</text>
   <text x="60" y="622" font-size="13" text-anchor="start" font-weight="normal" fill="#111">1. Enable I2C (sudo raspi-config → Interface Options → I2C) and reboot.</text>
   <text x="60" y="642" font-size="13" text-anchor="start" font-weight="normal" fill="#111">2. Wire the Gravity I2C port to pins 1, 3, 5 and 6. Leave the ADDR switch on 0x48.</text>
   <text x="60" y="662" font-size="13" text-anchor="start" font-weight="normal" fill="#111">3. Check the board appears: i2cdetect -y 1 shows 48.</text>
   <text x="60" y="682" font-size="13" text-anchor="start" font-weight="normal" fill="#111">4. Find the vane pair with a multimeter, then wire it and the 10 kΩ pull-up to port A0.</text>
-  <text x="60" y="702" font-size="13" text-anchor="start" font-weight="normal" fill="#111">5. pip install . then run: misol-vane read   (add --supply-channel 1 with the A1 jumper).</text>
-  <text x="60" y="722" font-size="13" text-anchor="start" font-weight="normal" fill="#111">6. Turn the vane to each mark; calibrate with misol-vane calibrate if any point is off.</text>
+  <text x="60" y="702" font-size="13" text-anchor="start" font-weight="normal" fill="#111">    The pull-up goes to A0's + pin (3V3), never to the Pi's 5 V pins 2 and 4.</text>
+  <text x="60" y="722" font-size="13" text-anchor="start" font-weight="normal" fill="#111">5. pip install . then run: misol-vane read   (add --supply-channel 1 with the A1 jumper).</text>
+  <text x="60" y="742" font-size="13" text-anchor="start" font-weight="normal" fill="#111">6. Turn the vane to each mark; calibrate with misol-vane calibrate if any point is off.</text>
   <polyline points="960,600 990,600" fill="none" stroke="#d62828" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="998" y="604" font-size="12" text-anchor="start" font-weight="normal" fill="#111">VCC</text>
   <polyline points="1100,600 1130,600" fill="none" stroke="#1b1b1b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -116,6 +117,6 @@
   <text x="1138" y="656" font-size="12" text-anchor="start" font-weight="normal" fill="#111">vane cable</text>
   <polyline points="960,678 990,678" fill="none" stroke="#f77f00" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>
   <text x="998" y="682" font-size="12" text-anchor="start" font-weight="normal" fill="#111">optional jumper</text>
-  <text x="960" y="712" font-size="12" text-anchor="start" font-weight="normal" fill="#444">Power from 3V3 so A0 never exceeds 3.3 V.</text>
+  <text x="960" y="712" font-size="12" text-anchor="start" font-weight="normal" fill="#444">3V3 supply: the code uses the ±4.096 V range.</text>
   <text x="960" y="760" font-size="11" text-anchor="start" font-weight="normal" fill="#8a8f98" font-style="italic">Colours are illustrative only.</text>
 </svg>

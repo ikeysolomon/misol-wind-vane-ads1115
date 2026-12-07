@@ -11,13 +11,16 @@ from typing import Callable, Optional, Sequence
 
 from .ads1115 import ADS1115, GAINS
 from .vane import (
+    DEFAULT_MIN_SEPARATION,
     DEFAULT_PULLUP_OHMS,
     NOMINAL_RESISTANCES,
+    CalibrationError,
     DirectionTable,
     WindVane,
     calibrated_table,
     compass_point,
     divider_ratio,
+    median,
 )
 
 
@@ -34,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     hw.add_argument("--address", type=_int_auto, default=0x48, help="0x48 or 0x49 (board switch)")
     hw.add_argument("--channel", type=int, default=0, choices=range(4), help="vane input (default A0)")
     hw.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
-                    help="ADC range in volts; must exceed the supply (4.096 for 3.3 V, 6.144 for 5 V)")
+                    help="ADC range in volts; must exceed the supply (default 4.096 for the Pi's 3.3 V)")
     hw.add_argument("--supply-channel", type=int, choices=range(4),
                     help="input tied to the divider supply, measured on every read")
 
@@ -57,6 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
     cal = sub.add_parser("calibrate", parents=[hw, divider], help="record a table for your vane")
     cal.add_argument("--output", type=Path, required=True, help="where to write the JSON table")
     cal.add_argument("--samples", type=int, default=16, help="readings per position")
+    cal.add_argument("--min-separation", type=float, default=DEFAULT_MIN_SEPARATION,
+                     help=f"smallest ratio gap allowed between neighbouring positions "
+                          f"(default {DEFAULT_MIN_SEPARATION:g})")
 
     return parser
 
@@ -127,13 +133,19 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
     for heading, _ in NOMINAL_RESISTANCES:
         input_fn(f"Turn the vane to {compass_point(heading)} ({heading:g} deg), hold it, press Enter: ")
         ratios = [vane.read_ratio()[0] for _ in range(max(1, args.samples))]
-        median = sorted(ratios)[len(ratios) // 2]
-        expected, _ = vane.table.match(median)
+        mid = median(ratios)
+        expected, _ = vane.table.match(mid)
         note = "" if expected == heading else f"  (nominal table says {expected})"
-        out.write(f"  {heading:5.1f} deg ratio {median:.4f}{note}\n")
+        out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
         measurements.append((heading, ratios))
 
-    table = calibrated_table(measurements)
+    try:
+        table = calibrated_table(measurements, min_separation=args.min_separation)
+    except CalibrationError as error:
+        out.write(f"Calibration rejected; {args.output} not written:\n")
+        for problem in error.problems:
+            out.write(f"  - {problem}\n")
+        return 1
     args.output.write_text(table.to_json() + "\n")
     out.write(
         f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"

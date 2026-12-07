@@ -6,12 +6,14 @@ import pytest
 from misol_vane import cli
 from misol_vane.vane import (
     NOMINAL_RESISTANCES,
+    CalibrationError,
     DirectionTable,
     WindVane,
     calibrated_table,
     circular_mean,
     compass_point,
     divider_ratio,
+    median,
 )
 
 
@@ -90,8 +92,7 @@ def test_extreme_positions_are_not_mistaken_for_faults():
 
 
 def test_supply_channel_makes_decoding_independent_of_supply_voltage():
-    # The Gravity board is on 5 V but the software assumes 3.3 V: only a measured
-    # supply decodes correctly.
+    # The rail is far from the assumed 3.3 V: only a measured supply decodes correctly.
     supply = 5.0
     adc = FakeADC({0: vane_voltage(180.0, supply=supply), 1: supply})
     assert WindVane(adc, supply_channel=1).read().heading_deg == 180.0
@@ -112,11 +113,6 @@ def test_supply_error_beyond_tolerance_misreads_southwest():
     scale = 1 - 1.1 * DirectionTable.from_resistances().supply_tolerance
     adc = FakeADC({0: vane_voltage(225.0) * scale})
     assert WindVane(adc, supply_voltage=3.3).read().heading_deg == 247.5
-
-
-def test_five_volt_arduino_style_supply():
-    adc = FakeADC({0: vane_voltage(315.0, supply=5.0)})
-    assert WindVane(adc, supply_voltage=5.0).read().heading_deg == 315.0
 
 
 def test_dead_supply_channel_raises():
@@ -170,7 +166,7 @@ def test_table_rejects_ambiguous_entries():
 
 def test_calibrated_table_uses_median_and_round_trips_through_json():
     measured = [(h, [divider_ratio(r, 10_000) * 1.02] * 3) for h, r in NOMINAL_RESISTANCES]
-    measured[0] = (0.0, [0.75, 0.80, 0.77])
+    measured[0] = (0.0, [0.765, 0.775, 0.77])
     table = calibrated_table(measured)
     assert dict((h, r) for h, r in table.entries)[0.0] == 0.77
 
@@ -178,6 +174,70 @@ def test_calibrated_table_uses_median_and_round_trips_through_json():
     for (h1, r1), (h2, r2) in zip(restored.entries, table.entries):
         assert h1 == h2
         assert r1 == pytest.approx(r2, abs=1e-6)
+
+
+def test_median_averages_the_two_middle_samples_for_even_counts():
+    assert median([0.4, 0.1, 0.3, 0.2]) == pytest.approx(0.25)
+    assert median([0.3, 0.1, 0.2]) == 0.2
+
+
+def test_calibrated_table_with_sixteen_samples_uses_conventional_median():
+    nominal = {h: divider_ratio(r, 10_000) for h, r in NOMINAL_RESISTANCES}
+    measured = [(h, [ratio] * 16) for h, ratio in nominal.items()]
+    north = nominal[0.0]
+    measured[0] = (0.0, [north - 0.001] * 8 + [north + 0.001] * 8)
+    table = calibrated_table(measured)
+    assert dict(table.entries)[0.0] == pytest.approx(north)
+
+
+def nominal_measurements(**overrides):
+    measured = {h: [divider_ratio(r, 10_000)] * 4 for h, r in NOMINAL_RESISTANCES}
+    measured.update({float(h): v for h, v in overrides.items()})
+    return sorted(measured.items())
+
+
+def test_calibration_rejects_neighbours_closer_than_min_separation():
+    east = divider_ratio(1_000, 10_000)
+    # ENE measured 0.003 below E: unique and ordered, but too close to trust.
+    measured = [(h, [east - 0.003] * 4) if h == 67.5 else (h, s) for h, s in nominal_measurements()]
+    with pytest.raises(CalibrationError) as caught:
+        calibrated_table(measured)
+    assert caught.value.problems == [
+        "ENE (67.5) and E (90) are only 0.0030 apart (minimum 0.004)"
+    ]
+    assert len(calibrated_table(measured, min_separation=0.002).entries) == 16
+
+
+def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
+    ene, east = divider_ratio(891, 10_000), divider_ratio(1_000, 10_000)
+    gap = east - ene
+    quiet = [ene] * 4
+    noisy = [ene, ene, ene, ene + 0.3 * gap]   # median unchanged, one sample 30% across
+    calibrated_table([(h, quiet if h == 67.5 else s) for h, s in nominal_measurements()])
+    with pytest.raises(CalibrationError, match=r"ENE \(67.5\) and E \(90\): samples stray"):
+        calibrated_table([(h, noisy if h == 67.5 else s) for h, s in nominal_measurements()])
+
+
+def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
+    position = {"heading": 0.0}
+    # This vane reads ENE as E: the two positions collapse together.
+    def volts():
+        heading = 90.0 if position["heading"] == 67.5 else position["heading"]
+        return vane_voltage(heading) - (0.002 if position["heading"] == 67.5 else 0.0)
+    adc = FakeADC({0: volts})
+    headings = iter(h for h, _ in NOMINAL_RESISTANCES)
+
+    def turn_vane(prompt):
+        position["heading"] = next(headings)
+        return ""
+
+    output = tmp_path / "vane.json"
+    out = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(output), "--samples", "2"],
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane)
+    assert code == 1
+    assert not output.exists()
+    assert "ENE (67.5) and E (90) are only 0.0006 apart" in out.getvalue()
 
 
 def test_cli_table_prints_all_sixteen_points():
