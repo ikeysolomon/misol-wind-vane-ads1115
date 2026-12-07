@@ -89,7 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     divider = argparse.ArgumentParser(add_help=False)
     divider.add_argument("--supply-voltage", type=_positive_float, default=3.3,
                          help="divider supply when --supply-channel isn't used (default 3.3)")
-    divider.add_argument("--pullup", type=_positive_float, default=DEFAULT_PULLUP_OHMS,
+    divider.add_argument("--pullup", type=_positive_float,
                          help=f"pull-up resistor in ohms (default {DEFAULT_PULLUP_OHMS:g})")
 
     read = sub.add_parser("read", parents=[hw, divider], help="print vane readings")
@@ -120,28 +120,34 @@ def _make_adc(args: argparse.Namespace) -> ADS1115:
     return ADS1115(bus=args.bus, address=args.address, full_scale=args.full_scale)
 
 
+def _pullup(args: argparse.Namespace) -> float:
+    # --pullup defaults to None so cmd_read can tell whether it was given.
+    return DEFAULT_PULLUP_OHMS if args.pullup is None else args.pullup
+
+
 def _make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = None) -> WindVane:
     return WindVane(
         adc,
         channel=args.channel,
         supply_voltage=args.supply_voltage,
         supply_channel=args.supply_channel,
-        table=table or DirectionTable.from_resistances(pullup_ohms=args.pullup),
+        table=table or DirectionTable.from_resistances(pullup_ohms=_pullup(args)),
         offset_deg=getattr(args, "offset", 0.0),
     )
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:
-    out.write(f"Pull-up {args.pullup:g} ohm, supply {args.supply_voltage:g} V\n\n")
+    pullup = _pullup(args)
+    out.write(f"Pull-up {pullup:g} ohm, supply {args.supply_voltage:g} V\n\n")
     out.write("|   Heading | Point | Vane resistance |  Ratio | Voltage |\n")
     out.write("|----------:|:-----:|----------------:|-------:|--------:|\n")
     for heading, ohms in NOMINAL_RESISTANCES:
-        ratio = divider_ratio(ohms, args.pullup)
+        ratio = divider_ratio(ohms, pullup)
         out.write(
             f"| {heading:5.1f} deg | {compass_point(heading):>3} | {ohms:>9,.0f} ohm "
             f"| {ratio:.4f} | {ratio * args.supply_voltage:.3f} V |\n"
         )
-    table = DirectionTable.from_resistances(pullup_ohms=args.pullup)
+    table = DirectionTable.from_resistances(pullup_ohms=pullup)
     out.write(
         f"\nClosest pair is {table.min_separation * args.supply_voltage * 1000:.1f} mV apart; "
         f"open circuit above {table.open_threshold * args.supply_voltage:.3f} V, "
@@ -158,6 +164,8 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     except (OSError, ValueError, KeyError, TypeError) as error:
         err.write(f"Can't use table {args.table}: {error!r}\n")
         return 2
+    if table is not None and args.pullup is not None:
+        err.write("Warning: --pullup is ignored with --table; the table already reflects the fitted resistor.\n")
     vane = _make_vane(args, adc, table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance

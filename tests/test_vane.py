@@ -60,6 +60,7 @@ def test_pullup_ohms_and_table_are_exclusive():
     with pytest.raises(ValueError, match="pullup_ohms"):
         WindVane(FakeADC({}), pullup_ohms=-1)
 
+
 # Voltage column of the Argent Data Systems 80422 datasheet (5 V supply, 10 kOhm pull-up).
 ARGENT_PUBLISHED_VOLTS = {
     0.0: 3.84, 22.5: 1.98, 45.0: 2.25, 67.5: 0.41, 90.0: 0.45, 112.5: 0.32,
@@ -433,6 +434,17 @@ def test_cli_read_warns_when_the_supply_is_assumed():
         "Warning: assuming a 3.3 V supply; an error over 1.35% (±45 mV) misreads headings. "
         "Jumper A1 and use --supply-channel 1.\n"
     )
+
+
+def test_cli_read_warns_that_pullup_is_ignored_with_a_table(tmp_path):
+    path = tmp_path / "table.json"
+    path.write_text(DirectionTable.from_resistances().to_json())
+    base = ["read", "--count", "1", "--supply-channel", "1", "--table", str(path)]
+    adc = lambda a: FakeADC({0: vane_voltage(90.0), 1: 3.3})
+    for extra, warned in (([], False), (["--pullup", "10000"], True)):
+        err = io.StringIO()
+        assert cli.main(base + extra, adc_factory=adc, out=io.StringIO(), err=err) == 0
+        assert ("--pullup is ignored with --table" in err.getvalue()) is warned
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="closed-pipe semantics differ; the package targets Linux")
