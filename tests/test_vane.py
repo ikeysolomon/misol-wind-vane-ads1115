@@ -326,34 +326,48 @@ def test_cli_reports_hardware_errors_in_one_line(tmp_path):
     def missing_bus(args):
         raise FileNotFoundError(2, "No such file or directory: '/dev/i2c-1'")
     out = io.StringIO()
-    assert cli.main(["read", "--count", "1"], adc_factory=missing_bus, out=out) == 1
-    assert "Can't open the ADC" in out.getvalue()
+    err = io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=missing_bus, out=out, err=err) == 1
+    assert out.getvalue() == ""
+    assert "Can't open the ADC" in err.getvalue()
 
     class NaNADC(FakeADC):
         def read_voltage(self, channel):
             return float("nan")
-    out = io.StringIO()
-    assert cli.main(["read", "--count", "1"], adc_factory=lambda a: NaNADC({}), out=out) == 1
-    assert "Read failed" in out.getvalue()
+    err = io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda a: NaNADC({}), out=io.StringIO(), err=err) == 1
+    assert "Read failed" in err.getvalue()
 
 
 def test_cli_calibrate_checks_the_output_path_before_prompting(tmp_path):
-    out = io.StringIO()
+    err = io.StringIO()
     code = cli.main(["calibrate", "--output", str(tmp_path / "missing" / "v.json")],
                     adc_factory=lambda a: pytest.fail("ADC opened"),
-                    input_fn=lambda p: pytest.fail("prompted"), out=out)
+                    input_fn=lambda p: pytest.fail("prompted"), out=io.StringIO(), err=err)
     assert code == 1
-    assert "Can't write" in out.getvalue()
+    assert "Can't write" in err.getvalue()
+
+
+def test_cli_calibrate_handles_closed_stdin(tmp_path):
+    def closed(prompt):
+        raise EOFError
+    err = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(tmp_path / "v.json")],
+                    adc_factory=lambda a: FakeADC({0: lambda: 1.0}), input_fn=closed,
+                    out=io.StringIO(), err=err)
+    assert code == 1
+    assert "Input closed" in err.getvalue()
+    assert not (tmp_path / "v.json").exists()
 
 
 def test_cli_read_reports_an_unusable_table_file(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text('{"entries": [{"heading_deg": 0}]}')
-    out = io.StringIO()
+    err = io.StringIO()
     code = cli.main(["read", "--table", str(bad), "--count", "1"],
-                    adc_factory=lambda args: FakeADC({0: lambda: 1.0}), out=out)
+                    adc_factory=lambda args: FakeADC({0: lambda: 1.0}), out=io.StringIO(), err=err)
     assert code == 2
-    assert "Can't use table" in out.getvalue()
+    assert "Can't use table" in err.getvalue()
 
 
 @pytest.mark.parametrize("option, value, reason", [

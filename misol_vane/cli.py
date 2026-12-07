@@ -151,11 +151,11 @@ def cmd_table(args: argparse.Namespace, out) -> int:
     return 0
 
 
-def cmd_read(args, adc, out, sleep: Callable[[float], None]) -> int:
+def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     try:
         table = DirectionTable.from_json(args.table.read_text()) if args.table else None
     except (OSError, ValueError, KeyError, TypeError) as error:
-        out.write(f"Can't use table {args.table}: {error!r}\n")
+        err.write(f"Can't use table {args.table}: {error!r}\n")
         return 2
     vane = _make_vane(args, adc, table)
     index = 0
@@ -214,8 +214,10 @@ def main(
     out=None,
     input_fn: Callable[[str], str] = input,
     sleep: Callable[[float], None] = time.sleep,
+    err=None,
 ) -> int:
     out = out or sys.stdout
+    err = err or sys.stderr
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command != "table" and args.supply_channel == args.channel:
@@ -232,22 +234,27 @@ def main(
             if not existed:
                 args.output.unlink()
         except OSError as error:
-            out.write(f"Can't write {args.output}: {error}\n")
+            err.write(f"Can't write {args.output}: {error}\n")
             return 1
 
     try:
         adc = adc_factory(args)
     except (ADS1115Error, OSError) as error:
-        out.write(f"Can't open the ADC: {error}\n")
+        err.write(f"Can't open the ADC: {error}\n")
         return 1
     try:
         if args.command == "read":
-            return cmd_read(args, adc, out, sleep)
+            return cmd_read(args, adc, out, sleep, err)
         return cmd_calibrate(args, adc, out, input_fn)
     except KeyboardInterrupt:
         return 130
+    except RecursionError:
+        raise
+    except EOFError:
+        err.write("Input closed before calibration finished; nothing written.\n")
+        return 1
     except (ADS1115Error, OSError, RuntimeError) as error:
-        out.write(f"Read failed: {error}\n")
+        err.write(f"Read failed: {error}\n")
         return 1
     finally:
         close = getattr(adc, "close", None)
