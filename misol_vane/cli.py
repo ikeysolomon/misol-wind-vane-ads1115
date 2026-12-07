@@ -253,8 +253,11 @@ def main(
     except EOFError:
         err.write("Input closed before calibration finished; nothing written.\n")
         return 1
+    except BrokenPipeError:
+        # The reader of our output (e.g. `| head`) went away; that's a normal stop.
+        return 0
     except (ADS1115Error, OSError, RuntimeError) as error:
-        err.write(f"Read failed: {error}\n")
+        err.write(f"Error: {error}\n")
         return 1
     finally:
         close = getattr(adc, "close", None)

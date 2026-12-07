@@ -336,7 +336,18 @@ def test_cli_reports_hardware_errors_in_one_line(tmp_path):
             return float("nan")
     err = io.StringIO()
     assert cli.main(["read", "--count", "1"], adc_factory=lambda a: NaNADC({}), out=io.StringIO(), err=err) == 1
-    assert "Read failed" in err.getvalue()
+    assert "Error: " in err.getvalue()
+
+
+def test_cli_read_stops_quietly_when_the_output_pipe_closes():
+    class ClosedPipe(io.StringIO):
+        def write(self, text):
+            raise BrokenPipeError
+    err = io.StringIO()
+    code = cli.main(["read", "--count", "2"], adc_factory=lambda a: FakeADC({0: lambda: 1.0}),
+                    out=ClosedPipe(), err=err)
+    assert code == 0
+    assert err.getvalue() == ""
 
 
 def test_cli_calibrate_checks_the_output_path_before_prompting(tmp_path):
