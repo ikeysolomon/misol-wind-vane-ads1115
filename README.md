@@ -4,10 +4,13 @@ Read the wind direction from a **MISOL MS-WH-SP-WD** wind vane with a
 **DFRobot Gravity I2C ADS1115 16-bit ADC** (DFR0553), from either a Raspberry Pi
 (Python) or an Arduino (C++).
 
-> **Status: proposed design.** The wiring and code are based on the vane's
-> published resistor table and the DFRobot board documentation. Before you power
-> anything, check which RJ11 pair carries the vane with a multimeter (see
-> [docs/hardware.md](docs/hardware.md)).
+> **Status: proposed design.** MISOL doesn't publish a resistor table for this
+> vane. The direction table uses the Argent Data Systems / SparkFun SEN-15901
+> weather meter datasheet values instead, on the assumption that the
+> MS-WH-SP-WD is the same OEM vane. The board wiring follows the DFRobot
+> documentation. Before you power anything, check which RJ11 pair carries the
+> vane with a multimeter, and spot-check a few headings against the table (see
+> [docs/hardware.md](docs/hardware.md)). If they differ, run `misol-vane calibrate`.
 
 ## How it works
 

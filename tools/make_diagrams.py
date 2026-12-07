@@ -320,7 +320,7 @@ def divider_schematic() -> Tuple[str, str]:
 
     # Vane: eight reed switch + resistor branches.
     svg.rect(50, bus_y - 48, 410, 243, "none", stroke=VANE, rx=10, dash="8 5")
-    svg.text(60, bus_y - 56, "Inside the MS-WH-SP-WD", size=12,
+    svg.text(60, bus_y - 56, "Inside the MS-WH-SP-WD (nominal SEN-15901 values)", size=12,
              weight="bold", fill=VANE)
     svg.wire([(node_x, node_y), (node_x, bus_y)], GREEN)
     branches = [("N", "33k"), ("NE", "8.2k"), ("E", "1k"), ("SE", "2.2k"), ("S", "3.9k"),

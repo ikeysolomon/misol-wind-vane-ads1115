@@ -2,7 +2,8 @@
 
 ## The vane
 
-The MS-WH-SP-WD contains eight reed switches, each with its own resistor:
+The MS-WH-SP-WD contains eight reed switches, each with its own resistor.
+Assumed nominal values:
 
 | Heading | N | NE | E | SE | S | SW | W | NW |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -11,6 +12,25 @@ The MS-WH-SP-WD contains eight reed switches, each with its own resistor:
 Between two primary positions, the magnet closes both neighbouring switches, so
 the vane reads the two resistors in parallel. That gives 16 distinct values
 (`NOMINAL_RESISTANCES` in [misol_vane/vane.py](../misol_vane/vane.py)).
+
+### Where the table comes from
+
+- **Source:** these are the resistances in the Argent Data Systems weather
+  meter datasheet, which SparkFun republishes for the SEN-15901 kit. MISOL
+  doesn't publish a resistor table for the MS-WH-SP-WD. This project assumes,
+  as is common, that it's the same OEM vane, but that hasn't been confirmed
+  against a MISOL document.
+- **Calculated voltages:** every voltage in this repo, its diagrams and
+  `misol-vane table` is calculated from these resistances. None is copied from
+  another project's measurements.
+- **NW difference:** with 5 V and a 10 kΩ pull-up, the calculated voltages match
+  the datasheet's voltage column except at NW. Copies of the datasheet usually
+  give 4.78 V there, but its own 64.9 kΩ gives 4.33 V. The code uses the
+  resistance, so it expects 4.33 V.
+- **Checking your vane:** with the vane unplugged, measure the vane pair at N
+  (≈33 kΩ), E (≈1 kΩ), S (≈3.9 kΩ) and W (≈120 kΩ). If any reading is far off,
+  record your vane with `misol-vane calibrate`, then read with `--table` (see
+  [Calibration and mounting](#calibration-and-mounting)).
 
 ### Finding the vane pair
 

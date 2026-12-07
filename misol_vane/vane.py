@@ -20,9 +20,10 @@ from typing import Iterable, List, Optional, Protocol, Sequence, Tuple
 
 DEFAULT_PULLUP_OHMS = 10_000.0
 
-# Nominal heading (degrees) -> vane resistance (ohms). This is the table shared
-# by MISOL/Fine Offset WH-SP-WD vanes and the SparkFun SEN-15901 weather meter
-# built on the same mechanism. Calibrate to replace it with measured ratios.
+# Nominal heading (degrees) -> vane resistance (ohms), from the Argent Data
+# Systems / SparkFun SEN-15901 weather meter datasheet. MISOL publishes no table;
+# the MS-WH-SP-WD is assumed to be the same OEM vane. Calibrate to replace it
+# with measured ratios.
 NOMINAL_RESISTANCES: Tuple[Tuple[float, float], ...] = (
     (0.0, 33_000),
     (22.5, 6_570),
