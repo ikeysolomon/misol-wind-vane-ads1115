@@ -65,6 +65,15 @@ def test_board_idle_and_conversion_current():
     assert ADS_POWER_DOWN_UA + LP5907_IQ_UA == pytest.approx(12.5)
 
 
+def test_dfrobot_published_current_versus_estimate():
+    # DFRobot DFR0553 product page: "Operating Current: 2~3mA".
+    estimate_ua = ADS_POWER_DOWN_UA + LP5907_IQ_UA
+    assert (2000 / estimate_ua, 3000 / estimate_ua) == pytest.approx((160, 240))
+    assert 3e-3 * 3.3 * 1000 == pytest.approx(9.9)      # mW, quoted as "10 mW"
+    # TI SBAS444E: config register reset value 8583h; bit 8 (MODE) = 1 is single-shot/power-down.
+    assert 0x8583 >> 8 & 1 == 1
+
+
 def test_input_loading_error_is_well_inside_the_supply_tolerance():
     # A single-ended input sees the common-mode and differential paths in parallel.
     z_in = 1 / (1 / ADS_ZCM_4V096 + 1 / ADS_ZDIFF_4V096)

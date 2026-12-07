@@ -72,8 +72,11 @@ misol-vane read --table vane.json
 ```
 
 Calibration refuses to write a table in which two neighbouring positions are
-too close together, or too noisy, to tell apart reliably
-([details](docs/hardware.md#calibration-and-mounting)).
+too close together, or too noisy, to tell apart reliably, or in which the
+outermost positions drift towards the short or open fault thresholds. It
+**can't detect a mislabelled position** (for example recording E when asked for
+ENE), so check a few known marks with `misol-vane read --table vane.json`
+afterwards ([details](docs/hardware.md#calibration-and-mounting)).
 
 From Python:
 

@@ -218,6 +218,30 @@ def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
         calibrated_table([(h, noisy if h == 67.5 else s) for h, s in nominal_measurements()])
 
 
+@pytest.mark.parametrize("fraction, ok", [(0.4, True), (0.6, False)])
+def test_calibration_checks_the_lowest_position_against_the_short_threshold(fraction, ok):
+    ese = divider_ratio(688, 10_000)            # lowest ratio; short threshold is half of it
+    low = ese - fraction * (ese - ese / 2)
+    measured = nominal_measurements(**{"112.5": [ese, ese, ese, low]})
+    if ok:
+        calibrated_table(measured)
+    else:
+        with pytest.raises(CalibrationError, match=r"ESE \(112.5\): lowest sample .* short threshold"):
+            calibrated_table(measured)
+
+
+@pytest.mark.parametrize("fraction, ok", [(0.4, True), (0.6, False)])
+def test_calibration_checks_the_highest_position_against_the_open_threshold(fraction, ok):
+    west = divider_ratio(120_000, 10_000)       # highest ratio; open threshold is half way to 1
+    high = west + fraction * ((west + 1) / 2 - west)
+    measured = nominal_measurements(**{"270": [west, west, west, high]})
+    if ok:
+        calibrated_table(measured)
+    else:
+        with pytest.raises(CalibrationError, match=r"W \(270\): highest sample .* open threshold"):
+            calibrated_table(measured)
+
+
 def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
     position = {"heading": 0.0}
     # This vane reads ENE as E: the two positions collapse together.

@@ -156,17 +156,36 @@ after each conversion, and at 128 samples per second a conversion takes
 The rest of the board, from the V1.0 schematic, is the LP5907 regulator, with
 12 µA typical quiescent current (TI LP5907 datasheet, SNVS798Q), and the I²C
 pull-ups, which draw current only while a line is held low. The schematic shows
-no power LED. That puts the board's idle draw at roughly 12.5 µA, plus the
-divider. `test_divider_current_and_power` and
-`test_board_idle_and_conversion_current` reproduce these figures.
+no power LED. Adding the ADS1115's power-down current gives **about 12.5 µA.
+That is a theoretical standby estimate built from typical datasheet values
+and the schematic, not the current you should expect to measure.**
+`test_divider_current_and_power` and `test_board_idle_and_conversion_current`
+reproduce these figures.
 
-All of this is calculated from typical datasheet values, and none of it has
-been measured. Board revisions after V1.0 may differ, so measure the module's
-supply current if you need an accurate budget. For a Raspberry Pi, an extra
-milliwatt is negligible beside the computer's own consumption. For a
-battery-powered build, the divider is the main load: powering it only while
-reading would cut its average draw, but the switched rail, the ADC reading and
-the supply-ratio measurement would then need coordinating.
+DFRobot's own [DFR0553 product page](https://www.dfrobot.com/product-1730.html)
+gives **"Operating Current: 2~3mA (Not include sensor module)"**, 160–240
+times the estimate above. The two haven't been reconciled. Possible reasons:
+
+- DFRobot's figure may describe continuous conversion, or the board as
+  shipped with its default configuration, rather than single-shot standby.
+  (The ADS1115's config register defaults to single-shot, power-down mode,
+  MODE = 1 in reset value 8583h (TI SBAS444E, Config register), so a 2–3 mA
+  draw would have to come from something other than an idle converter.)
+- The board may have parts or revisions the V1.0 schematic doesn't show, such
+  as a power LED.
+- The figure may be a conservative rating rather than a measurement.
+
+Until someone measures a real board, budget for DFRobot's **2–3 mA** and treat
+12.5 µA as a lower bound that the schematic suggests is possible.
+
+None of the figures in this section has been measured. Board revisions after
+V1.0 may differ, so measure the module's supply current if you need an
+accurate budget. For a Raspberry Pi, even 3 mA at 3.3 V (10 mW) is negligible
+beside the computer's own consumption. For a battery-powered build, measure
+first: if DFRobot's figure holds, the board, not the divider, is the main load.
+Powering the board or divider only while reading would cut the average draw,
+but the switched rail, the ADC reading and the supply-ratio measurement would
+then need coordinating.
 
 ## Address and cascading
 
@@ -188,11 +207,23 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
     table, or two marks were recorded at the same position;
   - **noise margin:** no sample may stray more than a quarter of the gap from its
     own median towards its neighbour. Half the gap is the decision boundary, so
-    this leaves a 2× margin over the noise actually seen during calibration.
+    this leaves a 2× margin over the noise actually seen during calibration;
+  - **fault margins:** the short and open thresholds are derived from the
+    calibrated table (half the lowest ratio; half way from the highest ratio
+    to 1). The lowest-ratio position's smallest sample and the highest-ratio
+    position's largest sample may each move at most half way from their median
+    towards that threshold, the same 2× margin.
 
   If any check fails, the command lists every offending pair, writes nothing
   and exits with status 1. These thresholds are calculated choices. They haven't
   been tuned against real vane noise.
+- **The checks can't catch a mislabelled position.** If you point the vane at
+  E when the prompt asks for ENE, or the other way round, the table can still
+  pass every check, and headings will then be wrong. The checks
+  look only at the ratios, not at which mark they belong to. Mark the
+  housing clearly, work round in order, and afterwards turn the vane to a few
+  known marks and confirm that `misol-vane read --table vane.json` prints
+  the expected headings.
 - Mount the vane with its N mark facing true north. If that isn't possible, use
   `--offset` to correct the heading.
 - Readings outside the table are reported as faults: `open` above the midpoint
@@ -201,13 +232,25 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Hardware validation
 
+The code and the simulated tests can't settle three things; only physical
+testing can:
+
+- whether **your MISOL vane** has the assumed resistance values;
+- whether **your DFR0553 board revision** matches the V1.0 schematic (VDD
+  net, 300 Ω input resistors, no extra loads);
+- whether **real ADC readings** agree with the calculated divider voltages
+  closely enough at all 16 positions.
+
 The test suite runs against a simulated I²C bus and simulated voltages. It
 shows that the driver sends the register sequence the TI datasheet describes,
 and that the decoding maths is right. It cannot show how the real DFR0553, its
 300 Ω input resistors, or a real vane behave. To validate a build:
 
-1. **Board and driver.** Tie A0 to GND, then to the `+` pin, then to the middle
-   of two equal resistors (for example 10 kΩ + 10 kΩ) across `+`/GND. Compare
+1. **Board and driver.** Compare the board with the schematic: the regulator,
+   R5–R8 marked 300 Ω (code `301` or `3000`), and any LED. Measure its supply
+   current at idle (see [Power consumption](#power-consumption)). Then tie A0 to
+   GND, then to the `+` pin, then to the middle of two equal resistors (for
+   example 10 kΩ + 10 kΩ) across `+`/GND. Compare
    `misol-vane read --json --count 5` with a multimeter on the A0 signal pin.
    Expect 0, VDD and VDD/2 within a few millivolts.
 2. **Divider without the vane.** Replace the vane with known resistors near
@@ -231,9 +274,12 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error ≤ 0.22 % | Typical TI impedances; `test_claims.py` | Calculated, not measured |
 | Closest gap 30 mV / 240 counts; 2.44 % tolerance | `test_claims.py` | Calculated |
-| Divider current, ADC and board idle current | TI datasheets + schematic; `test_claims.py` | Calculated, not measured |
+| Divider current, ADC conversion current | TI datasheets + schematic; `test_claims.py` | Calculated, not measured |
+| Board standby ≈ 12.5 µA | TI typical figures + V1.0 schematic | **Theoretical estimate only** |
+| Board operating current 2–3 mA | [DFRobot product page](https://www.dfrobot.com/product-1730.html) | Published; conditions not stated, not reconciled with the estimate |
 | Driver register protocol | TI datasheet; `tests/test_ads1115.py` (simulated bus) | Tested in simulation only |
-| Calibration median and separation checks | `tests/test_vane.py` | Tested |
+| Calibration median, separation, noise and fault-margin checks | `tests/test_vane.py` | Tested |
+| Calibration detects a mislabelled position | — | **Not possible with ratio checks; verify headings by hand** |
 | Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested, not on a Pi |
 | Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
 | Standalone MISOL vane's RJ11 pinout | — | **Unknown, find with a meter** |

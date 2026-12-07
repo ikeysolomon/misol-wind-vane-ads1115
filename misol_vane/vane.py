@@ -239,6 +239,9 @@ DEFAULT_MIN_SEPARATION = 0.004
 # Every sample must sit within this fraction of the gap from its own median.
 # Half the gap is the decision boundary, so 0.25 leaves a 2x margin.
 NOISE_FRACTION = 0.25
+# The short and open thresholds are themselves the decision boundaries, so
+# half the distance to them is the same 2x margin.
+OUTER_FRACTION = 0.5
 
 
 class CalibrationError(ValueError):
@@ -265,8 +268,10 @@ def calibrated_table(
     """Build a table from ``(heading_deg, [ratios...])`` captured at each position.
 
     Raises :class:`CalibrationError` when two neighbouring positions are closer
-    than ``min_separation`` in ratio, or when a position's samples stray more
-    than a quarter of the gap towards a neighbour.
+    than ``min_separation`` in ratio, when a position's samples stray more than
+    a quarter of the gap towards a neighbour, or when the lowest or highest
+    position's samples stray more than half way towards the short or open
+    threshold. A mislabelled position can still pass every check.
     """
     positions = []
     for heading, ratios in measurements:
@@ -289,6 +294,23 @@ def calibrated_table(
                 f"{pair}: samples stray {drift:.4f} towards each other, "
                 f"more than {NOISE_FRACTION:g} of their {gap:.4f} gap"
             )
+
+    # The fault thresholds come from the table itself, so the outermost
+    # positions need the same 2x margin towards short and open.
+    h_lo, m_lo, min_lo, _ = positions[0]
+    room = m_lo - table.short_threshold
+    if m_lo - min_lo > OUTER_FRACTION * room:
+        problems.append(
+            f"{compass_point(h_lo)} ({h_lo:g}): lowest sample {min_lo:.4f} is more than half way "
+            f"to the short threshold {table.short_threshold:.4f}"
+        )
+    h_hi, m_hi, _, max_hi = positions[-1]
+    room = table.open_threshold - m_hi
+    if max_hi - m_hi > OUTER_FRACTION * room:
+        problems.append(
+            f"{compass_point(h_hi)} ({h_hi:g}): highest sample {max_hi:.4f} is more than half way "
+            f"to the open threshold {table.open_threshold:.4f}"
+        )
     if problems:
         raise CalibrationError(problems)
     return table
