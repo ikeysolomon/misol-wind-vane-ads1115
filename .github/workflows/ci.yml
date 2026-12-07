@@ -7,14 +7,14 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
+    # Official images keep EOL versions such as 3.9 (Raspberry Pi OS Bullseye).
+    container: python:${{ matrix.python-version }}-slim
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.9", "3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
       - run: pip install .[test] pyflakes
       - run: python -m pyflakes misol_vane tests tools
       - run: python -m pytest -q
