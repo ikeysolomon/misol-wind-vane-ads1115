@@ -1,0 +1,170 @@
+"""Command line interface: ``misol-vane read | table | calibrate``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Callable, Optional, Sequence
+
+from .ads1115 import ADS1115, GAINS
+from .vane import (
+    DEFAULT_PULLUP_OHMS,
+    NOMINAL_RESISTANCES,
+    DirectionTable,
+    WindVane,
+    calibrated_table,
+    compass_point,
+    divider_ratio,
+)
+
+
+def _int_auto(value: str) -> int:
+    return int(value, 0)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="misol-vane", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    hw = argparse.ArgumentParser(add_help=False)
+    hw.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
+    hw.add_argument("--address", type=_int_auto, default=0x48, help="0x48 or 0x49 (board switch)")
+    hw.add_argument("--channel", type=int, default=0, choices=range(4), help="vane input (default A0)")
+    hw.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
+                    help="ADC range in volts; must exceed the supply (4.096 for 3.3 V, 6.144 for 5 V)")
+    hw.add_argument("--supply-channel", type=int, choices=range(4),
+                    help="input tied to the divider supply, measured on every read")
+
+    divider = argparse.ArgumentParser(add_help=False)
+    divider.add_argument("--supply-voltage", type=float, default=3.3,
+                         help="divider supply when --supply-channel isn't used (default 3.3)")
+    divider.add_argument("--pullup", type=float, default=DEFAULT_PULLUP_OHMS,
+                         help="pull-up resistor in ohms (default 10000)")
+
+    read = sub.add_parser("read", parents=[hw, divider], help="print vane readings")
+    read.add_argument("--offset", type=float, default=0.0,
+                      help="degrees added to every heading to correct the mounting")
+    read.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
+    read.add_argument("--interval", type=float, default=1.0, help="seconds between readings")
+    read.add_argument("--count", type=int, default=0, help="number of readings (0 = forever)")
+    read.add_argument("--json", action="store_true", help="print one JSON object per reading")
+
+    sub.add_parser("table", parents=[divider], help="print expected voltages for the nominal table")
+
+    cal = sub.add_parser("calibrate", parents=[hw, divider], help="record a table for your vane")
+    cal.add_argument("--output", type=Path, required=True, help="where to write the JSON table")
+    cal.add_argument("--samples", type=int, default=16, help="readings per position")
+
+    return parser
+
+
+def _make_adc(args: argparse.Namespace) -> ADS1115:
+    return ADS1115(bus=args.bus, address=args.address, full_scale=args.full_scale)
+
+
+def _make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = None) -> WindVane:
+    return WindVane(
+        adc,
+        channel=args.channel,
+        supply_voltage=args.supply_voltage,
+        supply_channel=args.supply_channel,
+        table=table or DirectionTable.from_resistances(pullup_ohms=args.pullup),
+        offset_deg=getattr(args, "offset", 0.0),
+    )
+
+
+def cmd_table(args: argparse.Namespace, out) -> int:
+    out.write(f"Pull-up {args.pullup:g} ohm, supply {args.supply_voltage:g} V\n\n")
+    out.write("|   Heading | Point | Vane resistance |  Ratio | Voltage |\n")
+    out.write("|----------:|:-----:|----------------:|-------:|--------:|\n")
+    for heading, ohms in NOMINAL_RESISTANCES:
+        ratio = divider_ratio(ohms, args.pullup)
+        out.write(
+            f"| {heading:5.1f} deg | {compass_point(heading):>3} | {ohms:>9,.0f} ohm "
+            f"| {ratio:.4f} | {ratio * args.supply_voltage:.3f} V |\n"
+        )
+    table = DirectionTable.from_resistances(pullup_ohms=args.pullup)
+    out.write(
+        f"\nClosest pair is {table.min_separation * args.supply_voltage * 1000:.1f} mV apart; "
+        f"open circuit above {table.open_threshold * args.supply_voltage:.3f} V, "
+        f"short below {table.short_threshold * args.supply_voltage:.3f} V.\n"
+        f"Without --supply-channel the real supply must be within "
+        f"{table.supply_tolerance * 100:.1f}% of --supply-voltage.\n"
+    )
+    return 0
+
+
+def cmd_read(args, adc, out, sleep: Callable[[float], None]) -> int:
+    table = DirectionTable.from_json(args.table.read_text()) if args.table else None
+    vane = _make_vane(args, adc, table)
+    index = 0
+    while args.count == 0 or index < args.count:
+        reading = vane.read()
+        if args.json:
+            out.write(json.dumps(reading.as_dict()) + "\n")
+        elif reading.fault:
+            out.write(f"FAULT {reading.fault:5}  ratio {reading.ratio:.4f}  {reading.voltage:.3f} V\n")
+        else:
+            out.write(
+                f"{reading.heading_deg:6.1f} deg {reading.compass:>3}  "
+                f"ratio {reading.ratio:.4f}  {reading.voltage:.3f} V\n"
+            )
+        out.flush()
+        index += 1
+        if args.count == 0 or index < args.count:
+            sleep(args.interval)
+    return 0
+
+
+def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
+    # Ratios are captured against the real hardware, so the pull-up value only
+    # matters for the out-of-range warning below.
+    vane = _make_vane(args, adc)
+    measurements = []
+    for heading, _ in NOMINAL_RESISTANCES:
+        input_fn(f"Turn the vane to {compass_point(heading)} ({heading:g} deg), hold it, press Enter: ")
+        ratios = [vane.read_ratio()[0] for _ in range(max(1, args.samples))]
+        median = sorted(ratios)[len(ratios) // 2]
+        expected, _ = vane.table.match(median)
+        note = "" if expected == heading else f"  (nominal table says {expected})"
+        out.write(f"  {heading:5.1f} deg ratio {median:.4f}{note}\n")
+        measurements.append((heading, ratios))
+
+    table = calibrated_table(measurements)
+    args.output.write_text(table.to_json() + "\n")
+    out.write(
+        f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"
+    )
+    return 0
+
+
+def main(
+    argv: Optional[Sequence[str]] = None,
+    adc_factory: Callable[[argparse.Namespace], object] = _make_adc,
+    out=None,
+    input_fn: Callable[[str], str] = input,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    out = out or sys.stdout
+    args = build_parser().parse_args(argv)
+    if args.command == "table":
+        return cmd_table(args, out)
+
+    adc = adc_factory(args)
+    try:
+        if args.command == "read":
+            return cmd_read(args, adc, out, sleep)
+        return cmd_calibrate(args, adc, out, input_fn)
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        close = getattr(adc, "close", None)
+        if close is not None:
+            close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

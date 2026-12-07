@@ -1,0 +1,228 @@
+import io
+import json
+
+import pytest
+
+from misol_vane import cli
+from misol_vane.vane import (
+    NOMINAL_RESISTANCES,
+    DirectionTable,
+    WindVane,
+    calibrated_table,
+    circular_mean,
+    compass_point,
+    divider_ratio,
+)
+
+
+class FakeADC:
+    def __init__(self, voltages):
+        self.voltages = dict(voltages)
+        self.closed = False
+
+    def read_voltage(self, channel):
+        value = self.voltages[channel]
+        return value() if callable(value) else value
+
+    def close(self):
+        self.closed = True
+
+
+def vane_voltage(heading, supply=3.3, pullup=10_000):
+    ohms = dict(NOMINAL_RESISTANCES)[heading]
+    return supply * divider_ratio(ohms, pullup)
+
+
+@pytest.mark.parametrize("heading, _", NOMINAL_RESISTANCES)
+def test_every_nominal_position_decodes_to_its_heading(heading, _):
+    vane = WindVane(FakeADC({0: vane_voltage(heading)}))
+    reading = vane.read()
+    assert reading.heading_deg == heading
+    assert reading.compass == compass_point(heading)
+    assert reading.fault is None
+
+
+@pytest.mark.parametrize("heading, _", NOMINAL_RESISTANCES)
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_noise_just_under_half_the_closest_gap_is_tolerated(heading, _, sign):
+    table = DirectionTable.from_resistances()
+    noise = sign * 0.49 * table.min_separation * 3.3
+    vane = WindVane(FakeADC({0: vane_voltage(heading) + noise}), table=table)
+    assert vane.read().heading_deg == heading
+
+
+def test_nominal_table_is_resolvable_by_a_16_bit_adc():
+    # 891 and 1000 ohm (67.5 and 90 degrees) are the closest pair: 30 mV apart
+    # at 3.3 V, which is ~240 counts on the 4.096 V range.
+    gap_volts = DirectionTable.from_resistances().min_separation * 3.3
+    assert gap_volts == pytest.approx(0.030, abs=0.0005)
+    assert gap_volts / (4.096 / 32768) > 200
+
+
+@pytest.mark.parametrize(
+    "voltage, fault",
+    [(3.3, "open"), (3.25, "open"), (0.0, "short"), (0.05, "short")],
+)
+def test_open_and_short_circuits_are_reported_not_guessed(voltage, fault):
+    reading = WindVane(FakeADC({0: voltage})).read()
+    assert reading.fault == fault
+    assert reading.heading_deg is None
+    assert reading.compass is None
+
+
+def test_extreme_positions_are_not_mistaken_for_faults():
+    assert WindVane(FakeADC({0: vane_voltage(270.0)})).read().heading_deg == 270.0
+    assert WindVane(FakeADC({0: vane_voltage(112.5)})).read().heading_deg == 112.5
+
+
+def test_supply_channel_makes_decoding_independent_of_supply_voltage():
+    # The Gravity board is on 5 V but the software assumes 3.3 V: only a measured
+    # supply decodes correctly.
+    supply = 5.0
+    adc = FakeADC({0: vane_voltage(180.0, supply=supply), 1: supply})
+    assert WindVane(adc, supply_channel=1).read().heading_deg == 180.0
+    assert WindVane(adc, supply_voltage=3.3).read().heading_deg != 180.0
+
+
+def test_supply_error_within_tolerance_does_not_change_heading():
+    table = DirectionTable.from_resistances()
+    # SW (16k) and WSW (14.12k) limit this to ~2.4%, hence --supply-channel.
+    assert table.supply_tolerance == pytest.approx(0.0244, abs=0.0005)
+    for scale in (1 - 0.95 * table.supply_tolerance, 1 + 0.95 * table.supply_tolerance):
+        for heading, _ in NOMINAL_RESISTANCES:
+            adc = FakeADC({0: vane_voltage(heading) * scale})
+            assert WindVane(adc, supply_voltage=3.3).read().heading_deg == heading
+
+
+def test_supply_error_beyond_tolerance_misreads_southwest():
+    scale = 1 - 1.1 * DirectionTable.from_resistances().supply_tolerance
+    adc = FakeADC({0: vane_voltage(225.0) * scale})
+    assert WindVane(adc, supply_voltage=3.3).read().heading_deg == 247.5
+
+
+def test_five_volt_arduino_style_supply():
+    adc = FakeADC({0: vane_voltage(315.0, supply=5.0)})
+    assert WindVane(adc, supply_voltage=5.0).read().heading_deg == 315.0
+
+
+def test_dead_supply_channel_raises():
+    with pytest.raises(RuntimeError, match="supply channel"):
+        WindVane(FakeADC({0: 1.0, 1: 0.0}), supply_channel=1).read()
+
+
+def test_supply_channel_must_differ_from_vane_channel():
+    with pytest.raises(ValueError):
+        WindVane(FakeADC({}), channel=1, supply_channel=1)
+
+
+@pytest.mark.parametrize(
+    "raw, offset, expected, point",
+    [(0.0, 0.0, 0.0, "N"), (337.5, 45.0, 22.5, "NNE"), (90.0, -90.0, 0.0, "N"), (180.0, 22.5, 202.5, "SSW")],
+)
+def test_mounting_offset_wraps_around(raw, offset, expected, point):
+    reading = WindVane(FakeADC({0: vane_voltage(raw)}), offset_deg=offset).read()
+    assert reading.raw_heading_deg == raw
+    assert reading.heading_deg == pytest.approx(expected)
+    assert reading.compass == point
+
+
+def test_circular_mean_handles_wraparound_and_cancellation():
+    assert circular_mean([350.0, 10.0]) == pytest.approx(0.0, abs=1e-9)
+    assert circular_mean([90.0, 270.0]) is None
+    assert circular_mean([]) is None
+
+
+def test_read_average_skips_faulty_samples():
+    values = iter([vane_voltage(337.5), 3.3, vane_voltage(22.5), vane_voltage(0.0)])
+    vane = WindVane(FakeADC({0: lambda: next(values)}))
+    assert vane.read_average(4) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_compass_point_boundaries():
+    assert compass_point(11.24) == "N"
+    assert compass_point(11.25) == "NNE"
+    assert compass_point(348.75) == "N"
+    assert compass_point(-22.5) == "NNW"
+
+
+def test_table_rejects_ambiguous_entries():
+    with pytest.raises(ValueError, match="same ratio"):
+        DirectionTable([(0, 0.5), (90, 0.5)])
+    with pytest.raises(ValueError, match="unique"):
+        DirectionTable([(0, 0.4), (360, 0.5)])
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        DirectionTable([(0, 0.4), (90, 1.0)])
+
+
+def test_calibrated_table_uses_median_and_round_trips_through_json():
+    measured = [(h, [divider_ratio(r, 10_000) * 1.02] * 3) for h, r in NOMINAL_RESISTANCES]
+    measured[0] = (0.0, [0.75, 0.80, 0.77])
+    table = calibrated_table(measured)
+    assert dict((h, r) for h, r in table.entries)[0.0] == 0.77
+
+    restored = DirectionTable.from_json(table.to_json())
+    for (h1, r1), (h2, r2) in zip(restored.entries, table.entries):
+        assert h1 == h2
+        assert r1 == pytest.approx(r2, abs=1e-6)
+
+
+def test_cli_table_prints_all_sixteen_points():
+    out = io.StringIO()
+    assert cli.main(["table", "--supply-voltage", "3.3"], out=out) == 0
+    text = out.getvalue()
+    assert text.count(" deg |") == 16
+    assert "| 270.0 deg |   W |   120,000 ohm | 0.9231 | 3.046 V |" in text
+    assert "Closest pair is 30.0 mV apart" in text
+
+
+def test_cli_read_json_with_offset_and_closes_adc():
+    adc = FakeADC({0: vane_voltage(90.0)})
+    out = io.StringIO()
+    code = cli.main(
+        ["read", "--count", "2", "--json", "--offset", "10"],
+        adc_factory=lambda args: adc,
+        out=out,
+        sleep=lambda s: None,
+    )
+    rows = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert code == 0
+    assert [r["heading_deg"] for r in rows] == [100.0, 100.0]
+    assert rows[0]["raw_heading_deg"] == 90.0
+    assert adc.closed
+
+
+def test_cli_read_reports_faults():
+    out = io.StringIO()
+    cli.main(["read", "--count", "1"], adc_factory=lambda a: FakeADC({0: 3.3}), out=out)
+    assert out.getvalue().startswith("FAULT open")
+
+
+def test_cli_calibrate_then_read_with_saved_table(tmp_path):
+    # This vane reads 3% high everywhere; calibration should absorb that.
+    position = {"heading": 0.0}
+    adc = FakeADC({0: lambda: vane_voltage(position["heading"]) * 1.03, 1: 3.3})
+    headings = iter(h for h, _ in NOMINAL_RESISTANCES)
+
+    def turn_vane(prompt):
+        position["heading"] = next(headings)
+        return ""
+
+    output = tmp_path / "vane.json"
+    cli.main(
+        ["calibrate", "--output", str(output), "--samples", "3", "--supply-channel", "1"],
+        adc_factory=lambda args: adc,
+        out=io.StringIO(),
+        input_fn=turn_vane,
+    )
+    table = DirectionTable.from_json(output.read_text())
+    assert len(table.entries) == 16
+
+    for heading, _ in NOMINAL_RESISTANCES:
+        position["heading"] = heading
+        out = io.StringIO()
+        cli.main(
+            ["read", "--count", "1", "--json", "--table", str(output), "--supply-channel", "1"],
+            adc_factory=lambda args: adc,
+            out=out,
+        )
+        assert json.loads(out.getvalue())["heading_deg"] == heading

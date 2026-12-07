@@ -1,0 +1,111 @@
+import pytest
+
+from misol_vane.ads1115 import ADS1115, ADS1115Error, code_to_signed
+
+
+class FakeBus:
+    """Simulates the ADS1115 config and conversion registers."""
+
+    def __init__(self, code=0, busy_polls=0):
+        self.code = code
+        self.busy_polls = busy_polls
+        self.writes = []
+        self.config_reads = 0
+        self.closed = False
+
+    def write_i2c_block_data(self, address, register, data):
+        self.writes.append((address, register, list(data)))
+
+    def read_i2c_block_data(self, address, register, length):
+        if register == 0x01:
+            self.config_reads += 1
+            busy = self.config_reads <= self.busy_polls
+            return [0x03 if busy else 0x83, 0x83]
+        value = self.code & 0xFFFF
+        return [value >> 8, value & 0xFF]
+
+    def close(self):
+        self.closed = True
+
+
+def make_adc(bus, **kwargs):
+    clock = {"now": 0.0}
+
+    def sleep(seconds):
+        clock["now"] += seconds
+
+    return ADS1115(bus=bus, sleep=sleep, monotonic=lambda: clock["now"], **kwargs)
+
+
+@pytest.mark.parametrize(
+    "channel, full_scale, rate, expected",
+    [
+        # OS | MUX AIN0 | PGA 4.096 | single-shot | 128 SPS | comparator off
+        (0, 4.096, 128, 0xC383),
+        (3, 6.144, 860, 0xF1E3),
+        (1, 0.256, 8, 0xDB03),
+    ],
+)
+def test_config_word_matches_datasheet_bit_layout(channel, full_scale, rate, expected):
+    adc = make_adc(FakeBus(), full_scale=full_scale, data_rate=rate)
+    assert adc.config_word(channel) == expected
+
+
+def test_read_writes_config_then_returns_voltage():
+    bus = FakeBus(code=26400)
+    adc = make_adc(bus, address=0x49)
+
+    volts = adc.read_voltage(2)
+
+    assert bus.writes == [(0x49, 0x01, [0xE3, 0x83])]
+    assert volts == pytest.approx(26400 * 4.096 / 32768)
+
+
+def test_negative_codes_use_twos_complement():
+    assert code_to_signed(0xFF, 0xFF) == -1
+    assert code_to_signed(0x80, 0x00) == -32768
+    assert code_to_signed(0x7F, 0xFF) == 32767
+    assert make_adc(FakeBus(code=-1)).read_raw(0) == -1
+
+
+def test_waits_for_conversion_to_finish():
+    bus = FakeBus(code=100, busy_polls=3)
+    assert make_adc(bus).read_raw(0) == 100
+    assert bus.config_reads == 4
+
+
+def test_times_out_when_conversion_never_finishes():
+    adc = make_adc(FakeBus(busy_polls=10**9), timeout=0.05)
+    with pytest.raises(ADS1115Error, match="did not finish"):
+        adc.read_raw(0)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"full_scale": 5.0}, {"data_rate": 100}, {"address": 0x50}],
+)
+def test_rejects_invalid_settings(kwargs):
+    with pytest.raises(ValueError):
+        make_adc(FakeBus(), **kwargs)
+
+
+def test_rejects_invalid_channel():
+    with pytest.raises(ValueError):
+        make_adc(FakeBus()).read_raw(4)
+
+
+def test_close_leaves_injected_bus_open_and_blocks_reads():
+    bus = FakeBus()
+    adc = make_adc(bus)
+    adc.close()
+    assert not bus.closed
+    with pytest.raises(ADS1115Error, match="closed"):
+        adc.read_raw(0)
+
+
+def test_close_closes_bus_it_opened(monkeypatch):
+    bus = FakeBus()
+    monkeypatch.setattr("misol_vane.ads1115.open_bus", lambda number: bus)
+    with ADS1115(bus=1):
+        pass
+    assert bus.closed
