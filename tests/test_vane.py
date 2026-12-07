@@ -1,6 +1,9 @@
 import io
 import json
 import math
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -348,6 +351,25 @@ def test_cli_read_stops_quietly_when_the_output_pipe_closes():
                     out=ClosedPipe(), err=err)
     assert code == 0
     assert err.getvalue() == ""
+
+
+def test_cli_read_into_a_closed_pipe_exits_cleanly_in_a_real_process(tmp_path):
+    root = Path(cli.__file__).resolve().parents[1]
+    script = (
+        f"import sys; sys.path.insert(0, {str(root)!r})\n"
+        "from misol_vane import cli\n"
+        "class A:\n"
+        "    def read_voltage(self, channel): return 1.0\n"
+        "sys.exit(cli.main(['read', '--count', '100000', '--interval', '0'],"
+        " adc_factory=lambda a: A()))\n"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", script],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc.stdout.readline()
+    proc.stdout.close()                 # like `| head -n 1`
+    stderr = proc.stderr.read()
+    assert proc.wait(timeout=30) == 0
+    assert stderr == ""
 
 
 def test_cli_calibrate_checks_the_output_path_before_prompting(tmp_path):

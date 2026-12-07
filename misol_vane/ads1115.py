@@ -101,7 +101,11 @@ class ADS1115:
         if address not in (0x48, 0x49, 0x4A, 0x4B):
             raise ValueError("address must be 0x48-0x4B")
 
-        if not (isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and 0 < timeout < float("inf")):
+        try:
+            finite = not isinstance(timeout, bool) and 0 < float(timeout) < float("inf")
+        except (OverflowError, TypeError, ValueError):
+            finite = False
+        if not finite:
             raise ValueError("timeout must be a finite positive number of seconds")
 
         self._owns_bus = isinstance(bus, int)

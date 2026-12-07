@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -255,6 +256,12 @@ def main(
         return 1
     except BrokenPipeError:
         # The reader of our output (e.g. `| head`) went away; that's a normal stop.
+        # Point stdout at /dev/null so the flush at interpreter exit can't fail again.
+        if out is sys.stdout:
+            try:
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            except (OSError, ValueError):
+                pass
         return 0
     except (ADS1115Error, OSError, RuntimeError) as error:
         err.write(f"Error: {error}\n")
