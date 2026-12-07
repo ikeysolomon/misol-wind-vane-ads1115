@@ -26,7 +26,7 @@
   <circle cx="480" cy="520" r="4.5" fill="#8a8f98"/>
   <text x="494" y="390.0" font-size="11" text-anchor="start" font-weight="normal" fill="#8a8f98">100 nF optional</text>
   <rect x="50" y="242" width="410" height="243" rx="10" fill="none" stroke="#7b2cbf" stroke-width="1.5" stroke-dasharray="8 5"/>
-  <text x="60" y="234" font-size="12" text-anchor="start" font-weight="bold" fill="#7b2cbf">Inside the MS-WH-SP-WD (nominal SEN-15901 values)</text>
+  <text x="60" y="234" font-size="12" text-anchor="start" font-weight="bold" fill="#7b2cbf">Inside the MS-WH-SP-WD (published nominal values)</text>
   <polyline points="355,200 355,290" fill="none" stroke="#2a9d3c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline points="80,290 430,290" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="80" cy="290" r="3" fill="#1b1b1b"/>

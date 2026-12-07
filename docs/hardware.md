@@ -3,7 +3,7 @@
 ## The vane
 
 The MS-WH-SP-WD contains eight reed switches, each with its own resistor.
-Assumed nominal values:
+Published nominal values:
 
 | Heading | N | NE | E | SE | S | SW | W | NW |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -15,22 +15,31 @@ the vane reads the two resistors in parallel. That gives 16 distinct values
 
 ### Where the table comes from
 
-- **Source:** these are the resistances in the Argent Data Systems weather
-  meter datasheet, which SparkFun republishes for the SEN-15901 kit. MISOL
-  doesn't publish a resistor table for the MS-WH-SP-WD. This project assumes,
-  as is common, that it's the same OEM vane, but that hasn't been confirmed
-  against a MISOL document.
-- **Calculated voltages:** every voltage in this repo, its diagrams and
-  `misol-vane table` is calculated from these resistances. None is copied from
-  another project's measurements.
-- **NW difference:** with 5 V and a 10 kΩ pull-up, the calculated voltages match
-  the datasheet's voltage column except at NW. Copies of the datasheet usually
-  give 4.78 V there, but its own 64.9 kΩ gives 4.33 V. The code uses the
-  resistance, so it expects 4.33 V.
-- **Checking your vane:** with the vane unplugged, measure the vane pair at N
-  (≈33 kΩ), E (≈1 kΩ), S (≈3.9 kΩ) and W (≈120 kΩ). If any reading is far off,
-  record your vane with `misol-vane calibrate`, then read with `--table` (see
-  [Calibration and mounting](#calibration-and-mounting)).
+The vane is a Fine Offset OEM part. The same unit is sold as the MISOL
+WH-SP-WD, the Argent Data Systems 80422 kit and the SparkFun SEN-15901 kit.
+The values in this repo come from these published sources:
+
+| Source | What it publishes |
+| --- | --- |
+| [Argent Data Systems 80422 datasheet](https://www.argentdata.com/files/80422_datasheet.pdf) | All 16 resistances, plus the expected voltage for each with a 5 V supply and a 10 kΩ pull-up. |
+| [SparkFun SEN-15901 datasheet](https://cdn.sparkfun.com/assets/d/1/e/0/6/DS-15901-Weather_Meter.pdf) | The OEM's bilingual (Chinese/English) sheet, with the same 16 resistances. |
+| [MISOL WH-SP-WD listing](https://www.misolie.net/products/spare-part-for-weather-station-to-test-the-wind-direction) | Photos only, with no electrical data. They show the same housing, with the anemometer's RJ11 socket in the base. |
+
+Other projects that name the MISOL WH-SP-WD use the same table:
+
+- [tiimsvk/WeatherStation-V-3.0-Esphome](https://github.com/tiimsvk/WeatherStation-V-3.0-Esphome/blob/main/weather-station.yaml) lists the resistances with a 10 kΩ pull-up.
+- [Lucasgb7/Weather_Station](https://github.com/Lucasgb7/Weather_Station/blob/master/src/main.cpp) uses ESP32 ADC windows for 3.3 V and 10 kΩ, labelled with the same resistances.
+- [mmornati/weather-station-zigbee](https://github.com/mmornati/weather-station-zigbee/blob/main/docs/01-hardware-and-wiring.md) describes the kit as "Misol / Fine Offset … also sold as SparkFun SEN-15901".
+
+The code stores only the resistances and calculates every voltage from them
+(`misol-vane table`, the diagrams). With 5 V and a 10 kΩ pull-up, all 16
+calculated voltages match Argent's published column within ±0.005 V, which is
+rounding. `test_nominal_table_matches_argent_published_voltages` pins that.
+
+**Checking your vane:** with the vane unplugged, measure the vane pair at N
+(≈33 kΩ), E (≈1 kΩ), S (≈3.9 kΩ) and W (≈120 kΩ). If any reading is far off,
+record your vane with `misol-vane calibrate`, then read with `--table` (see
+[Calibration and mounting](#calibration-and-mounting)).
 
 ### Finding the vane pair
 

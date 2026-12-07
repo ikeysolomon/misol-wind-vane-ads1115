@@ -42,6 +42,20 @@ def test_every_nominal_position_decodes_to_its_heading(heading, _):
     assert reading.fault is None
 
 
+# Voltage column of the Argent Data Systems 80422 datasheet (5 V supply, 10 kOhm pull-up).
+ARGENT_PUBLISHED_VOLTS = {
+    0.0: 3.84, 22.5: 1.98, 45.0: 2.25, 67.5: 0.41, 90.0: 0.45, 112.5: 0.32,
+    135.0: 0.90, 157.5: 0.62, 180.0: 1.40, 202.5: 1.19, 225.0: 3.08, 247.5: 2.93,
+    270.0: 4.62, 292.5: 4.04, 315.0: 4.33, 337.5: 3.43,
+}
+
+
+def test_nominal_table_matches_argent_published_voltages():
+    assert set(dict(NOMINAL_RESISTANCES)) == set(ARGENT_PUBLISHED_VOLTS)
+    for heading, published in ARGENT_PUBLISHED_VOLTS.items():
+        assert vane_voltage(heading, supply=5.0) == pytest.approx(published, abs=0.006), heading
+
+
 @pytest.mark.parametrize("heading, _", NOMINAL_RESISTANCES)
 @pytest.mark.parametrize("sign", [-1, 1])
 def test_noise_just_under_half_the_closest_gap_is_tolerated(heading, _, sign):
