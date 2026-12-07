@@ -176,6 +176,8 @@ def test_read_average_skips_faulty_samples():
     ({"samples": True}, "samples"),
     ({"samples": 2, "interval": -1.0}, "interval"),
     ({"samples": 2, "interval": math.nan}, "interval"),
+    ({"samples": 2, "interval": math.inf}, "interval"),
+    ({"samples": 2, "interval": -math.inf}, "interval"),
 ])
 def test_read_average_rejects_invalid_arguments(kwargs, name):
     vane = WindVane(FakeADC({0: vane_voltage(0.0)}))
