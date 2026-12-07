@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import json
 import math
 import os
-import stat
 import sys
 import time
 from pathlib import Path
@@ -165,23 +163,15 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     while args.count == 0 or index < args.count:
         reading = vane.read()
         if args.json:
-            text = json.dumps(reading.as_dict()) + "\n"
+            out.write(json.dumps(reading.as_dict()) + "\n")
         elif reading.fault:
-            text = f"FAULT {reading.fault:5}  ratio {reading.ratio:.4f}  {reading.voltage:.3f} V\n"
+            out.write(f"FAULT {reading.fault:5}  ratio {reading.ratio:.4f}  {reading.voltage:.3f} V\n")
         else:
-            text = (
+            out.write(
                 f"{reading.heading_deg:6.1f} deg {reading.compass:>3}  "
                 f"ratio {reading.ratio:.4f}  {reading.voltage:.3f} V\n"
             )
-        try:
-            out.write(text)
-            out.flush()
-        except OSError as error:
-            # Windows may report EINVAL instead of EPIPE for a closed pipe.
-            if (sys.platform == "win32" and error.errno == errno.EINVAL and out is sys.stdout
-                    and stat.S_ISFIFO(os.fstat(out.fileno()).st_mode)):
-                raise BrokenPipeError(error.errno, error.strerror) from error
-            raise
+        out.flush()
         index += 1
         if args.count == 0 or index < args.count:
             sleep(args.interval)
@@ -266,15 +256,12 @@ def main(
         return 1
     except BrokenPipeError:
         # The reader of our output (e.g. `| head`) went away; that's a normal stop.
-        # Close stdout so Python won't retry a failed buffered flush at exit.
+        # Point stdout at /dev/null so the flush at interpreter exit can't fail again.
         if out is sys.stdout:
             try:
-                out.close()
-            except OSError as error:
-                if not isinstance(error, BrokenPipeError) and not (
-                    sys.platform == "win32" and error.errno == errno.EINVAL
-                ):
-                    raise
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            except (OSError, ValueError):
+                pass
         return 0
     except (ADS1115Error, OSError, RuntimeError) as error:
         err.write(f"Error: {error}\n")

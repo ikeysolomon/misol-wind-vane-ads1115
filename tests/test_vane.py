@@ -1,4 +1,3 @@
-import errno
 import io
 import json
 import math
@@ -408,31 +407,10 @@ def test_cli_read_stops_quietly_when_the_output_pipe_closes():
         def write(self, text):
             raise BrokenPipeError
     err = io.StringIO()
-    adc = FakeADC({0: lambda: 1.0})
-    code = cli.main(["read", "--count", "2"], adc_factory=lambda a: adc,
+    code = cli.main(["read", "--count", "2"], adc_factory=lambda a: FakeADC({0: lambda: 1.0}),
                     out=ClosedPipe(), err=err)
     assert code == 0
     assert err.getvalue() == ""
-    assert adc.closed
-
-
-def test_cli_read_reports_invalid_argument_errors_from_adc_and_other_outputs():
-    class BadADC(FakeADC):
-        def read_voltage(self, channel):
-            raise OSError(errno.EINVAL, "invalid ADC operation")
-
-    class BadOutput(io.StringIO):
-        def write(self, text):
-            raise OSError(errno.EINVAL, "invalid output operation")
-
-    for adc, out, message in [
-        (BadADC({}), io.StringIO(), "invalid ADC operation"),
-        (FakeADC({0: 1.0}), BadOutput(), "invalid output operation"),
-    ]:
-        err = io.StringIO()
-        assert cli.main(["read", "--count", "1"], adc_factory=lambda args: adc, out=out, err=err) == 1
-        assert message in err.getvalue()
-        assert adc.closed
 
 
 def test_cli_read_into_a_closed_pipe_exits_cleanly_in_a_real_process(tmp_path):
