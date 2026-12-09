@@ -126,11 +126,16 @@ What follows from that:
   15 MΩ differential input impedance on the ±4.096 V range. Treating a
   single-ended input as those two in parallel (4.3 MΩ) and taking the worst
   source impedance (4.7 kΩ ∥ 120 kΩ at W, plus 300 Ω, = 4.82 kΩ), the vane reading
-  is pulled low by at most 0.113 %. That is under a tenth of the 1.35 % ratio
-  error the table tolerates, and calibration absorbs it. The supply-sense
-  channel sees only the 300 Ω, an error below 0.01 %.
-  `test_input_loading_error_is_well_inside_the_supply_tolerance` reproduces
-  this. It is a model from typical datasheet figures, not a measurement.
+  is pulled low by roughly 0.1 % (0.113 % in the test). Treat this as an
+  order-of-magnitude estimate, not a bound. The ADS1115's input is a
+  switched-capacitor stage with internal nodes near 0.7 V (TI describes
+  this in the datasheet), so its common-mode and differential impedances are
+  not two ordinary resistors to ground, and the real loading depends on
+  data rate, input voltage and source impedance. The estimate is well under
+  the 1.35 % ratio error the table tolerates, and calibration absorbs a
+  constant offset. The supply-sense channel sees only the 300 Ω, a much
+  smaller error. `test_input_loading_error_is_well_inside_the_supply_tolerance`
+  reproduces the arithmetic only. Nothing here has been measured.
 
 ## Divider and input limits
 
@@ -142,9 +147,12 @@ What follows from that:
   supply tolerance from **2.44 % to 1.35 %**. Measure the supply on A1 to
   remove supply error. A 22 kΩ pull-up shrinks the gap to 15 mV.
 - The input limit is covered under [The DFR0553 board](#the-dfr0553-board).
-- A 100 nF capacitor from A0 to GND is shown as optional. It would form a
-  low-pass filter of at most 0.48 ms with the 4.82 kΩ source, short compared with
-  the 1 s reading interval, but its benefit on long cables hasn't been tested.
+- A 100 nF capacitor from A0 to GND is shown as optional; **leave it out at
+  first.** With the 4.82 kΩ source it makes a low-pass filter with a time
+  constant of at most 0.48 ms (cutoff about 330 Hz). That is far too high to
+  attenuate 50 or 60 Hz mains interference, so don't fit it for that. It may
+  help with higher-frequency pickup, but that is untested. If readings turn
+  out noisy, find the noise frequency first and then choose the capacitor.
 - `misol-vane table` prints the expected voltages for the default 4.7 kΩ
   pull-up; `--pullup` accepts other values in ohms. If you change the physical
   pull-up, regenerate any saved calibration table: its ratios depend on that
@@ -157,7 +165,7 @@ code assumes 3.3 V, and every ratio is off by the supply's relative error. The
 nominal table with 4.7 kΩ tolerates **1.35 %**, limited by SW (0.773) and
 WSW (0.750). A 3.26 V rail (1.21 % low) still decodes SW, but a 3.25 V rail
 (1.52 % low) reads SW as WSW (`test_supply_tolerance_example`). Jumpering the A1 port's signal pin
-to its `+` pin lets the code measure the rail on every reading
+to its `+` pin (recommended) lets the code measure the rail on every reading
 (`--supply-channel 1`), which removes this error. The two channels are
 converted one after the other (about 8 ms apart at 128 SPS), so ripple between
 the two conversions still adds a small error; it is small next to the 1.35 %
@@ -201,9 +209,10 @@ times the estimate above. The two haven't been reconciled. Possible reasons:
   as a power LED.
 - The figure may be a conservative rating rather than a measurement.
 
-Until someone measures a real board, budget for DFRobot's **2–3 mA**. The
-12.5 µA figure is a theoretical estimate from typical datasheet values and the
-V1.0 schematic, not a guaranteed lower bound.
+Until someone measures a real board, budget for DFRobot's **2–3 mA**. Don't
+use the 12.5 µA figure as an expected real-world measurement: it is a
+theoretical estimate from typical datasheet values and the V1.0 schematic,
+not a lower bound.
 
 None of the figures in this section has been measured. Board revisions after
 V1.0 may differ, so measure the module's supply current if you need an
@@ -306,7 +315,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
-| Input loading error ≤ 0.113 % | Typical TI impedances; `test_claims.py` | Calculated, not measured |
+| Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
 | Closest gap 53 mV / 424 counts; 1.35 % tolerance (4.7 kΩ) | `test_claims.py` | Calculated |
 | Divider current, ADC conversion current | TI datasheets + schematic; `test_claims.py` | Calculated, not measured |
 | Board standby ≈ 12.5 µA | TI typical figures + V1.0 schematic | **Theoretical estimate only** |
@@ -317,7 +326,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested, not on a Pi |
 | Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
 | Standalone MISOL vane's RJ11 pinout | — | **Unknown, find with a meter** |
-| 100 nF capacitor helps on long cables | — | Untested |
+| 100 nF capacitor helps on long cables | — | Untested; cutoff about 330 Hz, so it does not filter 50/60 Hz |
 
 ## Why the Python driver is not imported directly
 

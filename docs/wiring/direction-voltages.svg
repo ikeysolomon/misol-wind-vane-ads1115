@@ -87,5 +87,5 @@
   <rect x="190" y="515" width="423.4" height="18" rx="3" fill="#2a9d3c" stroke="none" stroke-width="1.5"/>
   <text x="700" y="528" font-size="12" text-anchor="end" font-weight="normal" fill="#111">0.9623</text>
   <text x="780" y="528" font-size="12" text-anchor="end" font-weight="normal" fill="#111">3.176 V</text>
-  <text x="40" y="568" font-size="12" text-anchor="start" font-weight="normal" fill="#444">Closest pair: ENE/E (891 Ω vs 1 kΩ). Supply error tolerance without --supply-channel is 1.35% (SW vs WSW).</text>
+  <text x="40" y="568" font-size="12" text-anchor="start" font-weight="normal" fill="#444">Closest pair: ENE/E (891 Ω vs 1 kΩ). Supply error tolerance without the A1 jumper (--supply-channel) is 1.35% (SW vs WSW).</text>
 </svg>

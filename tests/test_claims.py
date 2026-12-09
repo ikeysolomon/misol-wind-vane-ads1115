@@ -152,6 +152,8 @@ def test_optional_filter_time_constant():
     thevenin = max(PULLUP * r / (PULLUP + r) for r in OHMS) + DFR0553_SERIES_OHMS
     assert thevenin == pytest.approx(4_823, abs=1)
     assert thevenin * 100e-9 * 1000 == pytest.approx(0.48, abs=0.005)
+    # Cutoff 1 / (2 pi R C): about 330 Hz, far above 50/60 Hz mains.
+    assert 1 / (2 * 3.141592653589793 * thevenin * 100e-9) == pytest.approx(330, abs=3)
 
 
 class _Fixed:
