@@ -76,6 +76,11 @@ def test_full_scale_code_is_reported_as_clipped():
     assert make_adc(FakeBus(code=32766)).read_voltage(0) == pytest.approx(32766 * 4.096 / 32768)
 
 
+def test_negative_full_scale_code_is_reported_as_clipped():
+    with pytest.raises(ADS1115Error, match="at full scale"):
+        make_adc(FakeBus(code=-32768)).read_voltage(0)
+
+
 def test_waits_for_conversion_to_finish():
     bus = FakeBus(code=100, busy_polls=3)
     assert make_adc(bus).read_raw(0) == 100

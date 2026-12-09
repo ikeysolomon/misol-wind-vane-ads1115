@@ -196,7 +196,11 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
 
 
 def _write_replacing(path: Path, text: str) -> None:
-    """Write via a temp file in the same directory, so a failure never leaves a partial file."""
+    """Write via a temp file in the same directory, so a failure never leaves a partial file.
+
+    A symlink at ``path`` is followed, so the file it points to is updated.
+    """
+    path = Path(os.path.realpath(path))
     with tempfile.NamedTemporaryFile(
         "w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
     ) as tmp:

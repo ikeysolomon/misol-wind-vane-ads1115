@@ -723,3 +723,14 @@ def _current_umask():
     mask = os.umask(0)
     os.umask(mask)
     return mask
+
+
+def test_write_replacing_follows_a_symlink(tmp_path):
+    from misol_vane.cli import _write_replacing
+
+    real = tmp_path / "real.json"
+    real.write_text("old")
+    link = tmp_path / "link.json"
+    link.symlink_to(real)
+    _write_replacing(link, "new")
+    assert link.is_symlink() and real.read_text() == "new"
