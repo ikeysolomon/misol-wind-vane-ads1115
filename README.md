@@ -34,7 +34,9 @@ pull-ups), so the ADS1115 runs from whatever powers the board
 ([details](docs/hardware.md#the-dfr0553-board)).
 
 - Power the board from the Pi's **3V3** (pin 1). The code uses the ±4.096 V
-  range, which covers 0–3.3 V.
+  range, which covers 0–3.3 V. `--full-scale` must exceed `--supply-voltage`
+  and is rejected otherwise. A reading at full scale (code 32767) raises an
+  error instead of decoding a clipped, wrong heading.
 - Wire the pull-up to A0's `+` pin. The divider then can't exceed the chip's
   VDD + 0.3 V input limit. **Never take the pull-up from the Pi's 5 V pins**
   (2 and 4): at W the divider would put 4.81 V on A0, above the 3.6 V limit.

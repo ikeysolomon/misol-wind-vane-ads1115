@@ -22,3 +22,12 @@ packages = ["misol_vane"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.9"
+files = ["misol_vane"]
+
+[[tool.mypy.overrides]]
+# Fallback for Raspberry Pi OS's python3-smbus, which ships no type information.
+module = ["smbus"]
+ignore_missing_imports = true

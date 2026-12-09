@@ -468,12 +468,27 @@ def test_cli_read_into_a_closed_pipe_exits_cleanly_in_a_real_process(tmp_path):
 
 
 def test_cli_calibrate_checks_the_output_path_before_prompting(tmp_path):
-    err = io.StringIO()
-    code = cli.main(["calibrate", "--output", str(tmp_path / "missing" / "v.json")],
-                    adc_factory=lambda a: pytest.fail("ADC opened"),
-                    input_fn=lambda p: pytest.fail("prompted"), out=io.StringIO(), err=err)
-    assert code == 1
-    assert "Can't write" in err.getvalue()
+    for output in (tmp_path / "missing" / "v.json", tmp_path):
+        err = io.StringIO()
+        code = cli.main(["calibrate", "--output", str(output)],
+                        adc_factory=lambda a: pytest.fail("ADC opened"),
+                        input_fn=lambda p: pytest.fail("prompted"), out=io.StringIO(), err=err)
+        assert code == 1
+        assert "Can't write" in err.getvalue()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("command", ["read", "calibrate"])
+def test_cli_rejects_a_full_scale_at_or_below_the_supply(tmp_path, capsys, command):
+    argv = [command, "--full-scale", "2.048"]
+    if command == "calibrate":
+        argv += ["--output", str(tmp_path / "v.json")]
+    with pytest.raises(SystemExit) as exited:
+        cli.main(argv, adc_factory=lambda a: pytest.fail("ADC opened"))
+    assert exited.value.code == 2
+    assert "--full-scale 2.048 must exceed --supply-voltage 3.3" in capsys.readouterr().err
+    assert cli.main(["read", "--count", "1", "--full-scale", "2.048", "--supply-voltage", "1.8"],
+                    adc_factory=lambda a: FakeADC({0: 1.0}), out=io.StringIO(), err=io.StringIO()) == 0
 
 
 def test_cli_calibrate_handles_closed_stdin(tmp_path):
@@ -666,12 +681,14 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path):
         return ""
 
     output = tmp_path / "vane.json"
+    output.write_text("old table\n")
     cli.main(
         ["calibrate", "--output", str(output), "--samples", "3", "--supply-channel", "1"],
         adc_factory=lambda args: adc,
         out=io.StringIO(),
         input_fn=turn_vane,
     )
+    assert [p.name for p in tmp_path.iterdir()] == ["vane.json"]     # no temp file left behind
     table = DirectionTable.from_json(output.read_text())
     assert len(table.entries) == 16
 

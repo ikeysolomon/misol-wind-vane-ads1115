@@ -158,7 +158,10 @@ nominal table with 4.7 kΩ tolerates **1.35 %**, limited by SW (0.773) and
 WSW (0.750). A 3.26 V rail (1.21 % low) still decodes SW, but a 3.25 V rail
 (1.52 % low) reads SW as WSW (`test_supply_tolerance_example`). Jumpering the A1 port's signal pin
 to its `+` pin lets the code measure the rail on every reading
-(`--supply-channel 1`), which removes this error. `misol-vane table` prints the
+(`--supply-channel 1`), which removes this error. The two channels are
+converted one after the other (about 8 ms apart at 128 SPS), so ripple between
+the two conversions still adds a small error; it is small next to the 1.35 %
+margin. `misol-vane table` prints the
 tolerance for your pull-up.
 
 ### Power consumption

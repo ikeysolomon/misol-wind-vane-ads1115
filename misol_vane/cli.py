@@ -7,6 +7,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -82,7 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     hw.add_argument("--address", type=_address, default=0x48, help="0x48 or 0x49 (board switch)")
     hw.add_argument("--channel", type=int, default=0, choices=range(4), help="vane input (default A0)")
     hw.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
-                    help="ADC range in volts; must exceed the supply (default 4.096 for the Pi's 3.3 V)")
+                    help="ADC range in volts; must exceed --supply-voltage (default 4.096 for the Pi's 3.3 V)")
     hw.add_argument("--supply-channel", type=int, choices=range(4),
                     help="input tied to the divider supply, measured on every read")
 
@@ -193,6 +194,19 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     return 0
 
 
+def _write_replacing(path: Path, text: str) -> None:
+    """Write via a temp file in the same directory, so a failure never leaves a partial file."""
+    with tempfile.NamedTemporaryFile(
+        "w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+    ) as tmp:
+        tmp.write(text)
+    try:
+        os.replace(tmp.name, path)
+    except OSError:
+        os.unlink(tmp.name)
+        raise
+
+
 def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
     # Ratios are captured against the real hardware, so the pull-up value only
     # matters for the out-of-range warning below.
@@ -217,7 +231,7 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
         for problem in problems:
             out.write(f"  - {problem}\n")
         return 1
-    args.output.write_text(table.to_json() + "\n")
+    _write_replacing(args.output, table.to_json() + "\n")
     out.write(
         f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"
     )
@@ -240,15 +254,20 @@ def main(
         parser.error("--supply-channel must differ from --channel")
     if args.command == "table":
         return cmd_table(args, out)
+    if args.full_scale <= args.supply_voltage:
+        parser.error(
+            f"--full-scale {args.full_scale:g} must exceed --supply-voltage {args.supply_voltage:g}; "
+            "otherwise the ADC clips"
+        )
 
     if args.command == "calibrate":
-        # Fail now rather than after the whole 16-position procedure.
-        existed = args.output.exists()
+        # Fail now rather than after the whole 16-position procedure. Probe the
+        # directory with an anonymous temp file so the output path is never touched.
         try:
-            with open(args.output, "a"):
+            if args.output.is_dir():
+                raise IsADirectoryError(f"{args.output} is a directory")
+            with tempfile.TemporaryFile(dir=args.output.parent):
                 pass
-            if not existed:
-                args.output.unlink()
         except OSError as error:
             err.write(f"Can't write {args.output}: {error}\n")
             return 1

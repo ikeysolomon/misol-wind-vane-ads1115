@@ -150,7 +150,15 @@ class ADS1115:
         return code_to_signed(data[0], data[1])
 
     def read_voltage(self, channel: int) -> float:
-        return self.read_raw(channel) * self.full_scale / 32768.0
+        """Return the input voltage; raises ADS1115Error if the input is at or above full scale."""
+        code = self.read_raw(channel)
+        if code >= 32767:
+            # A clipped code would be decoded as a real, wrong voltage.
+            raise ADS1115Error(
+                f"channel {channel} is at full scale ({self.full_scale:g} V); "
+                "the input is clipped, so use a larger full_scale"
+            )
+        return code * self.full_scale / 32768.0
 
     def close(self) -> None:
         if self._bus is not None and self._owns_bus:
