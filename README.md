@@ -145,6 +145,22 @@ a simulated I²C bus and simulated voltages: they check the register protocol an
 the decoding maths, not the real board's analogue behaviour. See
 [Hardware validation](docs/hardware.md#hardware-validation).
 
+## Contributing
+
+Contributions are welcome and appreciated! Bug reports, documentation
+improvements, and measurements from real hardware are especially helpful.
+
+- Open an [issue](https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues)
+  to report a bug or suggest an improvement. For bugs, include steps to
+  reproduce the problem and what you expected to happen. For hardware reports,
+  include your vane model, wiring, pull-up resistor value, and any measured
+  resistances or voltages.
+- To submit a change, fork the repository, create a branch, and open a pull
+  request. Describe what changed and why, link any related issue, and note how
+  you verified the change. For code changes, run the tests listed above.
+
+Thanks for helping improve the project!
+
 ## Licence
 
 MIT. `vendor/DFRobot_ADS1115` is © DFRobot, also under the MIT licence.
