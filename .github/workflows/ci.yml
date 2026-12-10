@@ -19,5 +19,5 @@ jobs:
       - run: python -m pyflakes misol_vane tests tools
       - name: mypy (checks Python 3.9 compatibility; see pyproject.toml)
         if: matrix.python-version == '3.13'
-        run: pip install mypy smbus2 && python -m mypy
+        run: pip install "mypy<2" smbus2 && python -m mypy
       - run: python -m pytest -q

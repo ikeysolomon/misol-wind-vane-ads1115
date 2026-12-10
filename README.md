@@ -40,10 +40,10 @@ pull-ups), so the ADS1115 runs from whatever powers the board
 - Wire the pull-up to A0's `+` pin. The divider then can't exceed the chip's
   VDD + 0.3 V input limit. **Never take the pull-up from the Pi's 5 V pins**
   (2 and 4): at W the divider would put 4.81 V on A0, above the 3.6 V limit.
-- **Optional:** jumper A1's signal pin to its `+` pin so the code measures the
-  actual supply voltage instead of assuming it (`--supply-channel 1`). This is
-  recommended: with an assumed supply, a supply error of more than about
-  **1.35 %** can make SW read as WSW.
+- **Recommended:** jumper A1's signal pin to its `+` pin so the code measures
+  the actual supply voltage on every reading (`--supply-channel 1`). The
+  diagrams and examples assume this wiring. Without it the code assumes the
+  supply, and an error of more than about **1.35 %** can make SW read as WSW.
 
 The code and diagrams default to 4.7 kΩ: it increases the smallest separation
 between positions to 53 mV at 3.3 V. The trade-offs are higher divider current
@@ -73,7 +73,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install .
 
 misol-vane table                       # expected voltages, no hardware needed
-misol-vane read --supply-channel 1     # drop --supply-channel without the A1 jumper
+misol-vane read --supply-channel 1     # needs the A1 jumper; without it, omit the flag (assumes 3.3 V)
 misol-vane read --json --count 10 --offset 0
 ```
 
@@ -99,7 +99,7 @@ From Python:
 from misol_vane import ADS1115, WindVane
 
 with ADS1115(bus=1, address=0x48) as adc:
-    vane = WindVane(adc, channel=0, supply_channel=1)   # supply_channel=None without the A1 jumper
+    vane = WindVane(adc, channel=0, supply_channel=1)   # supply_channel=None if you skip the A1 jumper
     reading = vane.read()
     print(reading.heading_deg, reading.compass, reading.fault)
     average = vane.read_average_with_counts(samples=8)

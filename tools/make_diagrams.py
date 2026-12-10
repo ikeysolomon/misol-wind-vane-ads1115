@@ -208,12 +208,12 @@ def host_diagram(
     svg.dot(960, a0["SIG"], fill=GREY)
     svg.dot(960, a0["GND"], fill=GREY)
     svg.text(975, a0["SIG"] + 30, "100 nF", size=11, fill=GREY)
-    svg.text(975, a0["SIG"] + 44, "(optional)", size=11, fill=GREY)
+    svg.text(975, a0["SIG"] + 44, "(omit at first)", size=11, fill=GREY)
 
-    # Optional A1 supply-sense jumper.
+    # Recommended A1 supply-sense jumper.
     svg.wire([(right + 6, a1["VCC"]), (830, a1["VCC"]), (830, a1["SIG"]), (right + 6, a1["SIG"])],
-             ORANGE, dash="7 5")
-    svg.lines(845, a1["VCC"] + 12, ["Optional: jumper A1 signal to A1 +", "so the supply is measured",
+             ORANGE)
+    svg.lines(845, a1["VCC"] + 12, ["Recommended: jumper A1 signal to A1 +", "so the supply is measured",
                                     "(--supply-channel 1)."], size=12, gap=16, fill=ORANGE)
 
     # RJ11 breakout.
@@ -237,11 +237,11 @@ def host_diagram(
     svg.text(60, 598, "Steps", size=15, weight="bold")
     svg.lines(60, 622, steps, size=13, gap=20)
     legend = [(RED, "VCC"), (BLACK, "GND"), (BLUE, "SDA"), (YELLOW, "SCL"), (GREEN, "A0 signal"),
-              (VANE, "vane cable"), (ORANGE, "optional jumper")]
+              (VANE, "vane cable"), (ORANGE, "A1 supply jumper")]
     for index, (color, label) in enumerate(legend):
         lx = 960 + (index % 2) * 140
         ly = 600 + (index // 2) * 26
-        svg.wire([(lx, ly), (lx + 30, ly)], color, dash="7 5" if "optional" in label else None)
+        svg.wire([(lx, ly), (lx + 30, ly)], color)
         svg.text(lx + 38, ly + 4, label, size=12)
     svg.text(960, 712, supply_note, size=12, fill="#444")
     svg.text(960, 760, "Colours are illustrative only.", size=11, fill=GREY, style="italic")
@@ -263,7 +263,7 @@ def raspberry_pi_diagram() -> Tuple[str, str]:
             "3. Check the board appears: i2cdetect -y 1 shows 48.",
             f"4. Find the vane pair with a multimeter, then wire it and the {PULLUP_LABEL} pull-up to port A0.",
             "    The pull-up goes to A0's + pin (3V3), never to the Pi's 5 V pins 2 and 4.",
-            "5. pip install . then run: misol-vane read   (add --supply-channel 1 with the A1 jumper).",
+            "5. pip install . then run: misol-vane read --supply-channel 1   (needs the A1 jumper from step 4).",
             "6. Turn the vane to each mark; calibrate with misol-vane calibrate if any point is off.",
         ],
     )
@@ -293,17 +293,17 @@ def divider_schematic() -> Tuple[str, str]:
     svg.rect(720, 170, 200, 110, "#1f5fae")
     svg.text(820, 196, "ADS1115", size=15, anchor="middle", weight="bold", fill="#fff")
     svg.text(820, 222, "AIN0 \u2190 vane", size=12, anchor="middle", fill="#fff")
-    svg.text(820, 244, "AIN1 \u2190 VCC (optional)", size=12, anchor="middle", fill="#fff")
+    svg.text(820, 244, "AIN1 \u2190 VCC (recommended)", size=12, anchor="middle", fill="#fff")
     svg.text(820, 266, "GND", size=12, anchor="middle", fill="#fff")
     svg.text(820, 298, "board: 300 \u03a9 in series with each input", size=11, anchor="middle", fill=GREY)
     svg.wire([(node_x, node_y), (720, node_y)], GREEN)
     svg.text(560, node_y - 8, "V_A0", size=13, weight="bold", fill=GREEN)
-    svg.wire([(940, rail_y), (940, 240), (920, 240)], ORANGE, width=2.5, dash="7 5")
-    svg.text(932, 130, "optional supply sense", size=11, anchor="end", fill=ORANGE)
+    svg.wire([(940, rail_y), (940, 240), (920, 240)], ORANGE, width=2.5)
+    svg.text(932, 130, "supply sense (recommended)", size=11, anchor="end", fill=ORANGE)
     svg.capacitor_vertical(480, node_y, gnd_y, color=GREY, dash="5 4")
     svg.dot(480, node_y, fill=GREY)
     svg.dot(480, gnd_y, fill=GREY)
-    svg.text(494, (node_y + gnd_y) / 2 + 30, "100 nF optional", size=11, fill=GREY)
+    svg.text(494, (node_y + gnd_y) / 2 + 30, "100 nF optional, omit at first", size=11, fill=GREY)
 
     # Vane: eight reed switch + resistor branches.
     svg.rect(50, bus_y - 48, 410, 243, "none", stroke=VANE, rx=10, dash="8 5")
@@ -339,7 +339,7 @@ def divider_schematic() -> Tuple[str, str]:
         "in-between values (e.g. N\u2016NE = 6.57 k\u03a9).",
         "The decoder matches V_A0 / VCC to the nearest of 16 ratios; near 1 means an open circuit, near 0 a short.",
         "The port's + pin is the ADS1115's own VDD (DFR0553 schematic), so A0 stays within its VDD + 0.3 V limit.",
-        "A magnet on the shaft closes one reed switch, or two adjacent ones. The 100 nF capacitor is optional and untested.",
+        "A magnet on the shaft closes one reed switch, or two adjacent ones. The 100 nF capacitor is optional, untested and not a 50/60 Hz filter.",
     ], size=13, gap=22)
     return "vane-divider-schematic.svg", svg.render()
 
@@ -378,7 +378,7 @@ def voltage_chart() -> Tuple[str, str]:
     footer = top + row_h * len(rows) + 30
     tolerance = table.supply_tolerance
     svg.text(40, footer, "Closest pair: ENE/E (891 \u03a9 vs 1 k\u03a9). Supply error tolerance without "
-             f"--supply-channel is {tolerance * 100:.2f}% (SW vs WSW).", size=12, fill="#444")
+             f"the A1 jumper (--supply-channel) is {tolerance * 100:.2f}% (SW vs WSW).", size=12, fill="#444")
     return "direction-voltages.svg", svg.render()
 
 

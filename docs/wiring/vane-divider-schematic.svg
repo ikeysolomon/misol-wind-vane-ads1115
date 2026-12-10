@@ -12,20 +12,20 @@
   <rect x="720" y="170" width="200" height="110" rx="6" fill="#1f5fae" stroke="#222" stroke-width="1.5"/>
   <text x="820" y="196" font-size="15" text-anchor="middle" font-weight="bold" fill="#fff">ADS1115</text>
   <text x="820" y="222" font-size="12" text-anchor="middle" font-weight="normal" fill="#fff">AIN0 ← vane</text>
-  <text x="820" y="244" font-size="12" text-anchor="middle" font-weight="normal" fill="#fff">AIN1 ← VCC (optional)</text>
+  <text x="820" y="244" font-size="12" text-anchor="middle" font-weight="normal" fill="#fff">AIN1 ← VCC (recommended)</text>
   <text x="820" y="266" font-size="12" text-anchor="middle" font-weight="normal" fill="#fff">GND</text>
   <text x="820" y="298" font-size="11" text-anchor="middle" font-weight="normal" fill="#8a8f98">board: 300 Ω in series with each input</text>
   <polyline points="355,200 720,200" fill="none" stroke="#2a9d3c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="560" y="192" font-size="13" text-anchor="start" font-weight="bold" fill="#2a9d3c">V_A0</text>
-  <polyline points="940,90 940,240 920,240" fill="none" stroke="#f77f00" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>
-  <text x="932" y="130" font-size="11" text-anchor="end" font-weight="normal" fill="#f77f00">optional supply sense</text>
+  <polyline points="940,90 940,240 920,240" fill="none" stroke="#f77f00" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="932" y="130" font-size="11" text-anchor="end" font-weight="normal" fill="#f77f00">supply sense (recommended)</text>
   <polyline points="480,200 480,356.0" fill="none" stroke="#8a8f98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
   <polyline points="480,364.0 480,520" fill="none" stroke="#8a8f98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
   <polyline points="469,356.0 491,356.0" fill="none" stroke="#8a8f98" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline points="469,364.0 491,364.0" fill="none" stroke="#8a8f98" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="480" cy="200" r="4.5" fill="#8a8f98"/>
   <circle cx="480" cy="520" r="4.5" fill="#8a8f98"/>
-  <text x="494" y="390.0" font-size="11" text-anchor="start" font-weight="normal" fill="#8a8f98">100 nF optional</text>
+  <text x="494" y="390.0" font-size="11" text-anchor="start" font-weight="normal" fill="#8a8f98">100 nF optional, omit at first</text>
   <rect x="50" y="242" width="410" height="243" rx="10" fill="none" stroke="#7b2cbf" stroke-width="1.5" stroke-dasharray="8 5"/>
   <text x="60" y="234" font-size="12" text-anchor="start" font-weight="bold" fill="#7b2cbf">Vane (Argent/SparkFun values, assumed)</text>
   <polyline points="355,200 355,290" fill="none" stroke="#2a9d3c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -115,5 +115,5 @@
   <text x="60" y="596" font-size="13" text-anchor="start" font-weight="normal" fill="#111">V_A0 = VCC × R_vane / (R_vane + 4.7 kΩ). Between marks two switches close, giving the 8 in-between values (e.g. N‖NE = 6.57 kΩ).</text>
   <text x="60" y="618" font-size="13" text-anchor="start" font-weight="normal" fill="#111">The decoder matches V_A0 / VCC to the nearest of 16 ratios; near 1 means an open circuit, near 0 a short.</text>
   <text x="60" y="640" font-size="13" text-anchor="start" font-weight="normal" fill="#111">The port's + pin is the ADS1115's own VDD (DFR0553 schematic), so A0 stays within its VDD + 0.3 V limit.</text>
-  <text x="60" y="662" font-size="13" text-anchor="start" font-weight="normal" fill="#111">A magnet on the shaft closes one reed switch, or two adjacent ones. The 100 nF capacitor is optional and untested.</text>
+  <text x="60" y="662" font-size="13" text-anchor="start" font-weight="normal" fill="#111">A magnet on the shaft closes one reed switch, or two adjacent ones. The 100 nF capacitor is optional, untested and not a 50/60 Hz filter.</text>
 </svg>

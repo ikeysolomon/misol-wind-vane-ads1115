@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import stat
 import sys
 import tempfile
 import time
@@ -195,16 +196,33 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
 
 
 def _write_replacing(path: Path, text: str) -> None:
-    """Write via a temp file in the same directory, so a failure never leaves a partial file."""
+    """Write via a temp file in the same directory, so a failure never leaves a partial file.
+
+    A symlink at ``path`` is followed, so the file it points to is updated.
+    """
+    path = Path(os.path.realpath(path))
     with tempfile.NamedTemporaryFile(
         "w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
     ) as tmp:
-        tmp.write(text)
-    try:
-        os.replace(tmp.name, path)
-    except OSError:
-        os.unlink(tmp.name)
-        raise
+        try:
+            tmp.write(text)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            # mkstemp creates 0600; keep the existing file's mode, else the umask default.
+            try:
+                mode = stat.S_IMODE(os.stat(path).st_mode)
+            except FileNotFoundError:
+                umask = os.umask(0)
+                os.umask(umask)
+                mode = 0o666 & ~umask
+            os.chmod(tmp.name, mode)
+            os.replace(tmp.name, path)
+        except BaseException:
+            try:
+                os.unlink(tmp.name)
+            except OSError:
+                pass
+            raise
 
 
 def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
