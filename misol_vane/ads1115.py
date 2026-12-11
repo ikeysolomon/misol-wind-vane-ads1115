@@ -141,10 +141,10 @@ class ADS1115:
         self._sleep(1.0 / self.data_rate)
         while True:
             status = bus.read_i2c_block_data(self.address, REG_CONFIG, 2)
-            if status[0] & 0x80:
-                break
             if self._monotonic() >= deadline:
                 raise ADS1115Error(f"ADS1115 at 0x{self.address:02x} did not finish a conversion")
+            if status[0] & 0x80:
+                break
             self._sleep(0.001)
 
         data = bus.read_i2c_block_data(self.address, REG_CONVERSION, 2)

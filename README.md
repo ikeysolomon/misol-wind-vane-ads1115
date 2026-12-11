@@ -124,6 +124,11 @@ automatically on Linux. Both are pure Python (smbus2 ships only a
 should therefore install on 32-bit and 64-bit Raspberry Pi OS alike; CI runs it
 on x86-64 only, and it hasn't been run on a Pi yet.
 
+The driver's `timeout` (default 0.5 seconds) includes the initial conversion
+wait and subsequent polling. A ready conversion at or after the deadline
+raises `ADS1115Error`; a timeout shorter than the conversion period
+(`1 / data_rate` seconds) therefore cannot succeed.
+
 ## Repository layout
 
 | Path | Contents |
