@@ -108,6 +108,11 @@ class ADS1115:
             finite = False
         if not finite:
             raise ValueError("timeout must be a finite positive number of seconds")
+        if timeout <= 1.0 / data_rate:
+            raise ValueError(
+                f"timeout must be longer than one conversion period at {data_rate} SPS "
+                f"({1.0 / data_rate:g} s)"
+            )
 
         self._owns_bus = isinstance(bus, int)
         self._bus: Optional[I2CBus] = open_bus(bus) if isinstance(bus, int) else bus
