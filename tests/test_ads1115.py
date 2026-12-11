@@ -93,6 +93,27 @@ def test_times_out_when_conversion_never_finishes():
         adc.read_raw(0)
 
 
+@pytest.mark.parametrize("data_rate", [8, 128, 860])
+def test_timeout_includes_initial_conversion_wait(data_rate):
+    elapsed = 0.0
+
+    def sleep(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+
+    adc = ADS1115(
+        bus=FakeBus(busy_polls=10**9),
+        data_rate=data_rate,
+        sleep=sleep,
+        monotonic=lambda: elapsed,
+    )
+
+    with pytest.raises(ADS1115Error, match="did not finish"):
+        adc.read_raw(0)
+
+    assert 0.5 <= elapsed < 0.501
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [{"full_scale": 5.0}, {"data_rate": 100}, {"address": 0x50},

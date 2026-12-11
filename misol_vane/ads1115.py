@@ -131,13 +131,14 @@ class ADS1115:
         )
 
     def read_raw(self, channel: int) -> int:
+        """Read a conversion with a timeout that includes the initial conversion wait."""
         bus = self._require_bus()
         config = self.config_word(channel)
         bus.write_i2c_block_data(self.address, REG_CONFIG, [config >> 8, config & 0xFF])
 
         # A conversion takes 1/DR. The OS bit reads 1 again once it has finished.
-        self._sleep(1.0 / self.data_rate)
         deadline = self._monotonic() + self.timeout
+        self._sleep(1.0 / self.data_rate)
         while True:
             status = bus.read_i2c_block_data(self.address, REG_CONFIG, 2)
             if status[0] & 0x80:
