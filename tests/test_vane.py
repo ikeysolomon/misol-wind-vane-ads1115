@@ -478,6 +478,41 @@ def test_cli_calibrate_checks_the_output_path_before_prompting(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_cli_calibrate_checks_symlink_target_directory_before_prompting(tmp_path, monkeypatch):
+    target_dir = tmp_path / "target"
+    target_dir.mkdir()
+    target = target_dir / "v.json"
+    target.write_text("original")
+    output = tmp_path / "link.json"
+    realpath = cli.os.path.realpath
+    temporary_file = cli.tempfile.TemporaryFile
+
+    def resolve_output(path, *args, **kwargs):
+        if path == output:
+            return str(target)
+        return realpath(path, *args, **kwargs)
+
+    def deny_target_directory(*args, **kwargs):
+        if kwargs.get("dir") == target_dir:
+            raise PermissionError("target directory is not writable")
+        return temporary_file(*args, **kwargs)
+
+    monkeypatch.setattr(cli.os.path, "realpath", resolve_output)
+    monkeypatch.setattr(cli.tempfile, "TemporaryFile", deny_target_directory)
+    err = io.StringIO()
+    code = cli.main(
+        ["calibrate", "--output", str(output)],
+        adc_factory=lambda a: pytest.fail("ADC opened"),
+        input_fn=lambda p: pytest.fail("prompted"),
+        out=io.StringIO(),
+        err=err,
+    )
+
+    assert code == 1
+    assert err.getvalue() == f"Can't write {output}: target directory is not writable\n"
+    assert target.read_text() == "original"
+
+
 @pytest.mark.parametrize("command", ["read", "calibrate"])
 def test_cli_rejects_a_full_scale_at_or_below_the_supply(tmp_path, capsys, command):
     argv = [command, "--full-scale", "2.048"]

@@ -280,11 +280,11 @@ def main(
 
     if args.command == "calibrate":
         # Fail now rather than after the whole 16-position procedure. Probe the
-        # directory with an anonymous temp file so the output path is never touched.
+        # real target directory with an anonymous temp file, leaving the output untouched.
         try:
             if args.output.is_dir():
                 raise IsADirectoryError(f"{args.output} is a directory")
-            with tempfile.TemporaryFile(dir=args.output.parent):
+            with tempfile.TemporaryFile(dir=Path(os.path.realpath(args.output)).parent):
                 pass
         except OSError as error:
             err.write(f"Can't write {args.output}: {error}\n")

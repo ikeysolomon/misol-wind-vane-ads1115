@@ -86,6 +86,9 @@ misol-vane calibrate --output vane.json   # prompts you to turn the vane to each
 misol-vane read --table vane.json
 ```
 
+If `--output` is a symlink, calibration checks that it can create a file in
+the target directory before prompting for any positions.
+
 Calibration refuses to write a table in which two neighbouring positions are
 too close together, or too noisy, to tell apart reliably, or in which the
 outermost positions drift towards the short or open fault thresholds. It
