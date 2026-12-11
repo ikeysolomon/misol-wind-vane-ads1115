@@ -201,28 +201,32 @@ def _write_replacing(path: Path, text: str) -> None:
     A symlink at ``path`` is followed, so the file it points to is updated.
     """
     path = Path(os.path.realpath(path))
-    with tempfile.NamedTemporaryFile(
-        "w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
-    ) as tmp:
-        try:
+    tmp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as tmp:
+            tmp_name = tmp.name
             tmp.write(text)
             tmp.flush()
             os.fsync(tmp.fileno())
-            # mkstemp creates 0600; keep the existing file's mode, else the umask default.
+        # Close the temp file before replacing it; Windows won't rename an open file.
+        # mkstemp creates 0600; keep the existing file's mode, else the umask default.
+        try:
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+        except FileNotFoundError:
+            umask = os.umask(0)
+            os.umask(umask)
+            mode = 0o666 & ~umask
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        if tmp_name is not None:
             try:
-                mode = stat.S_IMODE(os.stat(path).st_mode)
-            except FileNotFoundError:
-                umask = os.umask(0)
-                os.umask(umask)
-                mode = 0o666 & ~umask
-            os.chmod(tmp.name, mode)
-            os.replace(tmp.name, path)
-        except BaseException:
-            try:
-                os.unlink(tmp.name)
+                os.unlink(tmp_name)
             except OSError:
                 pass
-            raise
+        raise
 
 
 def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:

@@ -745,11 +745,13 @@ def test_write_replacing_keeps_mode_and_leaves_no_temp_file(tmp_path):
 
     target = tmp_path / "vane.json"
     _write_replacing(target, "one")
-    assert stat.S_IMODE(target.stat().st_mode) == 0o666 & ~_current_umask()
-    os.chmod(target, 0o640)
+    if os.name != "nt":
+        assert stat.S_IMODE(target.stat().st_mode) == 0o666 & ~_current_umask()
+        os.chmod(target, 0o640)
     _write_replacing(target, "two")
     assert target.read_text() == "two"
-    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    if os.name != "nt":
+        assert stat.S_IMODE(target.stat().st_mode) == 0o640
     assert [p.name for p in tmp_path.iterdir()] == ["vane.json"]
 
 
