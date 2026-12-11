@@ -126,9 +126,10 @@ on x86-64 only, and it hasn't been run on a Pi yet.
 
 The driver's `timeout` (default 0.5 seconds) includes the initial conversion
 wait and subsequent polling. A ready conversion at or after the deadline
-raises `ADS1115Error`. The constructor raises `ValueError` for a timeout that
-is not longer than the conversion period (`1 / data_rate` seconds), because no
-read could succeed.
+raises `ADS1115Error`. The constructor raises `ValueError` unless the timeout
+is at least one conversion period (`1 / data_rate` seconds) plus a 5 ms margin
+for sleep overshoot and I2C status reads; a shorter timeout would make reads
+fail on real hardware.
 
 ## Repository layout
 

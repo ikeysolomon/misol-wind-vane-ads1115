@@ -1,6 +1,6 @@
 import pytest
 
-from misol_vane.ads1115 import ADS1115, ADS1115Error, code_to_signed
+from misol_vane.ads1115 import TIMEOUT_MARGIN, ADS1115, ADS1115Error, code_to_signed
 
 
 class FakeBus:
@@ -94,7 +94,8 @@ def test_times_out_when_conversion_never_finishes():
 
 
 def test_ready_conversion_does_not_bypass_timeout():
-    adc = make_adc(FakeBus(code=100, busy_polls=1), timeout=1 / 128 + 0.0005)
+    # Ready on the poll at 6 ms after the initial wait, past the 5 ms margin.
+    adc = make_adc(FakeBus(code=100, busy_polls=6), timeout=1 / 128 + TIMEOUT_MARGIN)
 
     with pytest.raises(ADS1115Error, match="did not finish"):
         adc.read_raw(0)
@@ -102,13 +103,13 @@ def test_ready_conversion_does_not_bypass_timeout():
 
 @pytest.mark.parametrize(
     "data_rate, timeout",
-    [(128, 0.001), (128, 1 / 128), (8, 0.1), (8, 0.125)],
+    [(128, 0.001), (128, 1 / 128), (8, 0.125), (8, 0.1251), (860, 1 / 860 + 0.004)],
 )
-def test_rejects_timeout_not_longer_than_conversion_period(data_rate, timeout):
+def test_rejects_timeout_without_margin_over_conversion_period(data_rate, timeout):
     with pytest.raises(ValueError, match="conversion period"):
         make_adc(FakeBus(), data_rate=data_rate, timeout=timeout)
 
-    make_adc(FakeBus(), data_rate=data_rate, timeout=1 / data_rate + 0.001)
+    make_adc(FakeBus(), data_rate=data_rate, timeout=1 / data_rate + TIMEOUT_MARGIN)
 
 
 @pytest.mark.parametrize("data_rate", [8, 128, 860])

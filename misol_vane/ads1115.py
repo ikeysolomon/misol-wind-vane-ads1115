@@ -50,6 +50,9 @@ DATA_RATES = {
     860: 0x00E0,
 }
 
+# Allowance beyond one conversion period for sleep overshoot and status-register reads.
+TIMEOUT_MARGIN = 0.005
+
 
 class I2CBus(Protocol):
     def write_i2c_block_data(self, address: int, register: int, data: list) -> None: ...
@@ -108,10 +111,11 @@ class ADS1115:
             finite = False
         if not finite:
             raise ValueError("timeout must be a finite positive number of seconds")
-        if timeout <= 1.0 / data_rate:
+        min_timeout = 1.0 / data_rate + TIMEOUT_MARGIN
+        if timeout < min_timeout:
             raise ValueError(
-                f"timeout must be longer than one conversion period at {data_rate} SPS "
-                f"({1.0 / data_rate:g} s)"
+                f"timeout must be at least {min_timeout:g} s at {data_rate} SPS: one "
+                f"conversion period ({1.0 / data_rate:g} s) plus a {TIMEOUT_MARGIN:g} s margin"
             )
 
         self._owns_bus = isinstance(bus, int)
