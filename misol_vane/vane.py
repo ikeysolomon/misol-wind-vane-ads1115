@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Protocol, Sequence, Tuple
 
@@ -300,18 +301,22 @@ class WindVane:
         distinguishes those cases. ADC errors propagate as they do in ``read``.
         ``samples`` must be a whole number of at least 1 and ``interval`` a finite
         number of seconds, 0 or more; anything else raises ValueError.
+        Sleep for ``interval`` between samples (never after the last), using
+        ``time.sleep`` unless a ``sleep`` function is supplied.
         """
         if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1:
             raise ValueError(f"samples must be a whole number of at least 1, not {samples!r}")
         interval = finite_number(interval, "interval")
         if interval < 0:
             raise ValueError(f"interval must not be negative, not {interval!r}")
+        if sleep is None:
+            sleep = time.sleep
         headings = []
         for index in range(samples):
             reading = self.read()
             if reading.heading_deg is not None:
                 headings.append(reading.heading_deg)
-            if sleep is not None and interval > 0 and index + 1 < samples:
+            if interval > 0 and index + 1 < samples:
                 sleep(interval)
         return VaneAverage(circular_mean(headings), len(headings), samples)
 

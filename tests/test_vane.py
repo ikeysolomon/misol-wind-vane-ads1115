@@ -185,6 +185,22 @@ def test_read_average_skips_faulty_samples():
     assert vane.read_average(4) == pytest.approx(0.0, abs=1e-9)
 
 
+@pytest.mark.parametrize("method", ["read_average", "read_average_with_counts"])
+@pytest.mark.parametrize("samples, interval, expected_sleeps", [
+    (3, 0.5, [0.5, 0.5]),
+    (1, 0.5, []),
+    (3, 0.0, []),
+])
+def test_read_average_uses_default_sleep(monkeypatch, method, samples, interval, expected_sleeps):
+    sleeps = []
+    monkeypatch.setattr("time.sleep", sleeps.append)
+    vane = WindVane(FakeADC({0: vane_voltage(0.0)}))
+
+    getattr(vane, method)(samples, interval=interval)
+
+    assert sleeps == expected_sleeps
+
+
 @pytest.mark.parametrize("good_samples", [1, 8])
 def test_read_average_with_counts_distinguishes_sample_quality(good_samples):
     values = iter([vane_voltage(90.0)] * good_samples + [3.3] * (8 - good_samples))
