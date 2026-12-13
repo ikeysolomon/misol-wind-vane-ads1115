@@ -31,4 +31,4 @@ __all__ = [
     "compass_point",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
