@@ -319,7 +319,7 @@ def test_between_ratio_matches_the_nominal_in_between_positions():
         assert between_ratio(a, b) == pytest.approx(expected, abs=5e-4)
 
 
-@pytest.mark.parametrize("gain, pullup_error", [(1.0, 1.0), (0.97, 1.05), (1.03, 0.95)])
+@pytest.mark.parametrize("gain, pullup_error", [(1.0, 1.0), (0.97, 1.05), (1.03, 0.95), (0.95, 1.0)])
 def test_cardinal_calibration_infers_every_in_between_position(gain, pullup_error):
     # Supply and pull-up errors skew the ratios; the inferred table must still decode all 16.
     pullup = DEFAULT_PULLUP_OHMS * pullup_error
@@ -764,6 +764,25 @@ def test_cli_read_reports_faults():
     assert out.getvalue().startswith("FAULT open")
 
 
+@pytest.mark.parametrize("extra, warned", [([], True), (["--all-positions"], False)])
+def test_cli_calibrate_warns_when_a_measured_mark_is_far_from_published(tmp_path, extra, warned):
+    # E reads 10% high: inferred ENE and ESE are suspect, measured ones are not.
+    position = {"heading": 0.0}
+    adc = FakeADC({0: lambda: vane_voltage(position["heading"]) * (1.10 if position["heading"] == 90 else 1)})
+
+    def turn_vane(prompt):
+        position["heading"] = float(prompt.split("(")[1].split(" deg")[0])
+        return ""
+
+    out = io.StringIO()
+    code = cli.main(["calibrate", "--output", str(tmp_path / "v.json"), "--samples", "2"] + extra,
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane)
+    assert code == 0
+    text = out.getvalue()
+    assert ("WARNING: E (90) differ" in text) is warned
+    assert ("--all-positions to measure all 16" in text) is warned
+
+
 @pytest.mark.parametrize("extra, prompts", [([], 8), (["--all-positions"], 16)])
 def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
     # This vane reads 3% high everywhere; calibration should absorb that.
@@ -802,6 +821,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
         assert cells[2] == ("measured" if measured else "inferred")
         percent = float(cells[5].split("(")[1].rstrip("%)"))
         assert percent == pytest.approx(3.0, abs=0.05 if measured else 0.5)
+    assert "WARNING" not in text
     # The printed follow-up command reads with the new table and the same supply wiring.
     command = shlex.split(text.split("Read headings with it:\n")[1].splitlines()[0])
     assert command[:2] == ["misol-vane", "read"]

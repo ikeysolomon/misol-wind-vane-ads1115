@@ -101,7 +101,9 @@ few percent of nominal. To measure all 16 positions instead, add
 After a successful calibration it prints a results table: for each of the 16
 headings, whether it was measured or inferred, the published ratio (nominal
 resistance with your pull-up), your ratio, and the deviation in ratio and
-percent.
+percent. If any measured mark is more than 7 % from its published ratio, it
+warns that the inferred positions may be wrong and suggests recalibrating with
+`--all-positions`.
 
 Calibration needs a compass, to line up the vane's N mark with north and find
 each heading, and a means of blowing air (a fan, or a hair dryer on cold) to

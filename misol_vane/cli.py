@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, List, Optional, Sequence
 
 from .ads1115 import ADS1115, GAINS, ADS1115Error
 from .vane import (
@@ -265,8 +265,17 @@ def _read_command(args: argparse.Namespace) -> str:
     return " ".join(shlex.quote(word) for word in words)
 
 
-def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> None:
-    """Compare each calibrated ratio with the published (nominal) one for this pull-up."""
+# Simulated: warns on ~1 % of in-tolerance builds and catches all but 3 of 122
+# passing 8-mark calibrations that misdecode with +/-25 % resistor error.
+DEVIATION_WARNING = 0.07
+
+
+def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> List[float]:
+    """Compare each calibrated ratio with the published (nominal) one for this pull-up.
+
+    Returns the measured headings that deviate by more than ``DEVIATION_WARNING``.
+    """
+    far = []
     out.write(
         f"\nCalibration results (published values: Argent 80422 / SparkFun SEN-15901 "
         f"resistances with a {pullup:g} ohm pull-up):\n\n"
@@ -277,6 +286,8 @@ def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> 
         published = divider_ratio(dict(NOMINAL_RESISTANCES)[heading], pullup)
         deviation = ratio - published
         source = "measured" if heading in measured else "inferred"
+        if heading in measured and abs(deviation / published) > DEVIATION_WARNING:
+            far.append(heading)
         change = f"{deviation:+.4f} ({deviation / published:+.1%})"
         out.write(
             f"| {heading:5.1f} deg | {compass_point(heading):>3} | {source} "
@@ -286,6 +297,7 @@ def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> 
         "\nRatios are the vane's share of the supply. Deviations include resistor "
         "tolerance and, without --supply-channel, any supply voltage error.\n\n"
     )
+    return far
 
 
 def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
@@ -329,7 +341,15 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
             out.write(f"  - {problem}\n")
         return 1
     _write_replacing(args.output, table.to_json() + "\n")
-    _write_results(out, table, set(headings), _pullup(args))
+    far = _write_results(out, table, set(headings), _pullup(args))
+    if far and not args.all_positions:
+        marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)
+        out.write(
+            f"WARNING: {marks} differ from the published values by more than "
+            f"{DEVIATION_WARNING:.0%}. The in-between positions are inferred assuming your\n"
+            "vane is close to the published table, so they may be wrong. Recalibrate with\n"
+            "--all-positions to measure all 16 positions.\n\n"
+        )
     out.write(
         f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"
         f"Read headings with it:\n  {_read_command(args)}\n"

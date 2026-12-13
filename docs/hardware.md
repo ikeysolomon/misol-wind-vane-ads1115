@@ -248,8 +248,19 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   neighbours' lowest and highest samples, and all 16 positions then go through
   the checks below. The inference assumes the vane's resistors are within a
   few percent of nominal; in simulation it held with ±2 % resistor tolerance,
-  ±5 % supply error and ±5 % pull-up error. If your vane differs more, use
-  `--all-positions` to measure all 16 marks.
+  supply error from −5 % to +3 % and ±5 % pull-up error. The tests pin ±3 %
+  supply error with ±5 % pull-up error. A supply reading about 4 % or more high
+  (possible only without the A1 jumper) puts W's ratio above 1, so calibration
+  is rejected with an error rather than writing a wrong table.
+- **Deviation warning.** After writing the table it prints each heading's
+  published ratio, your ratio and the deviation, marked measured or inferred.
+  If any measured mark is more than 7 % from its published ratio, it warns
+  that the inferred positions may be wrong and suggests `--all-positions`.
+  In simulation, 7 % warned on about 1 % of builds within tolerance. For vanes
+  with up to ±25 % resistor error it warned on 94 % of the calibrations that
+  passed, and missed 3 of the 122 that misdecoded a heading; a 10 % threshold
+  missed 22 of 133. If your vane differs more, use `--all-positions` to
+  measure all 16 marks.
 - `--samples` below 2 is rejected, because one reading has no spread and would
   pass the noise and fault-margin checks below whatever the real noise. Two is
   only the technical minimum: two readings say very little about noise, so
