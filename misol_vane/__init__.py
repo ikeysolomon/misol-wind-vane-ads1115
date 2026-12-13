@@ -10,6 +10,7 @@ from .vane import (
     VaneReading,
     WindVane,
     calibrated_table,
+    calibrated_table_from_cardinals,
     circular_mean,
     compass_point,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "VaneReading",
     "WindVane",
     "calibrated_table",
+    "calibrated_table_from_cardinals",
     "circular_mean",
     "compass_point",
 ]

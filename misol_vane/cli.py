@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import shlex
 import stat
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from typing import Callable, Optional, Sequence
 
 from .ads1115 import ADS1115, GAINS, ADS1115Error
 from .vane import (
+    CARDINAL_HEADINGS,
     DEFAULT_CALIBRATION_SAMPLES,
     DEFAULT_MIN_SEPARATION,
     DEFAULT_PULLUP_OHMS,
@@ -24,6 +26,7 @@ from .vane import (
     DirectionTable,
     WindVane,
     calibrated_table,
+    calibrated_table_from_cardinals,
     compass_point,
     divider_ratio,
     median,
@@ -114,6 +117,8 @@ def build_parser() -> argparse.ArgumentParser:
     cal.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                      help=f"smallest ratio gap allowed between neighbouring positions "
                           f"(default {DEFAULT_MIN_SEPARATION:g})")
+    cal.add_argument("--all-positions", action="store_true",
+                     help="measure all 16 positions instead of inferring the 8 in-between ones")
 
     return parser
 
@@ -229,12 +234,78 @@ def _write_replacing(path: Path, text: str) -> None:
         raise
 
 
+CALIBRATION_INSTRUCTIONS = """\
+Calibrating {positions}, {samples} readings at each.{inferred}
+
+You will need:
+  - a compass, to line up the vane housing's N mark with north and to find
+    each heading;
+  - a means of blowing air, such as a fan or a hair dryer on cold, to set
+    each heading.
+
+A vane points into the wind, so to set a heading, blow from that direction
+towards the vane. Keep the airflow steady until its ratio prints.
+Work round in order: the checks can't detect a position recorded at the
+wrong mark. If the table is rejected as too noisy, use a steadier, gentler
+airflow and calibrate again.
+
+"""
+
+
+def _read_command(args: argparse.Namespace) -> str:
+    """The ``misol-vane read`` command that uses the table just written with the same wiring."""
+    defaults = build_parser().parse_args(["calibrate", "--output", str(args.output)])
+    words = ["misol-vane", "read", "--table", str(args.output)]
+    for option in ("bus", "address", "channel", "full_scale", "supply_channel", "supply_voltage"):
+        value = getattr(args, option)
+        if value != getattr(defaults, option):
+            if option == "address":
+                value = hex(value)
+            words += ["--" + option.replace("_", "-"), f"{value:g}" if isinstance(value, float) else str(value)]
+    return " ".join(shlex.quote(word) for word in words)
+
+
+def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> None:
+    """Compare each calibrated ratio with the published (nominal) one for this pull-up."""
+    out.write(
+        f"\nCalibration results (published values: Argent 80422 / SparkFun SEN-15901 "
+        f"resistances with a {pullup:g} ohm pull-up):\n\n"
+        "|   Heading | Point | Source   | Published | Yours  | Deviation        |\n"
+        "|----------:|:-----:|:---------|----------:|-------:|-----------------:|\n"
+    )
+    for heading, ratio in sorted(table.entries):
+        published = divider_ratio(dict(NOMINAL_RESISTANCES)[heading], pullup)
+        deviation = ratio - published
+        source = "measured" if heading in measured else "inferred"
+        change = f"{deviation:+.4f} ({deviation / published:+.1%})"
+        out.write(
+            f"| {heading:5.1f} deg | {compass_point(heading):>3} | {source} "
+            f"|    {published:.4f} | {ratio:.4f} | {change:>16} |\n"
+        )
+    out.write(
+        "\nRatios are the vane's share of the supply. Deviations include resistor "
+        "tolerance and, without --supply-channel, any supply voltage error.\n\n"
+    )
+
+
 def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
     # Ratios are captured against the real hardware, so the pull-up value only
     # matters for the out-of-range warning below.
     vane = _make_vane(args, adc)
+    if args.all_positions:
+        headings = [heading for heading, _ in NOMINAL_RESISTANCES]
+        intro = dict(positions="all 16 positions", inferred="")
+    else:
+        headings = list(CARDINAL_HEADINGS)
+        intro = dict(
+            positions="the 8 main marks (N, NE, E, SE, S, SW, W, NW)",
+            inferred="\nThe 8 positions in between are worked out from these."
+                     "\nTo measure all 16 instead, use --all-positions.",
+        )
+    out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples, **intro))
+    out.flush()
     measurements = []
-    for heading, _ in NOMINAL_RESISTANCES:
+    for heading in headings:
         input_fn(f"Turn the vane to {compass_point(heading)} ({heading:g} deg), hold it, press Enter: ")
         ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
         mid = median(ratios)
@@ -244,7 +315,11 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
         measurements.append((heading, ratios))
 
     try:
-        table = calibrated_table(measurements, min_separation=args.min_separation)
+        if args.all_positions:
+            table = calibrated_table(measurements, min_separation=args.min_separation)
+        else:
+            table = calibrated_table_from_cardinals(
+                measurements, min_separation=args.min_separation, pullup_ohms=_pullup(args))
     except ValueError as error:
         # Includes CalibrationError; a plain ValueError means a ratio outside 0-1
         # (an open circuit or short during calibration).
@@ -254,8 +329,11 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
             out.write(f"  - {problem}\n")
         return 1
     _write_replacing(args.output, table.to_json() + "\n")
+    _write_results(out, table, set(headings), _pullup(args))
     out.write(
         f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"
+        f"Read headings with it:\n  {_read_command(args)}\n"
+        "Turn the vane to a few known marks and check the headings it prints.\n"
     )
     return 0
 

@@ -1,6 +1,7 @@
 import io
 import json
 import math
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -9,15 +10,19 @@ import pytest
 
 from misol_vane import cli
 from misol_vane.vane import (
+    CARDINAL_HEADINGS,
     DEFAULT_PULLUP_OHMS,
     NOMINAL_RESISTANCES,
     CalibrationError,
     DirectionTable,
     WindVane,
+    between_ratio,
     calibrated_table,
+    calibrated_table_from_cardinals,
     circular_mean,
     compass_point,
     divider_ratio,
+    fit_gain,
     median,
 )
 
@@ -304,6 +309,44 @@ def nominal_measurements(**overrides):
     return sorted(measured.items())
 
 
+def test_between_ratio_matches_the_nominal_in_between_positions():
+    # Between two marks both switches close, so their resistors are in parallel.
+    ohms = dict(NOMINAL_RESISTANCES)
+    for heading in CARDINAL_HEADINGS:
+        a = divider_ratio(ohms[heading], DEFAULT_PULLUP_OHMS)
+        b = divider_ratio(ohms[(heading + 45) % 360], DEFAULT_PULLUP_OHMS)
+        expected = divider_ratio(ohms[heading + 22.5], DEFAULT_PULLUP_OHMS)
+        assert between_ratio(a, b) == pytest.approx(expected, abs=5e-4)
+
+
+@pytest.mark.parametrize("gain, pullup_error", [(1.0, 1.0), (0.97, 1.05), (1.03, 0.95)])
+def test_cardinal_calibration_infers_every_in_between_position(gain, pullup_error):
+    # Supply and pull-up errors skew the ratios; the inferred table must still decode all 16.
+    pullup = DEFAULT_PULLUP_OHMS * pullup_error
+    true = {h: gain * divider_ratio(r, pullup) for h, r in NOMINAL_RESISTANCES}
+    measured = [(h, [true[h] - 1e-4, true[h], true[h] + 1e-4]) for h in CARDINAL_HEADINGS]
+    table = calibrated_table_from_cardinals(measured)
+    assert fit_gain([(h, true[h]) for h in CARDINAL_HEADINGS]) == pytest.approx(gain, rel=0.01)
+    assert [table.match(true[h])[0] for h, _ in NOMINAL_RESISTANCES] == [
+        h for h, _ in NOMINAL_RESISTANCES]
+    # Without the gain fit, a 3% high reading misplaces an in-between position.
+    if gain > 1.0:
+        naive = DirectionTable(
+            [(h, true[h]) for h in CARDINAL_HEADINGS]
+            + [(h + 22.5, between_ratio(true[h], true[(h + 45) % 360])) for h in CARDINAL_HEADINGS])
+        assert any(naive.match(true[h])[0] != h for h, _ in NOMINAL_RESISTANCES)
+
+
+def test_cardinal_calibration_checks_inferred_positions_and_headings():
+    measured = [(h, s) for h, s in nominal_measurements() if h in CARDINAL_HEADINGS]
+    with pytest.raises(ValueError, match="eight headings"):
+        calibrated_table_from_cardinals(measured[:7])
+    # Noise at E and SE spreads into ESE between them, and is caught there.
+    noisy = [(h, [r[0] - 0.03, r[0], r[0] + 0.03] if h in (90.0, 135.0) else r) for h, r in measured]
+    with pytest.raises(CalibrationError, match="ESE"):
+        calibrated_table_from_cardinals(noisy)
+
+
 def test_calibration_rejects_neighbours_closer_than_min_separation():
     east = divider_ratio(1_000, DEFAULT_PULLUP_OHMS)
     # ENE measured 0.006 below E: unique and ordered, but too close to trust.
@@ -365,7 +408,7 @@ def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
 
     output = tmp_path / "vane.json"
     out = io.StringIO()
-    code = cli.main(["calibrate", "--output", str(output), "--samples", "2"],
+    code = cli.main(["calibrate", "--output", str(output), "--samples", "2", "--all-positions"],
                     adc_factory=lambda args: adc, out=out, input_fn=turn_vane)
     assert code == 1
     assert not output.exists()
@@ -721,33 +764,54 @@ def test_cli_read_reports_faults():
     assert out.getvalue().startswith("FAULT open")
 
 
-def test_cli_calibrate_then_read_with_saved_table(tmp_path):
+@pytest.mark.parametrize("extra, prompts", [([], 8), (["--all-positions"], 16)])
+def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
     # This vane reads 3% high everywhere; calibration should absorb that.
     position = {"heading": 0.0}
     adc = FakeADC({0: lambda: vane_voltage(position["heading"]) * 1.03, 1: 3.3})
-    headings = iter(h for h, _ in NOMINAL_RESISTANCES)
+    asked = []
 
     def turn_vane(prompt):
-        position["heading"] = next(headings)
+        position["heading"] = float(prompt.split("(")[1].split(" deg")[0])
+        asked.append(position["heading"])
         return ""
 
     output = tmp_path / "vane.json"
     output.write_text("old table\n")
+    cal_out = io.StringIO()
     cli.main(
-        ["calibrate", "--output", str(output), "--samples", "3", "--supply-channel", "1"],
+        ["calibrate", "--output", str(output), "--samples", "3", "--supply-channel", "1"] + extra,
         adc_factory=lambda args: adc,
-        out=io.StringIO(),
+        out=cal_out,
         input_fn=turn_vane,
     )
+    assert len(asked) == prompts
     assert [p.name for p in tmp_path.iterdir()] == ["vane.json"]     # no temp file left behind
     table = DirectionTable.from_json(output.read_text())
     assert len(table.entries) == 16
+    text = cal_out.getvalue()
+    assert text.index("compass") < text.index("0.0 deg ratio")
+    assert "means of blowing air" in text
+    assert "by hand" not in text
+    rows = [line for line in text.splitlines() if line.startswith("|") and " deg |" in line]
+    assert len(rows) == 16
+    for row in rows:
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        heading = float(cells[0].split()[0])
+        measured = prompts == 16 or heading % 45 == 0
+        assert cells[2] == ("measured" if measured else "inferred")
+        percent = float(cells[5].split("(")[1].rstrip("%)"))
+        assert percent == pytest.approx(3.0, abs=0.05 if measured else 0.5)
+    # The printed follow-up command reads with the new table and the same supply wiring.
+    command = shlex.split(text.split("Read headings with it:\n")[1].splitlines()[0])
+    assert command[:2] == ["misol-vane", "read"]
+    assert command[2:] == ["--table", str(output), "--supply-channel", "1"]
 
     for heading, _ in NOMINAL_RESISTANCES:
         position["heading"] = heading
         out = io.StringIO()
         cli.main(
-            ["read", "--count", "1", "--json", "--table", str(output), "--supply-channel", "1"],
+            command[1:] + ["--count", "1", "--json"],
             adc_factory=lambda args: adc,
             out=out,
         )

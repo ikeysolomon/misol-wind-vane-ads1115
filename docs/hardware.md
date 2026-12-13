@@ -231,10 +231,26 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Calibration and mounting
 
-- `misol-vane calibrate --output vane.json` asks you to point the vane at each
-  of the 16 marks and takes `--samples` readings (default 16) at each. It stores
+- `misol-vane calibrate --output vane.json` first prints what you need (a
+  compass and a means of blowing air to set each heading), then asks you
+  to point the vane at each of the 8 main marks (N, NE, E, SE, S, SW, W, NW)
+  and takes `--samples` readings (default 16) at each. On
+  success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
-  `--samples` below 2 is rejected, because one reading has no spread and would
+- **Inferred positions.** Between two marks the magnet closes both switches,
+  so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
+  NNE). With `ratio = gain × R / (R + pull-up)` that gives
+  `1/ratio = 1/ratio_a + 1/ratio_b − 1/gain`, whatever the pull-up value.
+  `gain` is 1 when the supply is exact. It is estimated by a least-squares fit
+  of the 8 medians to the nominal resistances, with the pull-up scale left
+  free. A 3 % supply error is enough to misplace an in-between position
+  without this step. The inferred position's noise bounds come from its
+  neighbours' lowest and highest samples, and all 16 positions then go through
+  the checks below. The inference assumes the vane's resistors are within a
+  few percent of nominal; in simulation it held with ±2 % resistor tolerance,
+  ±5 % supply error and ±5 % pull-up error. If your vane differs more, use
+  `--all-positions` to measure all 16 marks.
+- `--samples` below 2 is rejected, because one reading has no spread and would
   pass the noise and fault-margin checks below whatever the real noise. Two is
   only the technical minimum: two readings say very little about noise, so
   **16 is the recommended setting**, not merely a convenient default.
@@ -260,7 +276,7 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   and exits with status 1. These thresholds are calculated choices. They haven't
   been tuned against real vane noise.
 - **The checks can't catch a mislabelled position.** If you point the vane at
-  E when the prompt asks for ENE, or the other way round, the table can still
+  E when the prompt asks for NE, or the other way round, the table can still
   pass every check, and headings will then be wrong. The checks
   look only at the ratios, not at which mark they belong to. Mark the
   housing clearly, work round in order, and afterwards turn the vane to a few

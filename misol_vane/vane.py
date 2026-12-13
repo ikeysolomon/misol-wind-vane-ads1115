@@ -371,6 +371,17 @@ def calibrated_table(
     since either would silently disable a check.
     """
     min_separation = finite_number(min_separation, "min_separation", positive=True)
+    positions = _summarise(measurements)
+    table = DirectionTable((h, m) for h, m, _, _ in positions)
+    _check_positions(positions, table, min_separation)
+    return table
+
+
+# (heading, median, lowest sample, highest sample)
+_Position = Tuple[float, float, float, float]
+
+
+def _summarise(measurements: Sequence[Tuple[float, Sequence[float]]]) -> List[_Position]:
     positions = []
     for heading, ratios in measurements:
         heading = finite_number(heading, "heading_deg")
@@ -381,9 +392,11 @@ def calibrated_table(
         # One NaN would make sorted(), min() and max() quietly wrong.
         ratios = [finite_number(r, f"sample at {heading:g} degrees") for r in ratios]
         positions.append((heading, median(ratios), min(ratios), max(ratios)))
-    table = DirectionTable((h, m) for h, m, _, _ in positions)
+    return positions
 
-    positions.sort(key=lambda p: p[1])
+
+def _check_positions(positions: List[_Position], table: DirectionTable, min_separation: float) -> None:
+    positions = sorted(positions, key=lambda p: p[1])
     problems = []
     for (h_lo, m_lo, _, max_lo), (h_hi, m_hi, min_hi, _) in zip(positions, positions[1:]):
         gap = m_hi - m_lo
@@ -416,4 +429,90 @@ def calibrated_table(
         )
     if problems:
         raise CalibrationError(problems)
+
+
+CARDINAL_HEADINGS: Tuple[float, ...] = tuple(45.0 * i for i in range(8))
+
+
+def between_ratio(ratio_a: float, ratio_b: float, gain: float = 1.0) -> float:
+    """Ratio at the position between two neighbouring marks.
+
+    There the magnet closes both marks' switches, so their resistances are in
+    parallel. With ``ratio = gain * R / (R + pull-up)`` that gives
+    ``1/ratio = 1/ratio_a + 1/ratio_b - 1/gain``, whatever the pull-up value.
+    ``gain`` is the measured ratio's scale error, 1 when the supply is exact.
+    """
+    if not (ratio_a > 0.0 and ratio_b > 0.0):
+        raise ValueError(f"ratios {ratio_a:.4f} and {ratio_b:.4f} include a short")
+    inverse = 1.0 / ratio_a + 1.0 / ratio_b - 1.0 / gain
+    if not inverse > 1.0:
+        raise ValueError(
+            f"ratios {ratio_a:.4f} and {ratio_b:.4f} can't be two switches in parallel")
+    return 1.0 / inverse
+
+
+def fit_gain(
+    measured: Sequence[Tuple[float, float]],
+    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> float:
+    """Estimate the ratio's scale error from ``(heading, ratio)`` at the eight main marks.
+
+    Fits ``ratio = gain / (1 + scale * pull-up / R)`` with ``R`` from the
+    nominal table. ``scale`` absorbs pull-up tolerance; ``gain`` captures an
+    assumed supply voltage that differs from the real one.
+    """
+    nominal = dict(NOMINAL_RESISTANCES)
+    q = [pullup_ohms / nominal[h % 360.0] for h, _ in measured]
+    r = [ratio for _, ratio in measured]
+
+    def best(log_scale: float) -> Tuple[float, float]:
+        g = [1.0 / (1.0 + math.exp(log_scale) * x) for x in q]
+        gain = sum(a * b for a, b in zip(r, g)) / sum(b * b for b in g)
+        return sum((a - gain * b) ** 2 for a, b in zip(r, g)), gain
+
+    low, high, steps = math.log(0.25), math.log(4.0), 400
+    step = (high - low) / steps
+    s = min((low + step * i for i in range(steps + 1)), key=lambda x: best(x)[0])
+    while step > 1e-9:
+        nearest = min((s - step, s, s + step), key=lambda x: best(x)[0])
+        if nearest == s:
+            step /= 2.0
+        s = nearest
+    return best(s)[1]
+
+
+def calibrated_table_from_cardinals(
+    measurements: Sequence[Tuple[float, Sequence[float]]],
+    min_separation: float = DEFAULT_MIN_SEPARATION,
+    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> DirectionTable:
+    """Build a 16-position table from samples at N, NE, E, SE, S, SW, W and NW.
+
+    Each in-between position is inferred with :func:`between_ratio`, using
+    the gain from :func:`fit_gain`. Its noise bounds come from its neighbours'
+    lowest and highest samples. Then every check in :func:`calibrated_table`
+    runs on all 16 positions. The inference assumes a vane wired like the
+    nominal one, with resistors within a few percent of their nominal values.
+    """
+    min_separation = finite_number(min_separation, "min_separation", positive=True)
+    pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
+    measured = _summarise(measurements)
+    headings = sorted(h % 360.0 for h, _, _, _ in measured)
+    if headings != list(CARDINAL_HEADINGS):
+        raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
+    for heading, mid, _, _ in measured:
+        if not 0.0 < mid < 1.0:
+            raise ValueError(f"ratios must be between 0 and 1, not {mid:.4f} at {heading:g} degrees")
+    gain = fit_gain([(h, m) for h, m, _, _ in measured], pullup_ohms)
+    by_heading = {h % 360.0: p for h, *p in measured}
+    positions: List[_Position] = list(measured)
+    for heading in CARDINAL_HEADINGS:
+        a, b = by_heading[heading], by_heading[(heading + 45.0) % 360.0]
+        try:
+            mid, low, high = (between_ratio(x, y, gain) for x, y in zip(a, b))
+        except ValueError as error:
+            raise CalibrationError([f"{compass_point(heading + 22.5)}: {error}"]) from None
+        positions.append((heading + 22.5, mid, low, high))
+    table = DirectionTable((h, m) for h, m, _, _ in positions)
+    _check_positions(positions, table, min_separation)
     return table
