@@ -88,15 +88,22 @@ misol-vane calibrate --output vane.json   # prompts you to turn the vane to N, N
 misol-vane read --table vane.json
 ```
 
-Calibration asks for only the 8 main marks: N, NE, E, SE, S, SW, W and NW.
+Calibration has two modes. Both write a table with all 16 headings:
+
+| Mode | Command | Measured | Inferred | Use when |
+| --- | --- | --- | --- | --- |
+| Default | `misol-vane calibrate --output vane.json` | 8: N, NE, E, SE, S, SW, W, NW | 8: NNE, ENE, ESE, SSE, SSW, WSW, WNW, NNW | Your vane is close to the published values (no deviation warning) |
+| All positions | `misol-vane calibrate --output vane.json --all-positions` | All 16 | None | The deviation warning appears, or you can hold the vane steady at every in-between position |
+
+In the default mode, calibration asks for only the 8 main marks.
 Between two marks the magnet closes both neighbouring switches, so the
 in-between positions (NNE, ENE, …) are those two resistors in parallel.
-Calibration calculates them from the 8 measured marks and prints them as
-`(inferred)`. Before inferring, it estimates any scale error in the readings,
+Calibration calculates them from the 8 measured marks and labels them
+`inferred` in the results table. Before inferring, it estimates any scale error in the readings,
 for example from an assumed supply voltage that is slightly off, by fitting the
 8 marks to the nominal table. This assumes your vane's resistors are within a
-few percent of nominal. To measure all 16 positions instead, add
-`--all-positions`.
+few percent of nominal. With `--all-positions` nothing is inferred: it asks for
+all 16 marks in order and stores the measured ratio for each.
 
 After a successful calibration it prints a results table: for each of the 16
 headings, whether it was measured or inferred, the published ratio (nominal

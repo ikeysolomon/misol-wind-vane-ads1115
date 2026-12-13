@@ -118,7 +118,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help=f"smallest ratio gap allowed between neighbouring positions "
                           f"(default {DEFAULT_MIN_SEPARATION:g})")
     cal.add_argument("--all-positions", action="store_true",
-                     help="measure all 16 positions instead of inferring the 8 in-between ones")
+                     help="measure all 16 positions; by default the 8 main marks are measured "
+                          "and the 8 in-between positions are inferred")
 
     return parser
 

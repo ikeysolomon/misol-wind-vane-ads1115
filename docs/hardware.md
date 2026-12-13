@@ -233,9 +233,13 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
-  to point the vane at each of the 8 main marks (N, NE, E, SE, S, SW, W, NW)
-  and takes `--samples` readings (default 16) at each. On
-  success it prints the `misol-vane read --table` command to use. It stores
+  to point the vane at each mark and takes `--samples` readings (default 16)
+  at each. Either mode writes all 16 headings:
+  - **default:** measures the 8 main marks (N, NE, E, SE, S, SW, W, NW) and
+    infers the 8 in-between ones (NNE, ENE, ESE, SSE, SSW, WSW, WNW, NNW);
+  - **`--all-positions`:** measures all 16 marks and infers nothing.
+
+  On success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
 - **Inferred positions.** Between two marks the magnet closes both switches,
   so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
