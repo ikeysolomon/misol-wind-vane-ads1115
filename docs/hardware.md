@@ -353,15 +353,21 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 ## Hardware validation
 
 On 16 December 2026, a Raspberry Pi 3 Model B polled A0 with the MISOL vane
-connected, using the DFR0553 at `0x48` on I²C bus 1. Ten single-shot
-conversions, taken one second apart at a ±4.096 V full-scale setting, ranged
-from **3.0700 to 3.0738 V** (3.8 mV spread). In a follow-up poll during manual
-rotation, 30 readings taken two seconds apart ranged from **0.4209 to 3.1726 V**
-(2.7518 V span). Both polls used direct register access to single-ended A0, not
-`misol-vane read`. The spinning test confirms that the ADC signal responds
-across a wide range, but readings were not synchronized to known headings and
-do not verify the compass mapping. Neither poll compared the voltage against a
-multimeter.
+connected, using the DFR0553 at `0x48` on I²C bus 1. Direct single-ended A0
+reads at ±4.096 V full scale gave:
+
+| Test | Samples | Result |
+| --- | ---: | --- |
+| Stationary, position 1 | 10, 1 s apart | 3.0700–3.0738 V; 3.8 mV peak-to-peak |
+| Stationary, position 2 | 20, 0.2 s apart | 2.96175–2.96275 V; 1.0 mV peak-to-peak |
+| Manual rotation, two polls | 131 total (30 at 2 s; 101 over 20 s) | 0.42075–3.172625 V |
+
+The stationary spreads are potential noise contributions at two positions,
+not a bound for all headings. The larger spread is 7.2 % of the 53 mV minimum
+nominal gap, below the 13.3 mV quarter-gap calibration margin. The rotation
+polls show the ADC signal changes across a wide range, but were not tagged to
+known headings; the 20-second turn also did not return to its starting voltage.
+They do not validate the compass map. No poll was checked against a multimeter.
 
 The code and the simulated tests can't settle three things; only physical
 testing can:
