@@ -5,9 +5,10 @@ vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 16-bit ADC** (DFR0553) on a **Raspberry Pi**, in Python.
 
 > **Status: I²C detection and live A0 conversions confirmed.**
-> A Raspberry Pi 3 Model B read the connected vane through the DFR0553 at
-> `0x48` on bus 1. Voltage accuracy and end-to-end heading decoding remain
-> unverified. [Hardware validation](docs/hardware.md#hardware-validation).
+> A Raspberry Pi 3 Model B made direct A0 reads of the connected vane through
+> the DFR0553 at `0x48` on bus 1. Running the installed package on a Pi,
+> voltage accuracy and end-to-end heading decoding remain unverified.
+> [Hardware validation](docs/hardware.md#hardware-validation).
 > The direction table uses the resistances published for the Argent 80422 and SparkFun
 > SEN-15901 vanes. Other projects associate the same table with the MISOL
 > WH-SP-WD, and the housing looks the same, but MISOL publishes no electrical
@@ -79,7 +80,7 @@ pip install .
 
 misol-vane table                       # expected voltages, no hardware needed
 misol-vane read --supply-channel 1     # needs the A1 jumper; without it, omit the flag (assumes 3.3 V)
-misol-vane read --json --count 10 --offset 0
+misol-vane read --json --count 10
 ```
 
 The DFR0553 has a physical **ADDR** switch: `0x48` is the default, and
@@ -88,9 +89,10 @@ power off the board, move the switch, then power it back on and rerun
 `i2cdetect -y 1`. If the scan shows `49`, pass `--address 0x49` to both
 `read` and `calibrate`, for example `misol-vane read --address 0x49 --supply-channel 1`.
 
-`--offset` corrects for a vane that isn't mounted pointing north (in degrees,
-added to the reading). If your vane's resistors are off nominal, record your own
-table and use it:
+The housing can be installed in any orientation. When using the nominal table,
+`--offset` corrects the decoded heading for the installed orientation (in
+degrees, added to the reading). Alternatively, record a table with the housing
+in its installed orientation and use it:
 
 ```sh
 misol-vane calibrate --output vane.json   # prompts you to turn the vane to N, NE, E, ... NW
@@ -122,10 +124,11 @@ warns that the inferred positions may be wrong and suggests recalibrating with
 `--all-positions`.
 
 Calibration needs a compass to find each heading and a means of blowing air
-(a fan, or a hair dryer on cold) to set it. No factory north mark is needed:
-keep the housing fixed in its installed orientation and use a compass to
-mark north on the stationary base. A vane points into the wind, so blow from
-the heading the prompt asks for. When the table is
+(a fan, or a hair dryer on cold) to set it. Keep the housing fixed in its
+installed orientation; no particular mounting direction is required. A vane
+points into the wind, so blow from the heading the prompt asks for. The
+calibrated table already accounts for the installed orientation, so omit
+`--offset` unless correcting for a later rotation. When the table is
 written, it prints the `misol-vane read --table …` command to use, including
 any non-default wiring options such as `--supply-channel`.
 
@@ -165,7 +168,8 @@ The package needs Python 3.9 or newer and `smbus2`, which is installed
 automatically on Linux. Both are pure Python (smbus2 ships only a
 `py2.py3-none-any` wheel), so nothing is compiled and there is no NumPy. It
 should therefore install on 32-bit and 64-bit Raspberry Pi OS alike; CI runs it
-on x86-64 only, and it hasn't been run on a Pi yet.
+on x86-64 only. The installed package has not been verified on a Pi; the Pi
+test above confirmed direct A0 reads only.
 
 The driver's `timeout` (default 0.5 seconds) includes the initial conversion
 wait and subsequent polling. A ready conversion at or after the deadline

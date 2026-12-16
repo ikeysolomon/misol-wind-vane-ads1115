@@ -239,12 +239,12 @@ CALIBRATION_INSTRUCTIONS = """\
 Calibrating {positions}, {samples} readings at each.{inferred}
 
 You will need:
-  - a compass to mark north on the stationary base and find each heading;
+  - a compass to find each heading;
   - a means of blowing air, such as a fan or a hair dryer on cold, to set
     each heading.
 
-No factory north mark is needed. Keep the housing fixed in its installed
-orientation throughout calibration.
+Keep the housing fixed in its installed orientation throughout calibration;
+no particular mounting direction is required.
 A vane points into the wind, so to set a heading, blow from that direction
 towards the vane. Keep the airflow steady until its ratio prints.
 Work round in order: the checks can't detect a position recorded at the

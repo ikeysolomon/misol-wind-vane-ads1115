@@ -342,10 +342,11 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   housing clearly, work round in order, and afterwards turn the vane to a few
   known marks and confirm that `misol-vane read --table vane.json` prints
   the expected headings.
-- The tested MISOL unit has no factory north mark. Calibrate with the housing
-  fixed in its installed orientation, using a compass to mark north on the
-  stationary base. If the housing is rotated after calibration, recalibrate
-  or correct the measured rotation with `--offset`.
+- Calibrate with the housing fixed in its installed orientation, using a
+  compass to find each heading. No particular mounting direction is required.
+  The resulting table accounts for that orientation; if the housing is
+  rotated afterwards, recalibrate or correct the measured rotation with
+  `--offset`.
 - Readings outside the table are reported as faults: `open` above the midpoint
   between the highest ratio and 1 (for example a broken cable or switch), and
   `short` below half the lowest ratio (for example a pinched cable).
@@ -368,6 +369,8 @@ nominal gap, below the 13.3 mV quarter-gap calibration margin. The rotation
 polls show the ADC signal changes across a wide range, but were not tagged to
 known headings; the 20-second turn also did not return to its starting voltage.
 They do not validate the compass map. No poll was checked against a multimeter.
+The recorded evidence does not establish that the installed Python package
+was run on the Pi.
 
 The code and the simulated tests can't settle three things; only physical
 testing can:
@@ -419,7 +422,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Driver register protocol | TI datasheet; `tests/test_ads1115.py` (simulated bus) | Tested in simulation only |
 | Calibration median, separation, noise and fault-margin checks | `tests/test_vane.py` | Tested |
 | Calibration detects a mislabelled position | — | **Not possible with ratio checks; verify headings by hand** |
-| Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested, not on a Pi |
+| Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested in CI; running the installed package on a Pi is unverified |
 | Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
 | Standalone MISOL vane's RJ11 pinout | [Bench resistance sweep](#bench-resistance-sweep) | **Measured on one unit:** black–green varies with rotation; the other five pairs showed no continuity |
 | 100 nF capacitor helps on long cables | — | Untested; cutoff about 330 Hz, so it does not filter 50/60 Hz |
