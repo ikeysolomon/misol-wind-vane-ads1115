@@ -342,8 +342,10 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   housing clearly, work round in order, and afterwards turn the vane to a few
   known marks and confirm that `misol-vane read --table vane.json` prints
   the expected headings.
-- Mount the vane with its N mark facing true north. If that isn't possible, use
-  `--offset` to correct the heading.
+- The tested MISOL unit has no factory north mark. Calibrate with the housing
+  fixed in its installed orientation, using a compass to mark north on the
+  stationary base. If the housing is rotated after calibration, recalibrate
+  or correct the measured rotation with `--offset`.
 - Readings outside the table are reported as faults: `open` above the midpoint
   between the highest ratio and 1 (for example a broken cable or switch), and
   `short` below half the lowest ratio (for example a pinched cable).

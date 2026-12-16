@@ -121,10 +121,11 @@ percent. If any measured mark is more than 7 % from its published ratio, it
 warns that the inferred positions may be wrong and suggests recalibrating with
 `--all-positions`.
 
-Calibration needs a compass, to line up the vane's N mark with north and find
-each heading, and a means of blowing air (a fan, or a hair dryer on cold) to
-set each heading. It prints these instructions first. A vane points into the
-wind, so blow from the heading the prompt asks for. When the table is
+Calibration needs a compass to find each heading and a means of blowing air
+(a fan, or a hair dryer on cold) to set it. No factory north mark is needed:
+keep the housing fixed in its installed orientation and use a compass to
+mark north on the stationary base. A vane points into the wind, so blow from
+the heading the prompt asks for. When the table is
 written, it prints the `misol-vane read --table …` command to use, including
 any non-default wiring options such as `--supply-channel`.
 
