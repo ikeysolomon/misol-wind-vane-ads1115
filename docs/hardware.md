@@ -75,6 +75,13 @@ positions is step 3 of [Hardware validation](#hardware-validation).
 This repo targets the vane **on its own, with its own RJ11 cable**, not a full
 weather-station kit.
 
+The standalone vane shown here has four conductors: **red, black, yellow and
+green**. The photo confirms the wire colours on this unit, not which pair
+carries the direction signal. In particular, do not assume red is power or
+black is ground.
+
+![Stripped MISOL wind vane cable showing four conductors](wiring/misol-vane-stripped-cable.png)
+
 The [Argent 80422 datasheet](https://www.argentdata.com/files/80422_datasheet.pdf)
 describes the full kit, in which "a short cable connects the two wind sensors"
 and "the anemometer switch is connected to the inner two conductors of the RJ11
@@ -83,14 +90,52 @@ numbers for the vane itself. That pinout belongs to the kit's shared cable. It
 says nothing about a standalone MISOL vane's cable, so don't rely on pin
 position:
 
-1. With the plug disconnected, measure resistance between each pair of
-   contacts that has a wire.
-2. The vane pair reads a value from the table above, between 0.7 kΩ and 120 kΩ,
-   and changes as you turn the vane.
-3. Any other pair should read open. If a pair flips between open and near 0 Ω,
-   something else (such as an anemometer) is attached: leave it unconnected.
+1. With the vane disconnected from all electronics, set the meter to
+   resistance (Ω). Probe the plug contacts, or the bare wire ends if the plug
+   has been removed. Keep the other bare ends apart.
+2. Test all six pairs: red–black, red–yellow, red–green, black–yellow,
+   black–green and yellow–green. Turn the vane slowly for each pair and pause
+   at several angles.
+3. Look for a single pair with repeatable resistance values that change as
+   the vane turns. About 0.7 kΩ to 120 kΩ is expected from the published table,
+   but has not been verified on this MISOL vane. A pair that stays open (`OL`)
+   or only toggles between open and near 0 Ω is not the expected direction
+   signal. If no pair or more than one pair matches, don't connect the ADC yet.
 
-The vane isn't polarised, so either wire can go to SIG.
+The vane pair isn't polarised, so either wire can go to SIG and the other to
+GND. Leave the two unused wires disconnected and insulate them separately.
+
+**First measurement on this unit:** black–green reads **8.15 kΩ**, within 1 %
+of the 8.2 kΩ nominal NE value. The other five pairs (red–black, red–yellow,
+red–green, black–yellow, yellow–green) showed no continuity, and the
+black–green reading changes as the vane turns (see the sweeps below), so
+**black and green are the vane pair** on this unit. Red and yellow are unused.
+
+| Probes on black and green | Meter reading |
+| --- | --- |
+| ![Meter probes clipped to the black and green wires](wiring/misol-vane-black-green-probes.png) | ![Multimeter showing 8.15 kΩ](wiring/misol-vane-black-green-meter.png) |
+
+### Bench resistance sweep
+
+Eight sweeps were made on one standalone MISOL vane; the best (run 4b) is
+shown. Resistance was measured across the black–green pair. The vane started
+at compass south and turned clockwise as viewed from above (S → SW → W).
+
+| Target vane bearing | Measured (kΩ) | Expected with −90° offset (kΩ) |
+| --- | ---: | ---: |
+| S | 120.100 | W: 120 |
+| SW | 64.600 | NW: 64.9 |
+| W | 32.870 | N: 33 |
+| NW | 8.150 | NE: 8.2 |
+| N | 1.002 | E: 1 |
+| NE | 2.203 | SE: 2.2 |
+| E | 3.924 | S: 3.9 |
+| SE | 14.080 | SW: 16 |
+
+The first seven readings are within 0.7 % of the expected values, supporting
+a 90° mounting offset (`--offset -90`). The last reading matches nominal
+WSW (14.12 kΩ), 22.5° clockwise from the expected SW (16 kΩ). No return-to-start
+reading was recorded, so the heading map remains provisional.
 
 ## The DFR0553 board
 
@@ -342,8 +387,9 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Claim | Basis | Status |
 | --- | --- | --- |
 | Resistance table for Argent 80422 / SparkFun SEN-15901 | Datasheets; `test_nominal_table_matches_argent_published_voltages` | Published |
-| MISOL WH-SP-WD uses the same resistances | Other projects, housing photos | **Assumption, needs measurement** |
+| MISOL WH-SP-WD uses the same resistances | [Bench resistance sweep](#bench-resistance-sweep) | Best clockwise sweep: 7 of 8 readings within 0.7 % of expected values with a 90° offset; heading map provisional |
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
+| DFR0553 responds at the default I²C address `0x48` | `sudo i2cdetect -y 1` on a Raspberry Pi 3 Model B | Confirmed on bus 1; does not verify analogue conversions |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
@@ -356,7 +402,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Calibration detects a mislabelled position | — | **Not possible with ratio checks; verify headings by hand** |
 | Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested, not on a Pi |
 | Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
-| Standalone MISOL vane's RJ11 pinout | — | **Unknown, find with a meter** |
+| Standalone MISOL vane's RJ11 pinout | [Bench resistance sweep](#bench-resistance-sweep) | **Measured on one unit:** black–green varies with rotation; the other five pairs showed no continuity |
 | 100 nF capacitor helps on long cables | — | Untested; cutoff about 330 Hz, so it does not filter 50/60 Hz |
 
 ## Why the Python driver is not imported directly

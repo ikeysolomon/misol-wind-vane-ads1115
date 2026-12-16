@@ -4,8 +4,9 @@ Read the wind direction from a standalone **MISOL MS-WH-SP-WD** wind vane (the
 vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 16-bit ADC** (DFR0553) on a **Raspberry Pi**, in Python.
 
-> **Status: proposed design, not yet measured on hardware.** The direction
-> table uses the resistances published for the Argent 80422 and SparkFun
+> **Status: I²C detection confirmed; analogue readings and vane decoding not yet verified on hardware.**
+> A Raspberry Pi 3 Model B detected the DFR0553 at `0x48` on bus 1.
+> The direction table uses the resistances published for the Argent 80422 and SparkFun
 > SEN-15901 vanes. Other projects associate the same table with the MISOL
 > WH-SP-WD, and the housing looks the same, but MISOL publishes no electrical
 > data. **That the MISOL vane has identical internals is an assumption** until a
@@ -78,6 +79,12 @@ misol-vane table                       # expected voltages, no hardware needed
 misol-vane read --supply-channel 1     # needs the A1 jumper; without it, omit the flag (assumes 3.3 V)
 misol-vane read --json --count 10 --offset 0
 ```
+
+The DFR0553 has a physical **ADDR** switch: `0x48` is the default, and
+`0x49` is optional (for example, to avoid an address conflict). To change it,
+power off the board, move the switch, then power it back on and rerun
+`i2cdetect -y 1`. If the scan shows `49`, pass `--address 0x49` to both
+`read` and `calibrate`, for example `misol-vane read --address 0x49 --supply-channel 1`.
 
 `--offset` corrects for a vane that isn't mounted pointing north (in degrees,
 added to the reading). If your vane's resistors are off nominal, record your own
