@@ -350,6 +350,17 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Hardware validation
 
+On 16 December 2026, a Raspberry Pi 3 Model B polled A0 with the MISOL vane
+connected, using the DFR0553 at `0x48` on I²C bus 1. Ten single-shot
+conversions, taken one second apart at a ±4.096 V full-scale setting, ranged
+from **3.0700 to 3.0738 V** (3.8 mV spread). In a follow-up poll during manual
+rotation, 30 readings taken two seconds apart ranged from **0.4209 to 3.1726 V**
+(2.7518 V span). Both polls used direct register access to single-ended A0, not
+`misol-vane read`. The spinning test confirms that the ADC signal responds
+across a wide range, but readings were not synchronized to known headings and
+do not verify the compass mapping. Neither poll compared the voltage against a
+multimeter.
+
 The code and the simulated tests can't settle three things; only physical
 testing can:
 
@@ -389,7 +400,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Resistance table for Argent 80422 / SparkFun SEN-15901 | Datasheets; `test_nominal_table_matches_argent_published_voltages` | Published |
 | MISOL WH-SP-WD uses the same resistances | [Bench resistance sweep](#bench-resistance-sweep) | Best clockwise sweep: 7 of 8 readings within 0.7 % of expected values with a 90° offset; heading map provisional |
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
-| DFR0553 responds at the default I²C address `0x48` | `sudo i2cdetect -y 1` on a Raspberry Pi 3 Model B | Confirmed on bus 1; does not verify analogue conversions |
+| DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](#hardware-validation) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
