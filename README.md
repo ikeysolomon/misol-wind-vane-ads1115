@@ -126,7 +126,9 @@ warns that the inferred positions may be wrong and suggests recalibrating with
 Calibration needs a compass to find each heading and a means of blowing air
 (a fan, or a hair dryer on cold) to set it. Keep the housing fixed in its
 installed orientation; no particular mounting direction is required. A vane
-points into the wind, so blow from the heading the prompt asks for. The
+points into the wind, so each prompt asks you to simulate a gust of wind
+from a direction (for example the south); blow from that side, press Enter,
+and the median reading is saved as that point's calibration value. The
 calibrated table already accounts for the installed orientation, so omit
 `--offset` unless correcting for a later rotation. When the table is
 written, it prints the `misol-vane read --table …` command to use, including

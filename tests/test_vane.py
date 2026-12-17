@@ -810,7 +810,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
     assert len(table.entries) == 16
     text = cal_out.getvalue()
     assert text.index("compass") < text.index("0.0 deg ratio")
-    assert "means of blowing air" in text
+    assert "simulate a gust of wind" in text
     assert "by hand" not in text
     rows = [line for line in text.splitlines() if line.startswith("|") and " deg |" in line]
     assert len(rows) == 16
