@@ -280,7 +280,8 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
-  to point the vane at each mark and takes `--samples` readings (default 16)
+  to simulate a gust of wind from each direction (for example "Simulate a
+  gust of wind from the south") and takes `--samples` readings (default 16)
   at each. Either mode writes all 16 headings:
   - **default:** measures the 8 main marks (N, NE, E, SE, S, SW, W, NW) and
     infers the 8 in-between ones (NNE, ENE, ESE, SSE, SSW, WSW, WNW, NNW);

@@ -238,15 +238,13 @@ def _write_replacing(path: Path, text: str) -> None:
 CALIBRATION_INSTRUCTIONS = """\
 Calibrating {positions}, {samples} readings at each.{inferred}
 
-You will need:
-  - a compass to find each heading;
-  - a means of blowing air, such as a fan or a hair dryer on cold, to set
-    each heading.
+For each point I will ask you to simulate a gust of wind from that direction.
+Use a compass to find the direction, then blow air (a fan, or a hair dryer on
+cold) at the vane from that side. Keep the air steady, then press Enter: I
+read the vane and save that reading as the value for that point.
 
 Keep the housing fixed in its installed orientation throughout calibration;
 no particular mounting direction is required.
-A vane points into the wind, so to set a heading, blow from that direction
-towards the vane. Keep the airflow steady until its ratio prints.
 Work round in order: the checks can't detect a position recorded at the
 wrong mark. If the table is rejected as too noisy, use a steadier, gentler
 airflow and calibrate again.
@@ -302,6 +300,13 @@ def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> 
     return far
 
 
+_WORDS = {"N": "north", "E": "east", "S": "south", "W": "west"}
+
+
+def _direction_name(heading: float) -> str:
+    return "-".join(_WORDS[letter] for letter in compass_point(heading))
+
+
 def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
     # Ratios are captured against the real hardware, so the pull-up value only
     # matters for the out-of-range warning below.
@@ -320,7 +325,8 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
     out.flush()
     measurements = []
     for heading in headings:
-        input_fn(f"Turn the vane to {compass_point(heading)} ({heading:g} deg), hold it, press Enter: ")
+        input_fn(f"Simulate a gust of wind from the {_direction_name(heading)} ({heading:g} deg). "
+            "Keep it steady and press Enter: ")
         ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
         mid = median(ratios)
         expected, fault = vane.table.match(mid)
