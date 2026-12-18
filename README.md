@@ -4,19 +4,9 @@ Read the wind direction from a standalone **MISOL MS-WH-SP-WD** wind vane (the
 vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 16-bit ADC** (DFR0553) on a **Raspberry Pi**, in Python.
 
-> **Status: I²C detection and live A0 conversions confirmed.**
-> A Raspberry Pi 3 Model B made direct A0 reads of the connected vane through
-> the DFR0553 at `0x48` on bus 1. Running the installed package on a Pi,
-> voltage accuracy and end-to-end heading decoding remain unverified.
-> [Hardware validation](docs/hardware.md#hardware-validation).
-> The direction table uses the resistances published for the Argent 80422 and SparkFun
-> SEN-15901 vanes. Other projects associate the same table with the MISOL
-> WH-SP-WD, and the housing looks the same, but MISOL publishes no electrical
-> data. **That the MISOL vane has identical internals is an assumption** until a
-> physical vane has been measured; [docs/hardware.md](docs/hardware.md#where-the-table-comes-from)
-> lists the sources and the check to run. The board wiring follows the DFR0553
-> schematic. Before you power anything, find the vane's RJ11 pair with a
-> multimeter. [What is and isn't verified](docs/hardware.md#evidence-status).
+> **Status: I²C detection and live A0 conversions confirmed; heading decoding is
+> not yet validated.** The direction table remains an assumption for the MISOL
+> vane. See the [evidence table](docs/hardware.md#evidence-status).
 
 ## How it works
 
@@ -49,7 +39,8 @@ pull-ups), so the ADS1115 runs from whatever powers the board
 - **Recommended:** jumper A1's signal pin to its `+` pin so the code measures
   the actual supply voltage on every reading (`--supply-channel 1`). The
   diagrams and examples assume this wiring. Without it the code assumes the
-  supply, and an error of more than about **1.35 %** can make SW read as WSW.
+  supply. The global **1.35 %** tolerance is limited by N/WNW; separately, a
+  3.25 V assumed-3.3 V rail makes SW read as WSW.
 
 The code and diagrams default to 4.7 kΩ: it increases the smallest separation
 between positions to 53 mV at 3.3 V. The trade-offs are higher divider current
@@ -99,48 +90,11 @@ misol-vane calibrate --output vane.json   # prompts you to turn the vane to N, N
 misol-vane read --table vane.json
 ```
 
-Calibration has two modes. Both write a table with all 16 headings:
-
-| Mode | Command | Measured | Inferred | Use when |
-| --- | --- | --- | --- | --- |
-| Default | `misol-vane calibrate --output vane.json` | 8: N, NE, E, SE, S, SW, W, NW | 8: NNE, ENE, ESE, SSE, SSW, WSW, WNW, NNW | Your vane is close to the published values (no deviation warning) |
-| All positions | `misol-vane calibrate --output vane.json --all-positions` | All 16 | None | The deviation warning appears, or you can hold the vane steady at every in-between position |
-
-In the default mode, calibration asks for only the 8 main marks.
-Between two marks the magnet closes both neighbouring switches, so the
-in-between positions (NNE, ENE, …) are those two resistors in parallel.
-Calibration calculates them from the 8 measured marks and labels them
-`inferred` in the results table. Before inferring, it estimates any scale error in the readings,
-for example from an assumed supply voltage that is slightly off, by fitting the
-8 marks to the nominal table. This assumes your vane's resistors are within a
-few percent of nominal. With `--all-positions` nothing is inferred: it asks for
-all 16 marks in order and stores the measured ratio for each.
-
-After a successful calibration it prints a results table: for each of the 16
-headings, whether it was measured or inferred, the published ratio (nominal
-resistance with your pull-up), your ratio, and the deviation in ratio and
-percent. If any measured mark is more than 7 % from its published ratio, it
-warns that the inferred positions may be wrong and suggests recalibrating with
-`--all-positions`.
-
-Calibration needs a compass to find each heading and a means of blowing air
-(a fan, or a hair dryer on cold) to set it. Keep the housing fixed in its
-installed orientation; no particular mounting direction is required. A vane
-points into the wind, so blow from the heading the prompt asks for. The
-calibrated table already accounts for the installed orientation, so omit
-`--offset` unless correcting for a later rotation. When the table is
-written, it prints the `misol-vane read --table …` command to use, including
-any non-default wiring options such as `--supply-channel`.
-
-If `--output` is a symlink, calibration checks that it can create a file in
-the target directory before prompting for any positions.
-
-Calibration refuses to write a table in which two neighbouring positions are
-too close together, or too noisy, to tell apart reliably, or in which the
-outermost positions drift towards the short or open fault thresholds. It
-**can't detect a mislabelled position** (for example recording E when asked for
-NE), so check a few known marks with `misol-vane read --table vane.json`
-afterwards ([details](docs/hardware.md#calibration-and-mounting)).
+The default calibration measures the eight primary marks and infers the
+in-between positions; use `--all-positions` to measure all 16. Calibration
+checks separation, noise and fault margins, but cannot detect a mislabelled
+position. See [Calibration and mounting](docs/hardware.md#calibration-and-mounting)
+for the modes, method, checks and mounting procedure.
 
 From Python:
 
@@ -164,7 +118,7 @@ method still returns only the heading (or `None`) for compatibility.
 wrong is different: a NaN or infinite voltage, or a supply channel at 0.1 V or
 below, raises `RuntimeError`. It is never decoded as a direction.
 
-The package needs Python 3.9 or newer and `smbus2`, which is installed
+The package needs Python 3.11 or newer and `smbus2`, which is installed
 automatically on Linux. Both are pure Python (smbus2 ships only a
 `py2.py3-none-any` wheel), so nothing is compiled and there is no NumPy. It
 should therefore install on 32-bit and 64-bit Raspberry Pi OS alike; CI runs it
@@ -182,7 +136,7 @@ fail on real hardware.
 
 | Path | Contents |
 | --- | --- |
-| `vendor/DFRobot_ADS1115/` | DFRobot's upstream library, unmodified: the starting point of this repo, kept for reference |
+| `vendor/` | Link to the pinned DFRobot upstream source used as the register-map reference |
 | `misol_vane/` | Python ADS1115 driver, vane decoder and the `misol-vane` CLI |
 | `docs/wiring/` | SVG diagrams, generated by `python tools/make_diagrams.py` |
 | `docs/hardware.md` | Electrical notes, finding the vane pair, calibration |
@@ -197,7 +151,7 @@ python -m pytest
 python tools/make_diagrams.py   # after changing the vane table or the diagram code
 ```
 
-CI runs the tests on Python 3.9, 3.11 and 3.13 and checks that the committed
+CI runs the tests on Python 3.11 and 3.13 and checks that the committed
 SVGs match the generator. The tests use
 a simulated I²C bus and simulated voltages: they check the register protocol and
 the decoding maths, not the real board's analogue behaviour. See
@@ -221,4 +175,4 @@ Thanks for helping improve the project!
 
 ## Licence
 
-MIT. `vendor/DFRobot_ADS1115` is © DFRobot, also under the MIT licence.
+MIT. The linked DFRobot source is © DFRobot, also under the MIT licence.

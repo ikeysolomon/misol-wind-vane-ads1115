@@ -207,9 +207,11 @@ What follows from that:
 
 The decoder works on the ratio `V(A0) / V(supply)`. Without supply sensing, the
 code assumes 3.3 V, and every ratio is off by the supply's relative error. The
-nominal table with 4.7 kΩ tolerates **1.35 %**, limited by SW (0.773) and
-WSW (0.750). A 3.26 V rail (1.21 % low) still decodes SW, but a 3.25 V rail
-(1.52 % low) reads SW as WSW (`test_supply_tolerance_example`). Jumpering the A1 port's signal pin
+nominal table with 4.7 kΩ tolerates **1.35 %**, limited by N (0.875) and
+WNW (0.900), whose ratio gap is 0.0243. A 3.26 V rail (1.21 % low) still
+decodes SW, but a 3.25 V rail (1.52 % low) reads SW as WSW
+(`test_supply_tolerance_example`). The SW/WSW pair alone has a 1.47 %
+tolerance; it is not the table's limiting pair. Jumpering the A1 port's signal pin
 to its `+` pin (recommended) lets the code measure the rail on every reading
 (`--supply-channel 1`), which removes this error. The two channels are
 converted one after the other (about 8 ms apart at 128 SPS), so ripple between
@@ -286,6 +288,15 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
   On success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
+- Calibration needs a compass and a means of blowing air, such as a fan or a
+  hair dryer on cold. A vane points into the wind, so blow from the requested
+  heading.
+- If `--output` is a symlink, calibration verifies that the target directory
+  is writable before prompting for positions.
+- Both modes print a results table with all 16 headings, whether each ratio was
+  measured or inferred, the published ratio, the calibrated ratio and the
+  deviation. A measured mark more than 7 % from its published ratio produces a
+  warning recommending `--all-positions`.
 - **Inferred positions.** Between two marks the magnet closes both switches,
   so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
   NNE). With `ratio = gain × R / (R + pull-up)` that gives
@@ -422,17 +433,17 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Driver register protocol | TI datasheet; `tests/test_ads1115.py` (simulated bus) | Tested in simulation only |
 | Calibration median, separation, noise and fault-margin checks | `tests/test_vane.py` | Tested |
 | Calibration detects a mislabelled position | — | **Not possible with ratio checks; verify headings by hand** |
-| Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested in CI; running the installed package on a Pi is unverified |
+| Python package on Python 3.11 / 3.13 | CI (x86-64 runners) | Tested in CI; running the installed package on a Pi is unverified |
 | Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
 | Standalone MISOL vane's RJ11 pinout | [Bench resistance sweep](#bench-resistance-sweep) | **Measured on one unit:** black–green varies with rotation; the other five pairs showed no continuity |
 | 100 nF capacitor helps on long cables | — | Untested; cutoff about 330 Hz, so it does not filter 50/60 Hz |
 
 ## Why the Python driver is not imported directly
 
-`vendor/DFRobot_ADS1115` keeps DFRobot's upstream code unchanged, for reference.
-This repo reimplements the driver
+[DFRobot/DFRobot_ADS1115 at `6d3df78d29693bf9e245a223afe0443406bd2980`](https://github.com/DFRobot/DFRobot_ADS1115/tree/6d3df78d29693bf9e245a223afe0443406bd2980)
+is the pinned upstream reference. This repo reimplements the driver
 (`misol_vane/ads1115.py`), because the upstream `python/raspberrypi` module
-(`DFRobot_ADS1115.py`; line numbers are for the vendored copy):
+(`DFRobot_ADS1115.py`; line numbers refer to that commit):
 
 - opens `smbus.SMBus(1)` when imported (line 16), so importing it fails on a PC
   or in CI, and bus 1 is hard-coded;

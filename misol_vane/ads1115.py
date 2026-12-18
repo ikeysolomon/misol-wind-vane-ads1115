@@ -1,8 +1,8 @@
 """ADS1115 driver for the DFRobot Gravity I2C ADS1115 (DFR0553).
 
-The register map and constants follow DFRobot's Raspberry Pi driver in
-``vendor/DFRobot_ADS1115/python/raspberrypi/DFRobot_ADS1115.py``. Differences
-from that driver:
+The register map and constants follow DFRobot's Raspberry Pi driver at
+commit ``6d3df78d29693bf9e245a223afe0443406bd2980``. Differences from that
+driver:
 
 - the I2C bus is opened by the instance, not at import time, and can be injected;
 - state is per instance instead of module globals, so two boards (0x48 and 0x49)
