@@ -1,5 +1,6 @@
 import os
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -130,10 +131,12 @@ exec "$MOCK_SYSTEM_LN" "$@"
     elif i2c_available:
         i2c_device = Path("/dev/null")
     tty_device = tmp_path / "tty"
+    terminal_socket = None
     if tty_available:
         tty_device.write_text("connected\n")
     elif tty_unopenable:
-        tty_device = tmp_path
+        terminal_socket = socket.socket(socket.AF_UNIX)
+        terminal_socket.bind(str(tty_device))
 
     env = os.environ.copy()
     env.update(
@@ -157,15 +160,19 @@ exec "$MOCK_SYSTEM_LN" "$@"
         }
     )
     command = ["bash", "-s", "--", *args] if piped else ["bash", str(INSTALLER), *args]
-    result = subprocess.run(
-        command,
-        cwd=ROOT,
-        env=env,
-        input=INSTALLER.read_text() if piped else None,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=env,
+            input=INSTALLER.read_text() if piped else None,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    finally:
+        if terminal_socket is not None:
+            terminal_socket.close()
     log = calls.read_text() if calls.exists() else ""
     return result, log, bindir / "misol-vane"
 

@@ -17,10 +17,7 @@ jobs:
       - name: Shell syntax
         run: bash -n scripts/install-linux.sh
       - name: ShellCheck
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
-          shellcheck scripts/install-linux.sh
+        run: shellcheck scripts/install-linux.sh
 
   python:
     runs-on: ubuntu-latest
