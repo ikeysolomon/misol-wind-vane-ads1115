@@ -81,13 +81,15 @@ virtual environment and links the command into `~/.local/bin`:
 
 ```sh
 curl -fsSLo /tmp/misol-vane-install.sh \
-  https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/main/scripts/install-linux.sh
-sed -n '1,240p' /tmp/misol-vane-install.sh  # review the downloaded root-level commands
+  https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.0/scripts/install-linux.sh
+cat /tmp/misol-vane-install.sh             # review the downloaded root-level commands
 bash /tmp/misol-vane-install.sh --setup
 ```
 
 The installer also works if piped, because guided setup reads from `/dev/tty`
-rather than the script's stdin. Omit `--setup` to install only. If `/dev/i2c-1`
+rather than the script's stdin. It installs the `v0.2.0` tag by default; set
+`MISOL_VANE_REPOSITORY_REF` to choose another reviewed tag or branch. Omit
+`--setup` to install only. If `/dev/i2c-1`
 is not available yet, the
 installer leaves the completed installation intact, does not reboot
 automatically, and prints the command to run after reboot. It refuses to update
