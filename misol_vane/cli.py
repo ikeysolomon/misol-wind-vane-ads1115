@@ -111,10 +111,12 @@ def default_calibration_path() -> Path:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="misol-vane", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="misol-vane", description=__doc__, allow_abbrev=False
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    hw = argparse.ArgumentParser(add_help=False)
+    hw = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     hw.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
     hw.add_argument(
         "--address",
@@ -128,13 +130,15 @@ def build_parser() -> argparse.ArgumentParser:
     hw.add_argument("--supply-channel", type=int, choices=range(4),
                     help="input tied to the divider supply, measured on every read")
 
-    divider = argparse.ArgumentParser(add_help=False)
+    divider = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     divider.add_argument("--supply-voltage", type=_positive_float, default=3.3,
                          help="divider supply when --supply-channel isn't used (default 3.3)")
     divider.add_argument("--pullup", type=_positive_float,
                          help=f"pull-up resistor in ohms (default {DEFAULT_PULLUP_OHMS:g})")
 
-    read = sub.add_parser("read", parents=[hw, divider], help="print vane readings")
+    read = sub.add_parser(
+        "read", parents=[hw, divider], help="print vane readings", allow_abbrev=False
+    )
     read.add_argument("--offset", type=_finite_float, default=0.0,
                       help="degrees added to every heading to correct the mounting")
     read.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
@@ -146,9 +150,19 @@ def build_parser() -> argparse.ArgumentParser:
                       help="number of readings (0 = forever)")
     read.add_argument("--json", action="store_true", help="print one JSON object per reading")
 
-    sub.add_parser("table", parents=[divider], help="print expected voltages for the nominal table")
+    sub.add_parser(
+        "table",
+        parents=[divider],
+        help="print expected voltages for the nominal table",
+        allow_abbrev=False,
+    )
 
-    cal = sub.add_parser("calibrate", parents=[hw, divider], help="record a table for your vane")
+    cal = sub.add_parser(
+        "calibrate",
+        parents=[hw, divider],
+        help="record a table for your vane",
+        allow_abbrev=False,
+    )
     cal.add_argument("--output", type=Path, required=True, help="where to write the JSON table")
     cal.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
                      help=f"readings per position; at least {MIN_CALIBRATION_SAMPLES}, "
@@ -163,6 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
     setup = sub.add_parser(
         "setup", parents=[divider],
         help="detect the ADS1115, calibrate it, and install the driver calibration",
+        allow_abbrev=False,
     )
     setup.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
     setup.add_argument("--channel", type=int, default=0, choices=range(4),
@@ -253,6 +268,8 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         ("address", "i2c_address", int),
         ("channel", "vane_channel", int),
         ("supply_channel", "supply_sensing_channel", lambda value: value),
+        ("full_scale", "full_scale", float),
+        ("supply_voltage", "supply_voltage", float),
     )
     for attribute, key, convert in settings:
         if key in metadata and not _option_supplied(argv, "--" + attribute.replace("_", "-")):
@@ -275,6 +292,12 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         return False
     if args.supply_channel is not None and args.supply_channel not in range(4):
         err.write(f"Can't use table {table_path}: supply_sensing_channel must be A0-A3 or null\n")
+        return False
+    if args.full_scale not in GAINS:
+        err.write(f"Can't use table {table_path}: full_scale is not supported\n")
+        return False
+    if not math.isfinite(args.supply_voltage) or args.supply_voltage <= 0:
+        err.write(f"Can't use table {table_path}: supply_voltage must be finite and positive\n")
         return False
     args._loaded_table = table
     args._table_path = table_path
@@ -357,6 +380,8 @@ def _calibration_metadata(args: argparse.Namespace) -> dict:
         "vane_channel": args.channel,
         "pullup_resistor_ohms": _pullup(args),
         "supply_sensing_channel": args.supply_channel,
+        "full_scale": args.full_scale,
+        "supply_voltage": args.supply_voltage,
         "samples_per_position": args.samples,
         "positions_measured": 16 if all_positions else 8,
         "positions_inferred": 0 if all_positions else 8,
@@ -458,7 +483,7 @@ def _confirm_setup_calibration(
     input_fn: Callable[[str], str],
 ) -> bool:
     vane = _make_vane(args, adc, table)
-    for heading in (0.0, 90.0, 225.0):
+    for heading in (0.0, 90.0, 247.5):
         input_fn(
             f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
             "then press Enter: "
@@ -621,6 +646,8 @@ def cmd_setup(
     for number, ohms in enumerate(PULLUP_CHOICES_OHMS, 1):
         default = " (default)" if ohms == DEFAULT_PULLUP_OHMS else ""
         out.write(f"  {number}. {ohms / 1000:g} kOhm{default}\n")
+    custom_choice = len(PULLUP_CHOICES_OHMS) + 1
+    out.write(f"  {custom_choice}. Custom value\n")
     while True:
         selection = input_fn("Pull-up resistor number [2]: ").strip()
         if not selection:
@@ -634,7 +661,21 @@ def cmd_setup(
             args.pullup = PULLUP_CHOICES_OHMS[choice - 1]
             out.write(f"Using pull-up {args.pullup / 1000:g} kOhm in calibration calculations.\n")
             break
-        out.write(f"Choose a number from 1 to {len(PULLUP_CHOICES_OHMS)}.\n")
+        if choice == custom_choice:
+            custom = input_fn("Pull-up resistor value in kOhm: ").strip()
+            try:
+                kohms = float(custom)
+            except ValueError:
+                kohms = 0.0
+            if math.isfinite(kohms) and kohms > 0:
+                args.pullup = kohms * 1000.0
+                out.write(
+                    f"Using pull-up {args.pullup / 1000:g} kOhm in calibration calculations.\n"
+                )
+                break
+            out.write("Enter a finite pull-up value greater than 0 kOhm.\n")
+            continue
+        out.write(f"Choose a number from 1 to {custom_choice}.\n")
 
     out.write(f"\nWhich ADS1115 channel carries the supply-sense jumper? "
               f"(A{args.channel} is the vane input)\n")

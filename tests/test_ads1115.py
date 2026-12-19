@@ -42,17 +42,25 @@ def test_scan_i2c_addresses_reports_only_responding_devices(monkeypatch):
     class ScanBus:
         def __init__(self):
             self.closed = False
+            self.reads = []
 
         def write_quick(self, address):
-            if address not in (0x40, 0x49):
+            if address not in (0x40,):
                 raise OSError("no device")
+
+        def read_byte(self, address):
+            self.reads.append(address)
+            if address not in (0x52,):
+                raise OSError("no device")
+            return 0
 
         def close(self):
             self.closed = True
 
     bus = ScanBus()
     monkeypatch.setattr(ads1115, "open_bus", lambda number: bus)
-    assert ads1115.scan_i2c_addresses(1) == [0x40, 0x49]
+    assert ads1115.scan_i2c_addresses(1) == [0x40, 0x52]
+    assert 0x52 in bus.reads
     assert bus.closed
 
 

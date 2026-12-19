@@ -59,6 +59,8 @@ MAX_I2C_ADDRESS = 0x77
 class I2CBus(Protocol):
     def write_quick(self, address: int) -> None: ...
 
+    def read_byte(self, address: int) -> int: ...
+
     def write_i2c_block_data(self, address: int, register: int, data: list) -> None: ...
 
     def read_i2c_block_data(self, address: int, register: int, length: int) -> list: ...
@@ -86,7 +88,12 @@ def scan_i2c_addresses(bus_number: int) -> List[int]:
     try:
         for address in range(MIN_I2C_ADDRESS, MAX_I2C_ADDRESS + 1):
             try:
-                bus.write_quick(address)
+                # Match i2cdetect: read probes avoid disturbing EEPROM-like
+                # devices in the reserved ranges.
+                if 0x30 <= address <= 0x37 or 0x50 <= address <= 0x5F:
+                    bus.read_byte(address)
+                else:
+                    bus.write_quick(address)
             except OSError:
                 continue
             found.append(address)

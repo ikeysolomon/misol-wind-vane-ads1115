@@ -114,7 +114,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         if "Supply-sense jumper channel" in prompt:
             return "1"
         if "Verification:" in prompt:
-            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 225.0
+            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 247.5
             return ""
         if "Install the calibration?" in prompt:
             return "yes"
@@ -124,7 +124,8 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     adc = FakeADC({0: lambda: vane_voltage(heading, pullup=10_000), 1: 3.3})
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--samples", "2", "--supply-channel", "1"],
+        ["setup", "--samples", "2", "--supply-channel", "1",
+         "--full-scale", "6.144", "--supply-voltage", "3.25"],
         adc_factory=lambda args: adc,
         address_scanner=lambda bus: [0x52],
         input_fn=answer,
@@ -147,6 +148,8 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert metadata["vane_channel"] == 0
     assert metadata["pullup_resistor_ohms"] == 10_000
     assert metadata["supply_sensing_channel"] == 1
+    assert metadata["full_scale"] == 6.144
+    assert metadata["supply_voltage"] == 3.25
     assert metadata["samples_per_position"] == 2
     assert metadata["positions_measured"] == 8
     assert metadata["positions_inferred"] == 8
@@ -158,7 +161,8 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
 
     def read_adc(args):
         read_settings.update(bus=args.bus, address=args.address, channel=args.channel,
-                             supply_channel=args.supply_channel)
+                             supply_channel=args.supply_channel, full_scale=args.full_scale,
+                             supply_voltage=args.supply_voltage)
         return FakeADC({0: vane_voltage(0.0, pullup=10_000), 1: 3.3})
 
     assert cli.main(
@@ -167,7 +171,10 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         out=read_out,
         err=read_err,
     ) == 0
-    assert read_settings == {"bus": 1, "address": 0x52, "channel": 0, "supply_channel": 1}
+    assert read_settings == {
+        "bus": 1, "address": 0x52, "channel": 0, "supply_channel": 1,
+        "full_scale": 6.144, "supply_voltage": 3.25,
+    }
     assert f"Using installed calibration {installed}" in read_err.getvalue()
 
 
@@ -186,7 +193,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
         if "Supply-sense jumper channel" in prompt:
             return "1"
         if "Verification:" in prompt:
-            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 225.0
+            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 247.5
             return ""
         if "Install the calibration?" in prompt:
             return "no"
@@ -287,6 +294,27 @@ def test_cli_setup_rejects_an_address_not_found_by_the_scan():
     )
     assert code == 1
     assert "0x48 did not answer" in err.getvalue()
+
+
+def test_cli_setup_accepts_a_custom_pullup(tmp_path):
+    args = cli.build_parser().parse_args(["setup", "--output", str(tmp_path / "vane.json")])
+    answers = iter(["yes", "", "5", "5.6", "1"])
+    assert cli.cmd_setup(
+        args,
+        io.StringIO(),
+        lambda prompt: next(answers),
+        lambda bus: [0x52],
+        io.StringIO(),
+    )
+    assert args.pullup == 5_600
+    assert args.supply_channel == 1
+
+
+def test_cli_rejects_abbreviated_hardware_options(capsys):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["read", "--addr", "0x49"], out=io.StringIO())
+    assert exited.value.code == 2
+    assert "unrecognized arguments: --addr" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("heading, _", NOMINAL_RESISTANCES)
