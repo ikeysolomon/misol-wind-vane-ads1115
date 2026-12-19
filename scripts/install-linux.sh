@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPOSITORY_URL="${MISOL_VANE_REPOSITORY_URL:-https://github.com/ikeysolomon/misol-wind-vane-ads1115.git}"
-REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.5}"
+REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.6}"
 SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
 VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
@@ -25,7 +25,7 @@ Options:
 
 Environment overrides:
   MISOL_VANE_SOURCE_DIR  Source checkout destination
-  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.5)
+  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.6)
   MISOL_VANE_VENV_DIR    Virtual environment destination
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
   MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
@@ -78,12 +78,16 @@ if [[ ! "$I2C_BUS" =~ ^[0-9]+$ ]]; then
 fi
 
 if [[ -e "$SOURCE_DIR" ]]; then
-    if [[ ! -d "$SOURCE_DIR/.git" ]]; then
+    if [[ ! -d "$SOURCE_DIR/.git" && ! -f "$SOURCE_DIR/.git" ]]; then
         echo "Source destination exists but is not a Git checkout: $SOURCE_DIR" >&2
         exit 1
     fi
     if ! command -v git >/dev/null 2>&1; then
         echo "git is required to verify the existing checkout at $SOURCE_DIR." >&2
+        exit 1
+    fi
+    if ! git -C "$SOURCE_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+        echo "Source destination is not a valid Git checkout: $SOURCE_DIR" >&2
         exit 1
     fi
     if ! existing_remote="$(git -C "$SOURCE_DIR" remote get-url origin 2>/dev/null)"; then
@@ -139,7 +143,7 @@ else
     echo "raspi-config is unavailable; enable I2C using this host's normal method."
 fi
 
-if [[ -d "$SOURCE_DIR/.git" ]]; then
+if [[ -d "$SOURCE_DIR/.git" || -f "$SOURCE_DIR/.git" ]]; then
     git -C "$SOURCE_DIR" fetch --force origin "$REPOSITORY_REF"
     git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
 elif [[ -e "$SOURCE_DIR" ]]; then

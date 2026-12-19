@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.6
+
+- Added Linux installer support for linked Git worktrees whose `.git` entry
+  is a file rather than a directory.
+
 ## 0.2.5
 
 - Moved existing-checkout and origin validation before apt, I2C group and
