@@ -466,6 +466,12 @@ rebuilt and reinstalled v0.1.0, and left an executable
 completed with no faults at 1.91563–1.91600 V. This validates the installer and
 post-install CLI path; it still does not validate the interactive guided setup.
 
+An immediate second run of the tagged installer with `--setup` skipped apt,
+Git fetch and pip work and entered the custom installer prompt. The test
+answered `n` to the first question, so setup exited intentionally before any
+hardware calibration. This validates the installed-state fast path and prompt
+launch, but not the rest of guided setup.
+
 The code and the simulated tests can't settle three things; only physical
 testing can:
 
@@ -516,6 +522,7 @@ be repeated and recorded. Guided setup remains unvalidated on the Pi.
 | DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](#hardware-validation) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
 | Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
 | v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised |
+| v0.1.0 installed-state `--setup` fast path launches on Pi 3B+ | 19 Dec 2026 immediate second installer invocation; answered `n` at first setup question | **Prompt launch confirmed:** no apt/fetch/pip work before prompt; remaining calibration flow not exercised |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |

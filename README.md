@@ -155,6 +155,9 @@ the configured MISOL wind-vane repository.
 The installer updates a verified existing checkout rather than blindly using
 an unrelated Git repository. It links the installed command into
 `~/.local/bin`; add that directory to your shell profile if needed.
+Once the source commit and installed package match, later `--setup` runs use an
+installed-state fast path and launch the wizard immediately without repeating
+apt, Git fetch or package installation work.
 
 To install the prerequisites explicitly and perform each step yourself:
 
