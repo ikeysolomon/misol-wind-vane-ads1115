@@ -73,6 +73,10 @@ class ADS1115Error(RuntimeError):
     """The ADC reader is unavailable, times out or detects a clipped input."""
 
 
+class ADS1115TimeoutError(ADS1115Error):
+    """An ADS1115 conversion did not finish before its deadline."""
+
+
 def open_bus(bus_number: int) -> I2CBus:
     """Open an SMBus using smbus2 or the Raspberry Pi OS smbus package."""
     try:
@@ -206,7 +210,7 @@ class ADS1115:
         while True:
             status = bus.read_i2c_block_data(self.address, REG_CONFIG, 2)
             if self._monotonic() >= deadline:
-                raise ADS1115Error(f"ADS1115 at 0x{self.address:02x} did not finish a conversion")
+                raise ADS1115TimeoutError(f"ADS1115 at 0x{self.address:02x} did not finish a conversion")
             if status[0] & 0x80:
                 break
             self._sleep(0.001)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4
+
+- Add optional bounded CLI read retries for I²C errors and ADS1115 conversion
+  timeouts, separate from the supply-fault retry budget.
+- Retry a complete calibration or verification position up to twice after a
+  supply fault, discarding the partial sample window.
+
 ## 0.2.3
 
 - Add optional bounded retries for transient supply faults during CLI reads.

@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
 from . import setup_display
-from .ads1115 import ADS1115Error, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS, scan_i2c_addresses
-from .cli_config import build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
+from .ads1115 import ADS1115Error, ADS1115TimeoutError, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS, scan_i2c_addresses
+from .cli_config import SupplyFaultError, build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
 from .setup_workflow import (
     check_setup_connection,
     cmd_calibrate,
@@ -33,11 +33,7 @@ from .vane import (
 REFERENCE_SUPPLY_MIN_VOLTS = 2.9
 REFERENCE_SUPPLY_MAX_VOLTS = 3.6
 REFERENCE_SUPPLY_VOLTS = 3.3
-SUPPLY_RETRY_DELAY_SECONDS = 0.1
-
-
-class _SupplyFaultError(ADS1115Error):
-    pass
+READ_RETRY_DELAY_SECONDS = 0.1
 
 
 class _SupplyCheckedADC:
@@ -57,11 +53,11 @@ class _SupplyCheckedADC:
             try:
                 voltage = finite_number(voltage, f"A{channel} supply")
             except ValueError as error:
-                raise _SupplyFaultError(
+                raise SupplyFaultError(
                     f"A{channel} supply must read {expected}; check the supply jumper and voltage."
                 ) from error
             if not self.minimum <= voltage <= self.maximum:
-                raise _SupplyFaultError(
+                raise SupplyFaultError(
                     f"A{channel} supply reads {voltage:.3f} V, expected {expected}; "
                     "check the supply jumper and voltage."
                 )
@@ -216,19 +212,25 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
     return True
 
 
-def _read_with_supply_retries(vane, args, sleep: Callable[[float], None], err):
-    attempts = 0
+def _read_with_retries(vane, args, sleep: Callable[[float], None], err):
+    supply_attempts = 0
+    io_attempts = 0
     while True:
         try:
             if args.average is not None:
                 return vane.read_average_with_counts(args.average, sleep=sleep, interval=args.sample_interval)
             return vane.read()
-        except _SupplyFaultError as error:
-            if attempts >= args.supply_fault_retries:
+        except SupplyFaultError as error:
+            if supply_attempts >= args.supply_fault_retries:
                 raise
-            attempts += 1
-            err.write(f"Warning: {error} Retry {attempts}/{args.supply_fault_retries}.\n")
-            sleep(SUPPLY_RETRY_DELAY_SECONDS)
+            supply_attempts += 1
+            err.write(f"Warning: {error} Retry {supply_attempts}/{args.supply_fault_retries}.\n")
+        except (OSError, ADS1115TimeoutError) as error:
+            if io_attempts >= args.io_fault_retries:
+                raise
+            io_attempts += 1
+            err.write(f"Warning: {error} Retry {io_attempts}/{args.io_fault_retries}.\n")
+        sleep(READ_RETRY_DELAY_SECONDS)
 
 
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
@@ -243,7 +245,7 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     index = 0
     while args.count == 0 or index < args.count:
         if args.average is not None:
-            average = _read_with_supply_retries(vane, args, sleep, err)
+            average = _read_with_retries(vane, args, sleep, err)
             point = None if average.heading_deg is None else compass_point(average.heading_deg)
             if args.json:
                 out.write(json.dumps({
@@ -260,7 +262,7 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
                     f"{average.good_samples}/{average.total_samples} good samples\n"
                 )
         else:
-            reading = _read_with_supply_retries(vane, args, sleep, err)
+            reading = _read_with_retries(vane, args, sleep, err)
             if args.json:
                 out.write(json.dumps(reading.as_dict()) + "\n")
             elif reading.fault:

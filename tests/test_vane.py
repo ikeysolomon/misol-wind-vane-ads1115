@@ -218,6 +218,131 @@ def test_read_does_not_retry_other_adc_errors(monkeypatch, tmp_path):
     assert "retry" not in err.getvalue().lower()
 
 
+@pytest.mark.parametrize("failure", [OSError("I2C unavailable"), cli.ADS1115TimeoutError("conversion timed out")])
+def test_read_retries_transient_i2c_or_conversion_timeout(monkeypatch, tmp_path, failure):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    values = iter([failure, vane_voltage(0)])
+
+    def vane_reading():
+        value = next(values)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert str(failure) in err.getvalue() and "retry" in err.getvalue().lower()
+
+
+def test_read_io_retry_exhaustion_exits_without_result(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+
+    def broken():
+        calls.append(1)
+        raise OSError("I2C unavailable")
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--io-fault-retries", "2"],
+        adc_factory=lambda args: FakeADC({0: broken}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 1 and len(calls) == 3 and out.getvalue() == ""
+    assert err.getvalue().lower().count("retry") == 2
+    assert "Error: I2C unavailable" in err.getvalue()
+
+
+def test_read_io_retry_budget_resets_for_each_result(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    values = iter([OSError("I2C unavailable"), vane_voltage(0),
+                   OSError("I2C unavailable"), vane_voltage(180)])
+
+    def vane_reading():
+        value = next(values)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "2", "--interval", "0", "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert [json.loads(line)["heading_deg"] for line in out.getvalue().splitlines()] == [0, 180]
+    assert err.getvalue().lower().count("retry") == 2
+
+
+def test_read_io_retries_do_not_retry_clipped_input(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+
+    def clipped():
+        calls.append(1)
+        raise cli.ADS1115Error("input is clipped")
+
+    err = io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--io-fault-retries", "2"],
+        adc_factory=lambda args: FakeADC({0: clipped}),
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1 and calls == [1]
+    assert "input is clipped" in err.getvalue()
+    assert "retry" not in err.getvalue().lower()
+
+
+def test_average_io_retry_discards_incomplete_batch(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    values = iter([vane_voltage(90), OSError("I2C unavailable"), vane_voltage(0), vane_voltage(0)])
+
+    def vane_reading():
+        value = next(values)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--average", "2", "--sample-interval", "0",
+         "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert "retry" in err.getvalue().lower()
+
+
+def test_read_supply_and_io_retry_budgets_are_independent(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    supplies = iter([OSError("I2C unavailable"), 2.0, 3.3])
+
+    def supply_reading():
+        value = next(supplies)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1",
+         "--supply-fault-retries", "1", "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: supply_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0 and json.loads(out.getvalue())["heading_deg"] == 0
+    assert err.getvalue().lower().count("retry") == 2
+
+
 def test_average_retry_discards_samples_from_failed_batch(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     readings = iter([vane_voltage(90), vane_voltage(90), vane_voltage(0), vane_voltage(0)])
@@ -266,7 +391,7 @@ def test_calibration_rejects_bad_supply_before_first_heading(tmp_path, command):
 def test_calibration_rejects_supply_failure_after_preflight(tmp_path):
     output = tmp_path / "calibration.json"
     output.write_text("existing calibration")
-    supply = iter([3.3, 2.0])
+    supply = iter([3.3, 2.0, 2.0, 2.0])
     err = io.StringIO()
     result = cli.main(
         ["calibrate", "--output", str(output), "--supply-channel", "1", "--samples", "3"],
@@ -281,7 +406,7 @@ def test_calibration_rejects_supply_failure_after_preflight(tmp_path):
 def test_setup_rejects_supply_failure_during_calibration(tmp_path):
     output = tmp_path / "calibration.json"
     output.write_text("existing calibration")
-    supply = iter([3.3, 2.0])
+    supply = iter([3.3, 2.0, 2.0, 2.0])
     err = io.StringIO()
 
     def answer(prompt):
@@ -298,6 +423,40 @@ def test_setup_rejects_supply_failure_during_calibration(tmp_path):
         sleep=lambda _: None, out=io.StringIO(), err=err,
     )
     assert result == 1
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
+def test_setup_preserves_existing_calibration_when_verification_supply_retries_fail(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    heading = 0.0
+    supply_reads = 0
+
+    def read_supply():
+        nonlocal supply_reads
+        supply_reads += 1
+        return 3.3 if supply_reads <= 25 else 2.0
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Simulate a gust" in prompt:
+            heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        return ""
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: read_supply}),
+        address_scanner=lambda bus: [0x48], input_fn=answer,
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 1 and supply_reads == 28
+    assert out.getvalue().count("Retrying position") == 2
     assert "A1" in err.getvalue()
     assert output.read_text() == "existing calibration"
 
@@ -461,7 +620,8 @@ def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
     assert "Setup stopped" in err.getvalue()
 
 
-def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch):
+@pytest.mark.parametrize("supply_fault_at", [None, 2, 26])
+def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch, supply_fault_at):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
     prompts = iter(["yes", ""])
@@ -489,7 +649,14 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         heading = next(points)
         return ""
 
-    adc = FakeADC({0: lambda: vane_voltage(heading, pullup=10_000), 1: 3.3})
+    supply_reads = 0
+
+    def read_supply():
+        nonlocal supply_reads
+        supply_reads += 1
+        return 2.0 if supply_reads == supply_fault_at else 3.3
+
+    adc = FakeADC({0: lambda: vane_voltage(heading, pullup=10_000), 1: read_supply})
     out = io.StringIO()
     code = cli.main(
         ["setup", "--samples", "3", "--supply-channel", "1",
@@ -506,6 +673,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
+    assert ("Retrying position" in out.getvalue()) == (supply_fault_at is not None)
     assert out.getvalue().count("Verification median:") == 8
     assert "== Step " not in out.getvalue()
     assert "Calibration [" not in out.getvalue()
@@ -894,6 +1062,31 @@ def test_sample_ratios_counts_down_and_records_for_three_seconds():
     assert sleeps[3:] == pytest.approx([3.0 / 23 - 0.02] * 23)
     assert read_times[-1] - read_times[0] == pytest.approx(3.0)
     assert "Recorded 24 samples over 3 seconds" in out.getvalue()
+
+
+def test_sample_ratios_restarts_window_after_supply_fault():
+    clock = [0.0]
+    read_times = []
+    supplies = iter([3.3, 2.0, 3.3, 3.3, 3.3])
+    voltages = iter([2.0, 2.0, 1.0, 1.0, 1.0])
+
+    class TimedADC(FakeADC):
+        def read_voltage(self, channel):
+            if channel == 0:
+                read_times.append(clock[0])
+                return next(voltages)
+            return next(supplies)
+
+    vane = WindVane(cli._SupplyCheckedADC(TimedADC({}), 1, 3.3), supply_channel=1)
+
+    def sleep(seconds):
+        clock[0] += seconds
+
+    out = io.StringIO()
+    ratios = setup_workflow._sample_ratios(vane, 3, out, sleep, lambda: clock[0])
+    assert ratios == pytest.approx([1.0 / 3.3] * 3)
+    assert read_times[-3:] == pytest.approx([7.5, 9.0, 10.5])
+    assert "Retrying position (1/2)" in out.getvalue()
 
 
 def test_setup_sample_error_recommends_current_default(capsys):
@@ -1750,6 +1943,7 @@ def test_cli_setup_requires_three_verification_samples(capsys):
     ["read", "--interval", "nan"],
     ["read", "--count", "-1"],
     ["read", "--supply-fault-retries", "-1"],
+    ["read", "--io-fault-retries", "-1"],
     ["read", "--count", "-" + "9" * 400],
     ["read", "--offset", "nan"],
     ["read", "--offset", "inf"],

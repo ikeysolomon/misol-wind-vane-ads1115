@@ -1,6 +1,6 @@
 """Configurable Raspberry Pi driver for analogue wind vanes using ADS1115 ADCs."""
 
-from .ads1115 import ADS1115, ADS1115Error
+from .ads1115 import ADS1115, ADS1115Error, ADS1115TimeoutError
 from .vane import (
     COMPASS_POINTS,
     NOMINAL_RESISTANCES,
@@ -19,6 +19,7 @@ from .vane import (
 __all__ = [
     "ADS1115",
     "ADS1115Error",
+    "ADS1115TimeoutError",
     "COMPASS_POINTS",
     "NOMINAL_RESISTANCES",
     "CalibrationError",
@@ -33,4 +34,4 @@ __all__ = [
     "compass_point",
 ]
 
-__version__ = "0.2.3"
+__version__ = "0.2.4"

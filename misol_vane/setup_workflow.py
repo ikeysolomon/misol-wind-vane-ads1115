@@ -22,7 +22,7 @@ from .ads1115 import (
     config_sanity_matches,
 )
 from .cli_config import (
-    PULLUP_CHOICES_OHMS, build_parser, make_vane, parse_address, pullup_ohms,
+    PULLUP_CHOICES_OHMS, SupplyFaultError, build_parser, make_vane, parse_address, pullup_ohms,
 )
 from .vane import (
     CARDINAL_HEADINGS,
@@ -175,6 +175,7 @@ def _write_results(
 
 _WORDS = {"N": "north", "E": "east", "S": "south", "W": "west"}
 VERIFICATION_HEADINGS = (0.0, 180.0, 90.0, 270.0, 45.0, 315.0, 135.0, 225.0)
+CALIBRATION_SUPPLY_RETRIES = 2
 
 
 def _direction_name(heading: float) -> str:
@@ -187,6 +188,28 @@ def _sample_ratios(
     out,
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = time.monotonic,
+) -> List[float]:
+    attempts = 0
+    while True:
+        try:
+            return _record_ratios(vane, samples, out, sleep, monotonic)
+        except SupplyFaultError as error:
+            if attempts >= CALIBRATION_SUPPLY_RETRIES:
+                raise
+            attempts += 1
+            out.write(
+                f"  Warning: {error} Retrying position "
+                f"({attempts}/{CALIBRATION_SUPPLY_RETRIES}); keep the vane steady.\n"
+            )
+            out.flush()
+
+
+def _record_ratios(
+    vane: WindVane,
+    samples: int,
+    out,
+    sleep: Callable[[float], None],
+    monotonic: Callable[[], float],
 ) -> List[float]:
     out.write("  Recording in 3...")
     out.flush()

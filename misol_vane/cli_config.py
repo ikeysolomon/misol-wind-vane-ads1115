@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import __version__
-from .ads1115 import ADS1115, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS
+from .ads1115 import ADS1115, ADS1115Error, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS
 from .vane import (
     DEFAULT_CALIBRATION_SAMPLES,
     DEFAULT_MIN_SEPARATION,
@@ -26,6 +26,10 @@ and install the calibration used by this driver's ``read`` command.
 """
 
 PULLUP_CHOICES_OHMS = (2_200.0, 4_700.0, 10_000.0, 22_000.0)
+
+
+class SupplyFaultError(ADS1115Error):
+    """A measured divider supply is outside the configured safety limits."""
 
 
 def parse_address(value: str) -> int:
@@ -150,6 +154,9 @@ def build_parser() -> argparse.ArgumentParser:
     read.add_argument("--supply-fault-retries",
                       type=_finite(int, 0, True, "a non-negative whole number"), default=0, metavar="N",
                       help="retry a reading up to N times after a supply voltage fault (default 0)")
+    read.add_argument("--io-fault-retries",
+                      type=_finite(int, 0, True, "a non-negative whole number"), default=0, metavar="N",
+                      help="retry a reading up to N times after an I2C error or conversion timeout (default 0)")
 
     sub.add_parser(
         "table",

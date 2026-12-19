@@ -1,7 +1,7 @@
 import pytest
 
 from misol_vane import ads1115
-from misol_vane.ads1115 import TIMEOUT_MARGIN, ADS1115, ADS1115Error, code_to_signed
+from misol_vane.ads1115 import TIMEOUT_MARGIN, ADS1115, ADS1115Error, ADS1115TimeoutError, code_to_signed
 
 
 class FakeBus:
@@ -139,7 +139,7 @@ def test_waits_for_conversion_to_finish():
 
 def test_times_out_when_conversion_never_finishes():
     adc = make_adc(FakeBus(busy_polls=10**9), timeout=0.05)
-    with pytest.raises(ADS1115Error, match="did not finish"):
+    with pytest.raises(ADS1115TimeoutError, match="did not finish"):
         adc.read_raw(0)
 
 

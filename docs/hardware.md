@@ -350,7 +350,10 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   gust of wind from the south". After Enter it displays a three-second
   countdown, then takes `--samples` readings (default 24) evenly over three
   seconds and stores the median. Guided setup uses the same timing for each
-  verification mark. Either mode writes all 16 headings:
+  verification mark. On a supply fault, the partial window is discarded and
+  the countdown and position are retried up to twice; a persistent fault
+  aborts without replacing the calibration. The initial supply check is not
+  retried. Either mode writes all 16 headings:
   - **default:** measures the 8 main marks (N, NE, E, SE, S, SW, W, NW) and
     infers the 8 in-between ones (NNE, ENE, ESE, SSE, SSW, WSW, WNW, NNW);
   - **`--all-positions`:** measures all 16 marks and infers nothing.
