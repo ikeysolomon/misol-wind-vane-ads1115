@@ -286,6 +286,12 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   `$XDG_CONFIG_HOME`). `misol-vane read` automatically uses this file. Use
   `--nominal` for the published table, `--table PATH` for another file, or
   `MISOL_VANE_CALIBRATION` to change the installed path.
+- Before installing, setup asks the operator to rotate the vane to north and
+  displays a live reading decoded with the completed calibration. The operator
+  must confirm that it decoded correctly. A rejection leaves the existing
+  installed calibration untouched and makes setup exit without installing the
+  new table. This catches some obvious heading-label mistakes, though it cannot
+  detect every human calibration error.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
   to simulate a gust of wind from each direction (for example "Simulate a

@@ -84,6 +84,10 @@ future `read` commands load it automatically. Set `MISOL_VANE_CALIBRATION` to
 override that path, pass `--table` for another file, or use `--nominal` to
 temporarily ignore it.
 
+Before writing the installed file, setup asks you to rotate the vane to north,
+shows a live heading decoded through the new calibration, and requires an
+explicit confirmation. Declining leaves any existing calibration untouched.
+
 The DFR0553 has a physical **ADDR** switch: `0x48` is the default, and
 `0x49` is optional (for example, to avoid an address conflict). To change it,
 power off the board, move the switch, then power it back on and rerun

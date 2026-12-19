@@ -363,7 +363,45 @@ def _direction_name(heading: float) -> str:
     return "-".join(_WORDS[letter] for letter in compass_point(heading))
 
 
-def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
+def _confirm_setup_calibration(
+    args: argparse.Namespace,
+    adc,
+    table: DirectionTable,
+    out,
+    input_fn: Callable[[str], str],
+) -> bool:
+    heading = 0.0
+    input_fn(
+        f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
+        "then press Enter: "
+    )
+    reading = _make_vane(args, adc, table).read()
+    if reading.fault:
+        out.write(
+            f"Verification reading: FAULT {reading.fault}, ratio {reading.ratio:.4f}\n"
+        )
+    else:
+        out.write(
+            f"Verification reading: {reading.heading_deg:.1f} deg "
+            f"{reading.compass}, ratio {reading.ratio:.4f}\n"
+        )
+    answer = input_fn(
+        f"Does this correctly decode as {_direction_name(heading)} ({heading:g} deg)? "
+        "Install the calibration? [y/N]: "
+    ).strip().lower()
+    if answer in ("y", "yes"):
+        return True
+    out.write("Calibration was not installed. Recheck the vane marks and run setup again.\n")
+    return False
+
+
+def cmd_calibrate(
+    args,
+    adc,
+    out,
+    input_fn: Callable[[str], str],
+    confirm_install: Optional[Callable[[DirectionTable], bool]] = None,
+) -> int:
     # Ratios are captured against the real hardware, so the pull-up value only
     # matters for the out-of-range warning below.
     vane = _make_vane(args, adc)
@@ -403,6 +441,8 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
         out.write(f"Calibration rejected; {args.output} not written:\n")
         for problem in problems:
             out.write(f"  - {problem}\n")
+        return 1
+    if confirm_install is not None and not confirm_install(table):
         return 1
     calibration = table.to_text() if args.output.suffix.lower() == ".txt" else table.to_json() + "\n"
     _write_replacing(args.output, calibration)
@@ -528,7 +568,12 @@ def main(
     try:
         if args.command == "read":
             return cmd_read(args, adc, out, sleep, err)
-        result = cmd_calibrate(args, adc, out, input_fn)
+        confirm_install = (
+            (lambda table: _confirm_setup_calibration(args, adc, table, out, input_fn))
+            if args.command == "setup"
+            else None
+        )
+        result = cmd_calibrate(args, adc, out, input_fn, confirm_install)
         if result == 0 and args.command == "setup":
             out.write(f"Installed calibration for the driver at {args.output}\n")
         return result

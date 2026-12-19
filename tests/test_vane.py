@@ -110,11 +110,16 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     points = iter(CARDINAL_HEADINGS)
 
     def answer(prompt):
+        nonlocal heading
         if "connected" in prompt:
             return next(prompts)
         if "address" in prompt:
             return next(prompts)
-        nonlocal heading
+        if "Verification:" in prompt:
+            heading = 0.0
+            return ""
+        if "Install the calibration?" in prompt:
+            return "yes"
         heading = next(points)
         return ""
 
@@ -144,6 +149,40 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         err=read_err,
     ) == 0
     assert f"Using installed calibration {installed}" in read_err.getvalue()
+
+
+def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
+    heading = CARDINAL_HEADINGS[0]
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return "0x48"
+        if "Verification:" in prompt:
+            heading = 0.0
+            return ""
+        if "Install the calibration?" in prompt:
+            return "no"
+        heading = next(points)
+        return ""
+
+    output = tmp_path / "calibration.txt"
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "2"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading)}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert code == 1
+    assert "Verification reading: 0.0 deg N" in out.getvalue()
+    assert "Calibration was not installed" in out.getvalue()
+    assert not output.exists()
 
 
 def test_cli_setup_rejects_an_address_not_found_by_the_scan():
