@@ -9,6 +9,7 @@ BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
 I2C_BUS="${MISOL_VANE_I2C_BUS:-1}"
 I2C_DEVICE="${MISOL_VANE_I2C_DEVICE:-/dev/i2c-$I2C_BUS}"
 TTY_DEVICE="${MISOL_VANE_TTY_DEVICE:-/dev/tty}"
+INSTALLED_COMMIT_FILE="$VENV_DIR/.misol-vane-source-commit"
 RUN_SETUP=0
 RELOGIN_REQUIRED=0
 
@@ -101,6 +102,38 @@ if [[ -e "$SOURCE_DIR" ]]; then
     fi
 fi
 
+run_setup_if_requested() {
+    ((RUN_SETUP)) || return 0
+    echo
+    if ((RELOGIN_REQUIRED)); then
+        echo "Setup was not started because the new i2c group membership is not active yet."
+        echo "Log out and back in, then run:"
+        echo "  misol-vane setup --bus $I2C_BUS"
+    elif [[ ! -c "$I2C_DEVICE" ]]; then
+        echo "$I2C_DEVICE is not available yet, so setup was not started."
+        echo "The installation is complete. Reboot to activate I2C, then run:"
+        echo "  misol-vane setup --bus $I2C_BUS"
+    elif { : < "$TTY_DEVICE"; } 2>/dev/null; then
+        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS" < "$TTY_DEVICE"
+    else
+        echo "An interactive terminal is not available at $TTY_DEVICE, so setup was not started."
+        echo "Run setup directly from a terminal:"
+        echo "  misol-vane setup --bus $I2C_BUS"
+    fi
+}
+
+if ((RUN_SETUP)) &&
+   [[ -x "$VENV_DIR/bin/misol-vane" && -f "$INSTALLED_COMMIT_FILE" ]] &&
+   [[ -d "$SOURCE_DIR/.git" || -f "$SOURCE_DIR/.git" ]]; then
+    source_commit="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+    installed_commit="$(<"$INSTALLED_COMMIT_FILE")"
+    if [[ "$source_commit" == "$installed_commit" ]]; then
+        echo "misol-vane is already installed at the current source commit; starting setup."
+        run_setup_if_requested
+        exit 0
+    fi
+fi
+
 if ! command -v apt-get >/dev/null 2>&1; then
     echo "apt-get is required. Install git, python3, python3-venv, python3-pip and i2c-tools manually." >&2
     exit 1
@@ -155,6 +188,7 @@ fi
 
 python3 -m venv "$VENV_DIR"
 "$VENV_DIR/bin/python" -m pip install "$SOURCE_DIR"
+git -C "$SOURCE_DIR" rev-parse HEAD > "$INSTALLED_COMMIT_FILE"
 
 mkdir -p "$BIN_DIR"
 ln -sfn "$VENV_DIR/bin/misol-vane" "$BIN_DIR/misol-vane"
@@ -183,21 +217,4 @@ if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
     echo "Add it for this shell with: export PATH=\"$BIN_DIR:\$PATH\""
 fi
 
-if ((RUN_SETUP)); then
-    echo
-    if ((RELOGIN_REQUIRED)); then
-        echo "Setup was not started because the new i2c group membership is not active yet."
-        echo "Log out and back in, then run:"
-        echo "  misol-vane setup --bus $I2C_BUS"
-    elif [[ ! -c "$I2C_DEVICE" ]]; then
-        echo "$I2C_DEVICE is not available yet, so setup was not started."
-        echo "The installation is complete. Reboot to activate I2C, then run:"
-        echo "  misol-vane setup --bus $I2C_BUS"
-    elif { : < "$TTY_DEVICE"; } 2>/dev/null; then
-        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS" < "$TTY_DEVICE"
-    else
-        echo "An interactive terminal is not available at $TTY_DEVICE, so setup was not started."
-        echo "Run setup directly from a terminal:"
-        echo "  misol-vane setup --bus $I2C_BUS"
-    fi
-fi
+run_setup_if_requested

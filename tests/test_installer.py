@@ -39,6 +39,7 @@ def _run_installer(
     break_entry=False,
     break_link=False,
     root_run=False,
+    repeat_run=False,
 ):
     mock_bin = tmp_path / "mock-bin"
     mock_bin.mkdir()
@@ -84,6 +85,7 @@ elif [[ "${1:-}" == "-C" && "${3:-}" == "rev-parse" ]]; then
     if [[ "${MOCK_INVALID_WORKTREE:-0}" == "1" ]]; then
         exit 1
     fi
+    printf "current-commit\n"
     exit 0
 elif [[ "${1:-}" == "-C" && "${3:-}" == "fetch" ]]; then
     printf "fetch %s\n" "$*" >> "$MOCK_CALLS"
@@ -185,6 +187,17 @@ exec "$MOCK_SYSTEM_LN" "$@"
             capture_output=True,
             check=False,
         )
+        if repeat_run:
+            calls.write_text("")
+            result = subprocess.run(
+                command,
+                cwd=ROOT,
+                env=env,
+                input=INSTALLER.read_text() if piped else None,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
     finally:
         if terminal_socket is not None:
             terminal_socket.close()
@@ -279,6 +292,22 @@ def test_installer_launches_setup_when_i2c_device_exists(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "misol-vane setup --bus 987" in log
     assert "is not available yet" not in result.stdout
+
+
+def test_installer_already_installed_setup_skips_system_and_package_work(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        args=("--setup",),
+        i2c_available=True,
+        tty_available=True,
+        repeat_run=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "already installed at the current source commit" in result.stdout
+    assert "apt-get" not in log
+    assert "fetch --force" not in log
+    assert "python -m pip" not in log
+    assert "misol-vane setup --bus 987" in log
 
 
 def test_piped_installer_gives_setup_the_terminal_stdin(tmp_path):
