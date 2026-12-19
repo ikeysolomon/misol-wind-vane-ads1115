@@ -74,6 +74,17 @@ table; saved ratios depend on the physical resistor.
 
 ## Raspberry Pi quick start
 
+Before you start:
+
+- Identify the vane's changing-resistance pair with a multimeter; do not assume
+  wire colours or RJ11 pin positions.
+- Connect the vane, 4.7 kΩ pull-up, ADS1115 I²C/GND/3V3 wiring and A0 exactly as
+  shown in [Wiring](#wiring). Keep a compatible ADS1115 board's own schematic
+  checked against the DFR0553 reference assumptions.
+- Recommended: fit the A1 signal-to-`+` jumper for supply sensing. If you omit
+  it, choose `N` at the supply-sense prompt and configure the assumed supply.
+- Power the assembly and enable I²C; the installer performs the enable step.
+
 For Raspberry Pi OS or Debian, the all-in-one installer installs the required
 `git`, `curl`, `python3`, `python3-venv`, `python3-pip` and `i2c-tools` packages, enables
 I²C, clones or updates the repository, installs the driver in a dedicated
@@ -88,15 +99,23 @@ bash /tmp/misol-vane-install.sh --setup
 
 The installer also works if piped, because guided setup reads from `/dev/tty`
 rather than the script's stdin. It installs the `v0.2.1` tag by default; set
-`MISOL_VANE_REPOSITORY_REF` to choose another reviewed tag or branch. Omit
-`--setup` to install only. If `/dev/i2c-1`
-is not available yet, the
+`MISOL_VANE_REPOSITORY_REF` to choose another reviewed tag or branch, for
+example:
+
+```sh
+MISOL_VANE_REPOSITORY_REF=main bash /tmp/misol-vane-install.sh --setup
+```
+
+Omit `--setup` to install only. If `/dev/i2c-1` is not available yet, the
 installer leaves the completed installation intact, does not reboot
 automatically, and prints the command to run after reboot. It refuses to update
 an existing checkout at the source destination unless its `origin` points to
 the configured MISOL wind-vane repository.
 On systems with an `i2c` group, it adds the current user when necessary and
 requires a logout/login before running setup with the new membership.
+If the installer reports that `~/.local/bin` is not on `PATH`, run
+`export PATH="$HOME/.local/bin:$PATH"` (and add that line to your shell profile
+for future sessions).
 
 To install the prerequisites explicitly and then perform each step yourself:
 
@@ -116,8 +135,14 @@ pip install .
 misol-vane table                       # expected voltages, no hardware needed
 misol-vane setup --supply-channel 1    # measure 8 primary marks; infer the other 8
 misol-vane read                         # uses all installed hardware and calibration settings
-misol-vane read --json --count 10
+misol-vane read --json --count 20
 ```
+
+After a real Pi run, follow [Hardware validation](docs/hardware.md#hardware-validation)
+and report the Pi model/OS, ADS1115 board revision, I²C address, pull-up value,
+supply-sensing setup, calibration mode, observed voltages and any wrong
+headings. Include the `misol-vane read --json --count 20` output and any
+deviations in a [hardware issue](#contributing).
 
 The guided setup first asks whether the vane is connected through the ADS1115,
 then performs a live ADC reading and rejects an open or short fault. It scans
