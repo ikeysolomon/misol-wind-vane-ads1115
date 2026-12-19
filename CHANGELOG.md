@@ -2,8 +2,8 @@
 
 ## 0.2.1
 
-- Default new driver-only installations to an assumed 3.3 V supply rather than
-  relying on an A1 jumper; supply sensing remains available when connected.
+- Check the driver-only A1 supply reading is 2.9–3.6 V on every sample and
+  report an error outside that range. A floating input can still appear valid.
 - Clarify nominal-table rotation and bench-sweep limitations.
 - Honor the umask and avoid hard-link requirements when creating a nominal
   table, and report installer failures.

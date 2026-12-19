@@ -86,7 +86,7 @@ def test_nominal_table_matches_argent_published_voltages():
         assert vane_voltage(heading, supply=5.0, pullup=10_000) == pytest.approx(published, abs=0.006), heading
 
 
-def test_install_defaults_creates_unverified_table_without_supply_sensing(tmp_path, monkeypatch):
+def test_install_defaults_creates_unverified_table_with_a1_supply_sensing(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(os, "link", lambda *args: pytest.fail("hard link required"))
     out, err = io.StringIO(), io.StringIO()
@@ -97,38 +97,69 @@ def test_install_defaults_creates_unverified_table_without_supply_sensing(tmp_pa
     assert data["metadata"]["bus"] == 2
     assert data["metadata"]["i2c_address"] == 0x48
     assert data["metadata"]["vane_channel"] == 0
-    assert data["metadata"]["supply_sensing_channel"] is None
+    assert data["metadata"]["supply_sensing_channel"] == 1
     assert data["metadata"]["pullup_resistor_ohms"] == 4700
     table = DirectionTable.from_json(json.dumps(data))
     for heading, resistance in NOMINAL_RESISTANCES:
         assert table.match(divider_ratio(resistance, DEFAULT_PULLUP_OHMS))[0] == heading
 
     def adc_factory(args):
-        assert (args.bus, args.address, args.channel, args.supply_channel) == (2, 0x48, 0, None)
-        return FakeADC({0: vane_voltage(0)})
+        assert (args.bus, args.address, args.channel, args.supply_channel) == (2, 0x48, 0, 1)
+        return FakeADC({0: vane_voltage(0), 1: 3.3})
 
     out, err = io.StringIO(), io.StringIO()
     assert cli.main(["read", "--count", "1", "--json"], adc_factory=adc_factory, out=out, err=err) == 0
     assert json.loads(out.getvalue())["heading_deg"] == 0
     assert "uncalibrated" in err.getvalue().lower()
-    assert "assuming a 3.3 V supply" in err.getvalue()
+    assert "assuming a 3.3 V supply" not in err.getvalue()
     assert "rotat" in err.getvalue().lower()
 
 
-def test_install_defaults_allows_explicit_a1_supply_sensing(tmp_path, monkeypatch):
+@pytest.mark.parametrize("supply", [0.0, 1.5, 2.899, 3.601, 4.0, math.nan])
+def test_nominal_read_rejects_out_of_range_a1_supply(tmp_path, monkeypatch, supply):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
-
-    def adc_factory(args):
-        assert args.supply_channel == 1
-        return FakeADC({0: vane_voltage(0), 1: 3.3})
-
     out, err = io.StringIO(), io.StringIO()
-    assert cli.main(["read", "--supply-channel", "1", "--count", "1", "--json"],
-                    adc_factory=adc_factory, out=out, err=err) == 0
-    assert json.loads(out.getvalue())["heading_deg"] == 0
-    assert "assuming a 3.3 V supply" not in err.getvalue()
-    assert "ensure its supply jumper is fitted" in err.getvalue()
+    assert cli.main(["read", "--count", "1", "--json"],
+                    adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: supply}),
+                    out=out, err=err) == 1
+    assert out.getvalue() == ""
+    assert "A1" in err.getvalue() and "2.9" in err.getvalue() and "3.6" in err.getvalue()
+
+
+@pytest.mark.parametrize("supply", [2.9, 3.3, 3.6])
+def test_nominal_read_accepts_in_range_a1_supply(tmp_path, monkeypatch, supply):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda args: FakeADC(
+        {0: vane_voltage(0, supply=supply), 1: supply}
+    ), out=io.StringIO(), err=io.StringIO()) == 0
+
+
+def test_nominal_average_checks_a1_on_every_sample(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    supply_readings = iter([3.3, 2.0])
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--average", "2", "--count", "1", "--json"],
+                    adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supply_readings)}),
+                    sleep=lambda _: None, out=out, err=err) == 1
+    assert out.getvalue() == ""
+    assert "A1" in err.getvalue()
+
+
+def test_calibrated_table_does_not_apply_reference_supply_limits(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    del data["metadata"]["table_source"]
+    data["metadata"]["full_scale"] = 6.144
+    data["metadata"]["supply_voltage"] = 5.0
+    path.write_text(json.dumps(data))
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda args: FakeADC(
+        {0: vane_voltage(0, supply=5.0), 1: 5.0}
+    ), out=io.StringIO(), err=io.StringIO()) == 0
 
 
 def test_previous_nominal_a1_config_is_preserved_and_can_be_bypassed(tmp_path, monkeypatch):

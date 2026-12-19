@@ -90,10 +90,11 @@ bash /tmp/misol-vane-install.sh --driver-only
 This installs the same driver and command-line tool, and, if no calibration
 file exists, installs an **uncalibrated nominal** 16-heading ratio table for
 the reference MISOL vane, a 4.7 kΩ pull-up and a DFR0553 at `0x48` on bus 1.
-The vane input is A0; the default assumes a 3.3 V supply and does not read A1.
-Supply error can misidentify headings; `read` reports the permitted tolerance.
-For supply sensing, fit the A1 signal-to-`+` jumper and use
-`misol-vane read --supply-channel 1` or select A1 during setup.
+The vane input is A0; **fit the A1 signal-to-`+` jumper** for supply sensing.
+For this nominal table, each `read` checks A1 is between 2.9 and 3.6 V and
+stops with an error otherwise. Installation itself does not access the ADC,
+so the check happens when reading. A floating input can also fall within this
+range; the check cannot prove the jumper is connected. Verify the wiring.
 `MISOL_VANE_I2C_BUS` changes the bus used by the installer. Read with
 `misol-vane read --json --count 20` after completing the PATH and I²C steps
 above. `misol-vane table` displays the expected voltages at 3.3 V.
@@ -110,11 +111,10 @@ New files use the process umask. If table creation fails after the file is
 created, the command reports that it may be incomplete; inspect and remove
 that file before retrying.
 
-Upgrades also preserve nominal tables created by v0.2.0, which enabled A1
-sensing. Check that the jumper is fitted before reading with one. Without the
-jumper, use `misol-vane read --nominal --bus 1` to bypass that saved table and
-its hardware settings, or rerun setup and select `N` for supply sensing.
-Adjust the bus and other hardware options as needed.
+Upgrades preserve existing calibration files, including their supply-sensing
+settings. If an existing table does not enable A1, rerun setup and select A1
+after fitting the jumper. The A1 range check applies to the installed nominal
+table; calibrated tables use the settings selected during setup.
 
 > **Status: installed-package I²C detection and live A0 conversions confirmed on
 > a Raspberry Pi 3B+.** Heading-to-compass mapping and the full calibration

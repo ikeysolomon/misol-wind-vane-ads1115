@@ -234,7 +234,7 @@ if [[ ! -L "$BIN_DIR/misol-vane" || ! -x "$BIN_DIR/misol-vane" ]]; then
 fi
 
 if ((DRIVER_ONLY)); then
-    echo "Installing uncalibrated reference defaults (0x48, A0 vane, assumed 3.3 V supply)."
+    echo "Installing uncalibrated reference defaults (0x48, A0 vane, A1 supply)."
     "$VENV_DIR/bin/misol-vane" install-defaults --bus "$I2C_BUS"
 fi
 

@@ -25,7 +25,33 @@ from .setup_workflow import (
     cmd_setup,
     confirm_setup_calibration,
 )
-from .vane import DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio
+from .vane import (
+    DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio, finite_number,
+)
+
+REFERENCE_SUPPLY_MIN_VOLTS = 2.9
+REFERENCE_SUPPLY_MAX_VOLTS = 3.6
+
+
+class _ReferenceSupplyCheckedADC:
+    def __init__(self, adc) -> None:
+        self.adc = adc
+
+    def read_voltage(self, channel: int) -> float:
+        voltage = self.adc.read_voltage(channel)
+        if channel == 1:
+            try:
+                voltage = finite_number(voltage, "A1 supply")
+            except ValueError as error:
+                raise ADS1115Error(
+                    "A1 supply must read 2.9-3.6 V; check the A1 signal-to-+ jumper and 3.3 V supply."
+                ) from error
+            if not REFERENCE_SUPPLY_MIN_VOLTS <= voltage <= REFERENCE_SUPPLY_MAX_VOLTS:
+                raise ADS1115Error(
+                    f"A1 supply reads {voltage:.3f} V, expected 2.9-3.6 V; "
+                    "check the A1 signal-to-+ jumper and 3.3 V supply."
+                )
+        return voltage
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:
@@ -59,7 +85,7 @@ def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
         "i2c_address": 0x48,
         "vane_channel": 0,
         "pullup_resistor_ohms": DEFAULT_PULLUP_OHMS,
-        "supply_sensing_channel": None,
+        "supply_sensing_channel": 1,
         "full_scale": 4.096,
         "supply_voltage": 3.3,
     }
@@ -100,6 +126,7 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         if table_path is None:
             args._loaded_table = None
             args._table_path = None
+            args._check_reference_supply = False
             return True
         data = json.loads(table_path.read_text())
         table = DirectionTable.from_json(json.dumps(data))
@@ -148,6 +175,7 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         return False
     args._loaded_table = table
     args._table_path = table_path
+    args._check_reference_supply = metadata.get("table_source") == "nominal" and args.supply_channel == 1
     if table_path == installed:
         err.write(f"Using installed calibration {table_path}\n")
     if metadata.get("table_source") == "nominal":
@@ -164,6 +192,8 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
 
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     table = args._loaded_table
+    if args._check_reference_supply:
+        adc = _ReferenceSupplyCheckedADC(adc)
     vane = make_vane(args, adc, table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance
