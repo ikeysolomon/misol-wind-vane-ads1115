@@ -263,8 +263,8 @@ def raspberry_pi_diagram() -> Tuple[str, str]:
             "3. Check the board appears: i2cdetect -y 1 shows 48.",
             f"4. Find the vane pair with a multimeter, then wire it and the {PULLUP_LABEL} pull-up to port A0.",
             "    The pull-up goes to A0's + pin (3V3), never to the Pi's 5 V pins 2 and 4.",
-            "5. Run misol-vane setup, then misol-vane read uses the installed settings.",
-            "6. Turn the vane to each mark; rerun misol-vane setup if a point is wrong.",
+            "5. Run misol-vane setup --all-positions for the first physical calibration.",
+            "6. Check the eight primary marks; rerun setup --all-positions if a point is wrong.",
         ],
     )
 

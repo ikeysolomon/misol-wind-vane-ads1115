@@ -287,7 +287,9 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Calibration and mounting
 
-- `misol-vane setup --supply-channel 1` is the guided path for a new install. It
+- `misol-vane setup --all-positions --supply-channel 1` is the recommended
+  guided path for a first physical calibration. It measures all 16 positions
+  rather than assuming the intermediate resistor combinations. It
   asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
   displays all detected I²C addresses, and requires the selected ADS1115 address
   to be a detected normal 7-bit address (`0x03`–`0x77`), including nonstandard
@@ -310,9 +312,10 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   settings. Use
   `--nominal` for the published table, `--table PATH` for another file, or
   `MISOL_VANE_CALIBRATION` to change the installed path.
-- Before installing, setup asks the operator to rotate the vane to north, east
-  and west-south-west (WSW) and compares each decoded heading in software with the
-  requested heading. Any fault or mismatch aborts. If all three match, the
+- Before installing, setup asks the operator to check north, south, east, west,
+  north-east, north-west, south-east and south-west and compares each decoded
+  heading in software with the requested heading. Any fault or mismatch aborts.
+  If all eight match, the
   operator must explicitly confirm installation. A rejection leaves the existing
   installed calibration untouched and makes setup exit without installing the
   new table. This catches some obvious heading-label mistakes, though it cannot
@@ -462,7 +465,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
    values) in an issue so the docs can cite a measurement.
 
 The highest-priority remaining validation is a full end-to-end run on a real
-Pi: install the wheel, run the guided `misol-vane setup`, then run plain
+Pi: install the wheel, run the guided `misol-vane setup --all-positions`, then run plain
 `misol-vane read --json --count 20` to verify that the installed file's
 hardware settings are used. The bench sweep also needs a return-to-start
 reading, and the SE sweep anomaly (14.08 kΩ where 16 kΩ was expected) should

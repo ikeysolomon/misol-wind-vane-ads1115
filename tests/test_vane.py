@@ -118,7 +118,10 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         if "Supply-sense jumper channel" in prompt:
             return "1"
         if "Verification:" in prompt:
-            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 247.5
+            heading = next(
+                expected for expected in cli.VERIFICATION_HEADINGS
+                if f"({expected:g} deg)" in prompt
+            )
             return ""
         if "Install the calibration?" in prompt:
             return "yes"
@@ -141,6 +144,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
+    assert out.getvalue().count("Verification reading:") == 8
     installed_data = json.loads(installed.read_text())
     installed_table = DirectionTable.from_json(json.dumps(installed_data))
     assert dict(installed_table.entries)[22.5] == pytest.approx(
@@ -197,7 +201,10 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
         if "Supply-sense jumper channel" in prompt:
             return "1"
         if "Verification:" in prompt:
-            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 247.5
+            heading = next(
+                expected for expected in cli.VERIFICATION_HEADINGS
+                if f"({expected:g} deg)" in prompt
+            )
             return ""
         if "Install the calibration?" in prompt:
             return "no"

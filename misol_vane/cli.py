@@ -472,6 +472,7 @@ def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> 
 
 
 _WORDS = {"N": "north", "E": "east", "S": "south", "W": "west"}
+VERIFICATION_HEADINGS = (0.0, 180.0, 90.0, 270.0, 45.0, 315.0, 135.0, 225.0)
 
 
 def _direction_name(heading: float) -> str:
@@ -486,7 +487,7 @@ def _confirm_setup_calibration(
     input_fn: Callable[[str], str],
 ) -> bool:
     vane = _make_vane(args, adc, table)
-    for heading in (0.0, 90.0, 247.5):
+    for heading in VERIFICATION_HEADINGS:
         input_fn(
             f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
             "then press Enter: "
@@ -507,7 +508,7 @@ def _confirm_setup_calibration(
             )
             return False
     answer = input_fn(
-        "All three verification readings matched. Install the calibration? [y/N]: "
+        "All eight verification readings matched. Install the calibration? [y/N]: "
     ).strip().lower()
     if answer in ("y", "yes"):
         return True

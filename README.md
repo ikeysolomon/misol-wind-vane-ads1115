@@ -106,7 +106,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install .
 
 misol-vane table                       # expected voltages, no hardware needed
-misol-vane setup --supply-channel 1    # guided I2C detection, calibration and install
+misol-vane setup --all-positions --supply-channel 1  # recommended first physical calibration
 misol-vane read                         # uses all installed hardware and calibration settings
 misol-vane read --json --count 10
 ```
@@ -127,12 +127,13 @@ future `read` commands load it automatically. Set `MISOL_VANE_CALIBRATION` to
 override that path, pass `--table` for another file, or use `--nominal` to
 temporarily ignore it.
 
-Before writing the installed file, setup asks you to rotate the vane to north,
-east and west-south-west (WSW, an inferred position in the default mode). Each
-live heading is compared in code with the requested
-heading; any fault or mismatch aborts installation. The three correct checks
-are shown before an explicit install confirmation. Declining leaves any
-existing calibration untouched.
+For a first physical calibration, use `--all-positions` so every intermediate
+resistor combination is measured instead of inferred. Before writing the
+installed file, setup asks you to check north, south, east, west, north-east,
+north-west, south-east and south-west. Each live heading is compared in code
+with the requested heading; any fault or mismatch aborts installation. The
+eight correct checks are shown before an explicit install confirmation.
+Declining leaves any existing calibration untouched.
 
 The file records the UTC calibration date, I²C bus and address, vane and
 supply-sensing channels, pull-up value, sample count and measured/inferred

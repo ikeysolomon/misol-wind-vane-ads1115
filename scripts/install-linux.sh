@@ -16,7 +16,7 @@ Usage:
   bash install-linux.sh [--setup]
 
 Options:
-  --setup  Start the interactive `misol-vane setup` immediately after install.
+  --setup  Start a first full 16-position `misol-vane setup` after install.
   -h       Show this help.
 
 Environment overrides:
@@ -114,13 +114,23 @@ python3 -m venv "$VENV_DIR"
 mkdir -p "$BIN_DIR"
 ln -sfn "$VENV_DIR/bin/misol-vane" "$BIN_DIR/misol-vane"
 
+if [[ ! -x "$VENV_DIR/bin/misol-vane" ]] ||
+   ! "$VENV_DIR/bin/misol-vane" --help >/dev/null 2>&1; then
+    echo "Installed misol-vane entry point is not executable or runnable." >&2
+    exit 1
+fi
+if [[ ! -L "$BIN_DIR/misol-vane" || ! -x "$BIN_DIR/misol-vane" ]]; then
+    echo "Command link does not resolve to an executable: $BIN_DIR/misol-vane" >&2
+    exit 1
+fi
+
 cat <<EOF
 
 Installed misol-vane at $BIN_DIR/misol-vane.
 Ensure $BIN_DIR is on PATH, then verify I2C after a reboot:
 
   i2cdetect -y 1
-  misol-vane setup
+  misol-vane setup --bus $I2C_BUS --all-positions
   misol-vane read --json --count 20
 EOF
 
@@ -131,10 +141,10 @@ fi
 if ((RUN_SETUP)); then
     echo
     if [[ -e "/dev/i2c-$I2C_BUS" ]]; then
-        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS"
+        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS" --all-positions
     else
         echo "/dev/i2c-$I2C_BUS is not available yet, so setup was not started."
         echo "The installation is complete. Reboot to activate I2C, then run:"
-        echo "  misol-vane setup --bus $I2C_BUS"
+        echo "  misol-vane setup --bus $I2C_BUS --all-positions"
     fi
 fi
