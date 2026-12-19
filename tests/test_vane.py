@@ -146,6 +146,8 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
     assert out.getvalue().count("Verification median:") == 8
+    assert "== Step " not in out.getvalue()
+    assert "Calibration [" not in out.getvalue()
     installed_data = json.loads(installed.read_text())
     installed_table = DirectionTable.from_json(json.dumps(installed_data))
     assert dict(installed_table.entries)[22.5] == pytest.approx(
@@ -185,6 +187,104 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         "full_scale": 6.144, "supply_voltage": 3.25,
     }
     assert f"Using installed calibration {installed}" in read_err.getvalue()
+
+
+@pytest.mark.parametrize("all_positions", [False, True])
+def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, all_positions):
+    class TerminalOutput(io.StringIO):
+        def isatty(self):
+            return True
+
+    headings = [heading for heading, _ in NOMINAL_RESISTANCES]
+    current_heading = 0.0
+
+    def answer(prompt):
+        nonlocal current_heading
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        current_heading = next(
+            heading for heading in headings if f"({heading:g} deg)" in prompt
+        )
+        return ""
+
+    out = TerminalOutput()
+    output = tmp_path / "calibration.json"
+    arguments = ["setup", "--output", str(output), "--samples", "3"]
+    if all_positions:
+        arguments.append("--all-positions")
+    result = cli.main(
+        arguments,
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(current_heading)}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+    text = out.getvalue()
+    total = 16 if all_positions else 8
+    assert result == 0
+    assert output.exists()
+    assert [line for line in text.splitlines() if line.startswith("== Step ")] == [
+        "== Step 1 of 5: Connect and configure ==",
+        "== Step 2 of 5: Check connection ==",
+        "== Step 3 of 5: Measure directions ==",
+        "== Step 4 of 5: Verify directions ==",
+        "== Step 5 of 5: Install calibration ==",
+    ]
+    assert f"Calibration [{'#' * 16}] {total}/{total}" in text
+    assert f"Verification [{'#' * 16}] {total}/{total}" in text
+    assert "[OK] Setup complete" in text
+    assert "\x1b" not in text
+
+
+def test_setup_terminal_does_not_report_completion_after_connection_failure():
+    class TerminalOutput(io.StringIO):
+        def isatty(self):
+            return True
+
+    out = TerminalOutput()
+    err = io.StringIO()
+    result = cli.main(
+        ["setup"],
+        out=out,
+        err=err,
+        input_fn=lambda prompt: "yes",
+        address_scanner=lambda bus: [],
+        adc_factory=lambda args: pytest.fail("ADC opened"),
+    )
+    assert result == 1
+    assert "No I2C devices answered" in err.getvalue()
+    assert "[OK] Setup complete" not in out.getvalue()
+    assert "Step 2 of 5" not in out.getvalue()
+
+
+def test_setup_terminal_explains_how_to_address_adc_open_failure(tmp_path):
+    class TerminalOutput(io.StringIO):
+        def isatty(self):
+            return True
+
+    answers = iter(["yes", "", "", "N"])
+    err = io.StringIO()
+
+    def fail_open(args):
+        raise OSError("permission denied")
+
+    result = cli.main(
+        ["setup", "--output", str(tmp_path / "calibration.json")],
+        out=TerminalOutput(),
+        err=err,
+        input_fn=lambda prompt: next(answers),
+        address_scanner=lambda bus: [0x48],
+        adc_factory=fail_open,
+    )
+    assert result == 1
+    assert "Can't open the ADC: permission denied" in err.getvalue()
+    assert "I2C permissions, power and wiring" in err.getvalue()
 
 
 def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):

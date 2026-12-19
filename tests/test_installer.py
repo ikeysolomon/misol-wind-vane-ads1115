@@ -40,6 +40,7 @@ def _run_installer(
     break_link=False,
     root_run=False,
     repeat_run=False,
+    break_entry_before_repeat=False,
 ):
     mock_bin = tmp_path / "mock-bin"
     mock_bin.mkdir()
@@ -188,6 +189,9 @@ exec "$MOCK_SYSTEM_LN" "$@"
             check=False,
         )
         if repeat_run:
+            assert result.returncode == 0, result.stderr
+            if break_entry_before_repeat:
+                _executable(venv / "bin" / "misol-vane", "#!/usr/bin/env bash\nexit 1\n")
             calls.write_text("")
             result = subprocess.run(
                 command,
@@ -307,6 +311,25 @@ def test_installer_already_installed_setup_skips_system_and_package_work(tmp_pat
     assert "apt-get" not in log
     assert "fetch --force" not in log
     assert "python -m pip" not in log
+    assert "misol-vane --help" in log
+    assert "misol-vane setup --bus 987" in log
+
+
+def test_installer_repairs_unrunnable_entry_point_before_setup(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        args=("--setup",),
+        i2c_available=True,
+        tty_available=True,
+        repeat_run=True,
+        break_entry_before_repeat=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "already installed at the current source commit" not in result.stdout
+    assert "failed its health check; reinstalling" in result.stderr
+    assert "apt-get install" in log
+    assert "fetch --force" in log
+    assert "python -m pip install" in log
     assert "misol-vane setup --bus 987" in log
 
 

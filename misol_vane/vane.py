@@ -181,14 +181,18 @@ class DirectionTable:
     @property
     def supply_tolerance(self) -> float:
         """Largest relative supply error (assumed vs real) that still decodes every heading."""
+        # A supply error scales each ratio. The higher of two adjacent ratios
+        # must move less than half their gap to remain on its side of the midpoint.
         return min((b - a) / (2.0 * b) for (_, a), (_, b) in zip(self.entries, self.entries[1:]))
 
     @property
     def open_threshold(self) -> float:
+        # Place the fault boundary halfway between the highest ratio and an open circuit.
         return (self.entries[-1][1] + 1.0) / 2.0
 
     @property
     def short_threshold(self) -> float:
+        # Likewise, the boundary between the lowest ratio and a zero-volt short.
         return self.entries[0][1] / 2.0
 
     def match(self, ratio: float) -> Tuple[Optional[float], Optional[str]]:

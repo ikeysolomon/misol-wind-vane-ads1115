@@ -29,6 +29,8 @@ The easiest installation path is the reviewed Linux bootstrap script:
    package in an isolated virtual environment and starts calibration. Its
    default setup measures the eight primary marks and infers eight intermediate
    positions.
+   In an interactive terminal (including SSH), setup shows section headings
+   and progress indicators. Redirected output remains plain and unchanged.
 
 3. Optionally replace that table with a full 16-position calibration:
 
@@ -155,9 +157,10 @@ the configured MISOL wind-vane repository.
 The installer updates a verified existing checkout rather than blindly using
 an unrelated Git repository. It links the installed command into
 `~/.local/bin`; add that directory to your shell profile if needed.
-Once the source commit and installed package match, later `--setup` runs use an
-installed-state fast path and launch the wizard immediately without repeating
-apt, Git fetch or package installation work.
+Once the source commit and installed package match and the installed command
+passes a `--help` check, later `--setup` runs use an installed-state fast path
+without repeating apt, Git fetch or package installation work. If the check
+fails, the installer reinstalls the package before starting setup.
 
 To install the prerequisites explicitly and perform each step yourself:
 

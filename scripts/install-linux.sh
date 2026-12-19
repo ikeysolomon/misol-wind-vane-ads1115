@@ -128,9 +128,12 @@ if ((RUN_SETUP)) &&
     source_commit="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
     installed_commit="$(<"$INSTALLED_COMMIT_FILE")"
     if [[ "$source_commit" == "$installed_commit" ]]; then
-        echo "misol-vane is already installed at the current source commit; starting setup."
-        run_setup_if_requested
-        exit 0
+        if "$VENV_DIR/bin/misol-vane" --help >/dev/null 2>&1; then
+            echo "misol-vane is already installed at the current source commit; starting setup."
+            run_setup_if_requested
+            exit 0
+        fi
+        echo "Installed misol-vane failed its health check; reinstalling." >&2
     fi
 fi
 

@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
+from . import setup_display
 from .ads1115 import (
     ADS1115,
     GAINS,
@@ -537,7 +538,9 @@ def _confirm_setup_calibration(
         if args.all_positions
         else VERIFICATION_HEADINGS
     )
-    for heading in headings:
+    setup_display.heading(out, 4, "Verify directions")
+    setup_display.progress(out, "Verification", 0, len(headings))
+    for index, heading in enumerate(headings, 1):
         input_fn(
             f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
             "then press Enter: "
@@ -580,10 +583,12 @@ def _confirm_setup_calibration(
                 "not installed.\n"
             )
             return False
+        setup_display.progress(out, "Verification", index, len(headings))
     answer = input_fn(
         f"All {len(headings)} verification readings matched. Install the calibration? [y/N]: "
     ).strip().lower()
     if answer in ("y", "yes"):
+        setup_display.status(out, "Verification complete")
         return True
     out.write("Calibration was not installed. Recheck the vane marks and run setup again.\n")
     return False
@@ -640,10 +645,14 @@ def cmd_calibrate(
             inferred="\nThe 8 positions in between are worked out from these."
                      "\nTo measure all 16 instead, use --all-positions.",
         )
+    interactive_setup = args.command == "setup"
+    if interactive_setup:
+        setup_display.heading(out, 3, "Measure directions")
+        setup_display.progress(out, "Calibration", 0, len(headings))
     out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples, **intro))
     out.flush()
     measurements = []
-    for heading in headings:
+    for index, heading in enumerate(headings, 1):
         input_fn(f"Simulate a gust of wind from the {_direction_name(heading)} ({heading:g} deg). "
             "Keep it steady and press Enter: ")
         ratios = _sample_ratios(vane, args.samples, out, sleep)
@@ -652,6 +661,8 @@ def cmd_calibrate(
         note = "" if expected == heading else f"  (nominal table says {'fault' if fault else expected})"
         out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
         measurements.append((heading, ratios))
+        if interactive_setup:
+            setup_display.progress(out, "Calibration", index, len(headings))
 
     try:
         if args.all_positions:
@@ -669,6 +680,8 @@ def cmd_calibrate(
         return 1
     if confirm_install is not None and not confirm_install(table):
         return 1
+    if interactive_setup:
+        setup_display.heading(out, 5, "Install calibration")
     _write_replacing(args.output, _serialize_calibration(args, table))
     far = _write_results(out, table, set(headings), _pullup(args))
     if far and not args.all_positions:
@@ -695,6 +708,7 @@ def cmd_setup(
     err,
 ) -> bool:
     out.write(SETUP_SPLASH + "\n")
+    setup_display.heading(out, 1, "Connect and configure")
     answer = input_fn(
         "Have you connected the weather vane through the ADS1115 on the I2C bus? [y/N]: "
     ).strip().lower()
@@ -713,6 +727,7 @@ def cmd_setup(
     if not addresses:
         err.write("No I2C devices answered; check power, wiring, and that I2C is enabled.\n")
         return False
+    setup_display.status(out, "I2C scan complete")
 
     suggested_address = addresses[0] if len(addresses) == 1 else None
     prompt = (
@@ -735,6 +750,22 @@ def cmd_setup(
         return False
     args.address = selected
 
+    _select_setup_pullup(args, out, input_fn)
+    _select_setup_supply_channel(args, out, input_fn)
+
+    try:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        if args.output.is_dir():
+            raise IsADirectoryError(f"{args.output} is a directory")
+        with tempfile.TemporaryFile(dir=Path(os.path.realpath(args.output)).parent):
+            pass
+    except OSError as error:
+        err.write(f"Can't install calibration at {args.output}: {error}\n")
+        return False
+    return True
+
+
+def _select_setup_pullup(args: argparse.Namespace, out, input_fn: Callable[[str], str]) -> None:
     out.write("\nSelect the pull-up resistor fitted to the vane input:\n")
     for number, ohms in enumerate(PULLUP_CHOICES_OHMS, 1):
         default = " (default)" if ohms == DEFAULT_PULLUP_OHMS else ""
@@ -770,6 +801,10 @@ def cmd_setup(
             continue
         out.write(f"Choose a number from 1 to {custom_choice}.\n")
 
+
+def _select_setup_supply_channel(
+    args: argparse.Namespace, out, input_fn: Callable[[str], str]
+) -> None:
     out.write(f"\nWhich ADS1115 channel carries the supply-sense jumper? "
               f"(A{args.channel} is the vane input)\n")
     for channel in range(4):
@@ -804,17 +839,6 @@ def cmd_setup(
             out.write(f"Using A{channel} to measure the divider supply.\n")
             break
         out.write(f"Choose one of {', '.join(f'A{value}' for value in available)}.\n")
-
-    try:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        if args.output.is_dir():
-            raise IsADirectoryError(f"{args.output} is a directory")
-        with tempfile.TemporaryFile(dir=Path(os.path.realpath(args.output)).parent):
-            pass
-    except OSError as error:
-        err.write(f"Can't install calibration at {args.output}: {error}\n")
-        return False
-    return True
 
 
 def main(
@@ -869,14 +893,23 @@ def main(
         adc = adc_factory(args)
     except (ADS1115Error, OSError) as error:
         err.write(f"Can't open the ADC: {error}\n")
+        if args.command == "setup":
+            setup_display.error_hint(
+                out, err,
+                "Check the selected bus and address, I2C permissions, power and wiring.",
+            )
         return 1
     try:
         if args.command == "read":
             return cmd_read(args, adc, out, sleep, err)
+        if args.command == "setup":
+            setup_display.heading(out, 2, "Check connection")
         if args.command == "setup" and not _check_setup_connection(
             args, adc, out, err, input_fn
         ):
             return 1
+        if args.command == "setup":
+            setup_display.status(out, "Vane connection checked")
         confirm_install = (
             (lambda table: _confirm_setup_calibration(args, adc, table, out, input_fn, sleep))
             if args.command == "setup"
@@ -885,6 +918,7 @@ def main(
         result = cmd_calibrate(args, adc, out, input_fn, sleep, confirm_install)
         if result == 0 and args.command == "setup":
             out.write(f"Installed calibration for the driver at {args.output}\n")
+            setup_display.status(out, "Setup complete")
         return result
     except KeyboardInterrupt:
         return 130
