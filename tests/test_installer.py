@@ -27,6 +27,7 @@ def _run_installer(
     piped=False,
     existing=False,
     worktree=False,
+    invalid_worktree=False,
     remote=DEFAULT_REMOTE,
     i2c_available=False,
     regular_i2c_file=False,
@@ -80,6 +81,9 @@ if [[ "${1:-}" == "clone" ]]; then
 elif [[ "${1:-}" == "-C" && "${3:-}" == "remote" ]]; then
     printf '%s\n' "$MOCK_REMOTE_URL"
 elif [[ "${1:-}" == "-C" && "${3:-}" == "rev-parse" ]]; then
+    if [[ "${MOCK_INVALID_WORKTREE:-0}" == "1" ]]; then
+        exit 1
+    fi
     exit 0
 elif [[ "${1:-}" == "-C" && "${3:-}" == "fetch" ]]; then
     printf "fetch %s\n" "$*" >> "$MOCK_CALLS"
@@ -160,6 +164,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
             "MOCK_I2C_GROUP_EXISTS": "1" if i2c_group_exists else "0",
             "MOCK_IN_I2C_GROUP": "1" if in_i2c_group else "0",
             "MOCK_CURRENT_IN_I2C_GROUP": "1" if current_in_i2c_group else "0",
+            "MOCK_INVALID_WORKTREE": "1" if invalid_worktree else "0",
             "MISOL_VANE_SOURCE_DIR": str(source),
             "MISOL_VANE_VENV_DIR": str(venv),
             "MISOL_VANE_BIN_DIR": str(bindir),
@@ -189,7 +194,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
 def test_installer_fresh_install_verifies_command(tmp_path):
     result, log, command = _run_installer(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert f"clone {DEFAULT_REMOTE} ref=v0.2.6" in log
+    assert f"clone {DEFAULT_REMOTE} ref=v0.1.0" in log
     assert "misol-vane --help" in log
     assert command.is_symlink()
     assert os.access(command, os.X_OK)
@@ -207,7 +212,7 @@ def test_installer_refuses_to_run_as_root(tmp_path):
 def test_installer_updates_existing_correct_checkout(tmp_path):
     result, log, _ = _run_installer(tmp_path, existing=True)
     assert result.returncode == 0, result.stderr
-    assert "fetch --force origin v0.2.6" in log
+    assert "fetch --force origin v0.1.0" in log
     assert "checkout --detach FETCH_HEAD" in log
 
 
@@ -215,6 +220,20 @@ def test_installer_updates_linked_git_worktree(tmp_path):
     result, log, _ = _run_installer(tmp_path, existing=True, worktree=True)
     assert result.returncode == 0, result.stderr
     assert "fetch --force origin" in log
+
+
+def test_installer_rejects_invalid_linked_git_worktree_before_system_changes(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        existing=True,
+        worktree=True,
+        invalid_worktree=True,
+    )
+    assert result.returncode == 1
+    assert "is not a valid Git checkout" in result.stderr
+    assert "apt-get" not in log
+    assert "usermod" not in log
+    assert "raspi-config" not in log
 
 
 def test_installer_refuses_unrelated_existing_checkout(tmp_path):
