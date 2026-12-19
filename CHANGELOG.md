@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0
+## 0.1.1
 
 - Add `read --retries` as a shortcut for the independent supply and I²C retry
   budgets; fault-specific options override it.
@@ -29,6 +29,9 @@
   for Python 3.11 or newer.
 - Improve the terminal setup workflow, installer health checks, documentation,
   hardware reporting and automated checks.
+
+## 0.1.0
+
 - Initial packaged ADS1115 driver, MISOL wind-vane decoder, command-line
   interface, wiring documentation and simulated tests.
 - Guided Raspberry Pi setup with I2C discovery, hardware metadata,

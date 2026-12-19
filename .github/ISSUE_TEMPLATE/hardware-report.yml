@@ -8,9 +8,14 @@ body:
     id: version
     attributes:
       label: Tool version
-      description: Output of `misol-vane --version`; for a development checkout, include its commit if known.
+      description: Output of `misol-vane --version`.
     validations:
       required: true
+  - type: input
+    id: source_commit
+    attributes:
+      label: Installed source commit, if known
+      description: "For installer installs: cat ~/.local/share/misol-wind-vane-venv/.misol-vane-source-commit (adjust for MISOL_VANE_VENV_DIR). For manual installs, use the checkout commit."
   - type: input
     id: system
     attributes:

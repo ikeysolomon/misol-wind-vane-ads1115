@@ -7,13 +7,13 @@ electrical verification and appropriate calibration.
 
 ## Quick install (Raspberry Pi OS / Debian)
 
-To install the `v0.1.0` release and run the setup wizard:
+To install the `v0.1.1` release and run the setup wizard:
 
 1. Download and review the installer:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.0/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.1/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -204,12 +204,10 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-The installer defaults to the `v0.1.0` tag. Set
+The installer defaults to the `v0.1.1` tag. Set
 `MISOL_VANE_REPOSITORY_REF` to select another tag or branch.
-The `v0.1.0` tag was updated to include the latest fixes. If you previously
-installed `v0.1.0`, download the installer again and run it without `--setup`
-first to fetch the updated tag; the `--setup` fast path can otherwise reuse
-the older installation. Then run `misol-vane setup` if needed.
+Download the current installer again when upgrading: an older installer may
+still select its previous tag and reuse the older installation.
 
 To start setup through the installer, use `--setup`. If `/dev/i2c-1` is not
 available yet, the installer leaves the completed installation intact, does
@@ -246,8 +244,16 @@ and report the Pi model/OS, ADS1115 board revision, I²C address, pull-up value,
 supply-sensing setup, calibration mode, observed voltages and any wrong
 headings. Include the `misol-vane read --json --count 20` output and any
 deviations in a [hardware issue](https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues/new?template=hardware-report.yml).
-Use `misol-vane --version` to report the installed version.
-If installed from `main`, also include the source commit when known.
+Use `misol-vane --version` to report the installed version. For an installer
+installation, also include the recorded source commit:
+
+```sh
+cat "${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}/.misol-vane-source-commit"
+```
+
+The commit file is not present for manual installations; report the checkout
+commit instead when available. The `v0.1.0` tag was temporarily moved, so
+version `0.1.0` alone cannot distinguish every historical installation.
 
 The guided setup first asks whether the vane is connected through the ADS1115,
 then performs a live ADC reading and rejects an open or short fault. It scans
