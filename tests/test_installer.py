@@ -99,6 +99,7 @@ if [[ "${1:-}" == "-m" && "${2:-}" == "venv" ]]; then
     mkdir -p "$3/bin"
     cat > "$3/bin/python" <<'PYTHON'
 #!/usr/bin/env bash
+printf "python %s\n" "$*" >> "$MOCK_CALLS"
 exit 0
 PYTHON
     chmod +x "$3/bin/python"
@@ -202,6 +203,7 @@ def test_installer_fresh_install_verifies_command(tmp_path):
     detected = shutil.which("i2cdetect")
     expected = detected or "/usr/sbin/i2cdetect"
     assert f"{expected} -y 987" in result.stdout
+    assert "pip install --upgrade pip" not in log
 
 
 def test_installer_refuses_to_run_as_root(tmp_path):

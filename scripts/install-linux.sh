@@ -154,7 +154,6 @@ else
 fi
 
 python3 -m venv "$VENV_DIR"
-"$VENV_DIR/bin/python" -m pip install --upgrade pip
 "$VENV_DIR/bin/python" -m pip install "$SOURCE_DIR"
 
 mkdir -p "$BIN_DIR"
