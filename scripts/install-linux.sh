@@ -17,7 +17,7 @@ Usage:
   bash install-linux.sh [--setup]
 
 Options:
-  --setup  Start a first full 16-position `misol-vane setup` after install.
+  --setup  Start the eight-primary-position `misol-vane setup` after install.
   -h       Show this help.
 
 Environment overrides:
@@ -132,7 +132,7 @@ Installed misol-vane at $BIN_DIR/misol-vane.
 Ensure $BIN_DIR is on PATH, then verify I2C after a reboot:
 
   i2cdetect -y 1
-  misol-vane setup --bus $I2C_BUS --all-positions
+  misol-vane setup --bus $I2C_BUS
   misol-vane read --json --count 20
 EOF
 
@@ -142,11 +142,11 @@ fi
 
 if ((RUN_SETUP)); then
     echo
-    if [[ -e "$I2C_DEVICE" ]]; then
-        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS" --all-positions
+    if [[ -c "$I2C_DEVICE" ]]; then
+        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS"
     else
         echo "$I2C_DEVICE is not available yet, so setup was not started."
         echo "The installation is complete. Reboot to activate I2C, then run:"
-        echo "  misol-vane setup --bus $I2C_BUS --all-positions"
+        echo "  misol-vane setup --bus $I2C_BUS"
     fi
 fi

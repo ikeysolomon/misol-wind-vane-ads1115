@@ -26,6 +26,7 @@ def _run_installer(
     existing=False,
     remote=DEFAULT_REMOTE,
     i2c_available=False,
+    regular_i2c_file=False,
     break_entry=False,
     break_link=False,
 ):
@@ -91,8 +92,10 @@ exec "$MOCK_SYSTEM_LN" "$@"
     if existing:
         (source / ".git").mkdir(parents=True)
     i2c_device = tmp_path / "i2c-device"
-    if i2c_available:
+    if regular_i2c_file:
         i2c_device.touch()
+    elif i2c_available:
+        i2c_device = Path("/dev/null")
 
     env = os.environ.copy()
     env.update(
@@ -150,8 +153,15 @@ def test_installer_refuses_unrelated_existing_checkout(tmp_path):
     assert "pull" not in log
 
 
-def test_installer_does_not_launch_setup_without_i2c_device(tmp_path):
-    result, log, _ = _run_installer(tmp_path, args=("--setup",))
+@pytest.mark.parametrize("regular_i2c_file", [False, True])
+def test_installer_does_not_launch_setup_without_i2c_device(
+    tmp_path, regular_i2c_file
+):
+    result, log, _ = _run_installer(
+        tmp_path,
+        args=("--setup",),
+        regular_i2c_file=regular_i2c_file,
+    )
     assert result.returncode == 0, result.stderr
     assert "setup --bus 987" not in log
     assert "i2c-device is not available yet" in result.stdout
@@ -165,7 +175,7 @@ def test_installer_launches_setup_when_i2c_device_exists(tmp_path):
         i2c_available=True,
     )
     assert result.returncode == 0, result.stderr
-    assert "misol-vane setup --bus 987 --all-positions" in log
+    assert "misol-vane setup --bus 987" in log
     assert "is not available yet" not in result.stdout
 
 

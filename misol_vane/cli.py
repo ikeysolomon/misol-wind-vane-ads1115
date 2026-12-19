@@ -195,8 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help=f"readings per position (default {DEFAULT_CALIBRATION_SAMPLES})")
     setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                        help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
-    setup.add_argument("--all-positions", action="store_true",
-                       help="measure all 16 positions instead of inferring the 8 in-between positions")
+    setup.set_defaults(all_positions=False)
 
     return parser
 

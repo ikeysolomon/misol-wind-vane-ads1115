@@ -101,8 +101,8 @@
   <text x="60" y="662" font-size="13" text-anchor="start" font-weight="normal" fill="#111">3. Check the board appears: i2cdetect -y 1 shows 48.</text>
   <text x="60" y="682" font-size="13" text-anchor="start" font-weight="normal" fill="#111">4. Find the vane pair with a multimeter, then wire it and the 4.7 kΩ pull-up to port A0.</text>
   <text x="60" y="702" font-size="13" text-anchor="start" font-weight="normal" fill="#111">    The pull-up goes to A0's + pin (3V3), never to the Pi's 5 V pins 2 and 4.</text>
-  <text x="60" y="722" font-size="13" text-anchor="start" font-weight="normal" fill="#111">5. Run misol-vane setup --all-positions for the first physical calibration.</text>
-  <text x="60" y="742" font-size="13" text-anchor="start" font-weight="normal" fill="#111">6. Check the eight primary marks; rerun setup --all-positions if a point is wrong.</text>
+  <text x="60" y="722" font-size="13" text-anchor="start" font-weight="normal" fill="#111">5. Run misol-vane setup; it measures the eight primary marks and infers eight.</text>
+  <text x="60" y="742" font-size="13" text-anchor="start" font-weight="normal" fill="#111">6. Check the eight primary marks; rerun setup if a point is wrong.</text>
   <polyline points="960,600 990,600" fill="none" stroke="#d62828" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="998" y="604" font-size="12" text-anchor="start" font-weight="normal" fill="#111">VCC</text>
   <polyline points="1100,600 1130,600" fill="none" stroke="#1b1b1b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>

@@ -287,9 +287,9 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Calibration and mounting
 
-- `misol-vane setup --all-positions --supply-channel 1` is the recommended
-  guided path for a first physical calibration. It measures all 16 positions
-  rather than assuming the intermediate resistor combinations. It
+- `misol-vane setup --supply-channel 1` is the guided path for a new install.
+  It measures the eight primary marks and infers the eight intermediate
+  positions from the resistor network. It
   asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
   displays all detected I²C addresses, and requires the selected ADS1115 address
   to be a detected normal 7-bit address (`0x03`–`0x77`), including nonstandard
@@ -465,7 +465,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
    values) in an issue so the docs can cite a measurement.
 
 The highest-priority remaining validation is a full end-to-end run on a real
-Pi: install the wheel, run the guided `misol-vane setup --all-positions`, then run plain
+Pi: install the wheel, run the guided `misol-vane setup`, then run plain
 `misol-vane read --json --count 20` to verify that the installed file's
 hardware settings are used. The bench sweep also needs a return-to-start
 reading, and the SE sweep anomaly (14.08 kΩ where 16 kΩ was expected) should
