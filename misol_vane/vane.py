@@ -187,12 +187,10 @@ class DirectionTable:
 
     @property
     def open_threshold(self) -> float:
-        # Place the fault boundary halfway between the highest ratio and an open circuit.
         return (self.entries[-1][1] + 1.0) / 2.0
 
     @property
     def short_threshold(self) -> float:
-        # Likewise, the boundary between the lowest ratio and a zero-volt short.
         return self.entries[0][1] / 2.0
 
     def match(self, ratio: float) -> Tuple[Optional[float], Optional[str]]:

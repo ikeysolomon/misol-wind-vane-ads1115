@@ -132,8 +132,7 @@ def _read_command(args: argparse.Namespace) -> str:
     return " ".join(shlex.quote(word) for word in words)
 
 
-# Simulated: warns on ~1 % of in-tolerance builds and catches all but 3 of 122
-# passing 8-mark calibrations that misdecode with +/-25 % resistor error.
+# Chosen from simulations of the original unrotated fit; see docs/hardware.md.
 DEVIATION_WARNING = 0.07
 
 
@@ -314,8 +313,6 @@ def cmd_calibrate(
     sleep: Callable[[float], None] = time.sleep,
     confirm_install: Optional[Callable[[DirectionTable], bool]] = None,
 ) -> int:
-    # Ratios are captured against the real hardware, so the pull-up value only
-    # matters for the out-of-range warning below.
     vane = _make_vane(args, adc)
     if args.all_positions:
         headings = [heading for heading, _ in NOMINAL_RESISTANCES]
@@ -355,8 +352,6 @@ def cmd_calibrate(
             table, rotation = _calibrated_table_from_cardinals_with_rotation(
                 measurements, min_separation=args.min_separation, pullup_ohms=_pullup(args))
     except ValueError as error:
-        # Includes CalibrationError; a plain ValueError means a ratio outside 0-1
-        # (an open circuit or short during calibration).
         problems = error.problems if isinstance(error, CalibrationError) else [str(error)]
         out.write(f"Calibration rejected; {args.output} not written:\n")
         for problem in problems:

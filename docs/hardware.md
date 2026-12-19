@@ -381,11 +381,12 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   published ratio, your ratio and the deviation, marked measured or inferred.
   If any measured mark is more than 7 % from its published ratio, it warns
   that the inferred positions may be wrong and suggests `--all-positions`.
-  In simulation, 7 % warned on about 1 % of builds within tolerance. For vanes
-  with up to ±25 % resistor error it warned on 94 % of the calibrations that
-  passed, and missed 3 of the 122 that misdecoded a heading; a 10 % threshold
-  missed 22 of 133. If your vane differs more, use `--all-positions` to
-  measure all 16 marks.
+  Earlier simulations of the unrotated fit found that 7 % warned on about 1 %
+  of builds within tolerance. For vanes with up to ±25 % resistor error it
+  warned on 94 % of passing calibrations and missed 3 of 122 that misdecoded a
+  heading; a 10 % threshold missed 22 of 133. These figures have not been
+  revalidated for the rotation-aware fit. The warning can miss errors; use
+  `--all-positions` to measure all 16 marks if the inference is uncertain.
 - `calibrate --samples` below 2 is rejected, because one reading has no spread
   and would pass the noise and fault-margin checks below whatever the real
   noise. Guided `setup` requires at least 3 readings because its verification
