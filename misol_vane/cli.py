@@ -33,6 +33,11 @@ from .vane import (
 REFERENCE_SUPPLY_MIN_VOLTS = 2.9
 REFERENCE_SUPPLY_MAX_VOLTS = 3.6
 REFERENCE_SUPPLY_VOLTS = 3.3
+SUPPLY_RETRY_DELAY_SECONDS = 0.1
+
+
+class _SupplyFaultError(ADS1115Error):
+    pass
 
 
 class _SupplyCheckedADC:
@@ -42,6 +47,9 @@ class _SupplyCheckedADC:
         self.minimum = expected_supply * (REFERENCE_SUPPLY_MIN_VOLTS / REFERENCE_SUPPLY_VOLTS)
         self.maximum = expected_supply * (REFERENCE_SUPPLY_MAX_VOLTS / REFERENCE_SUPPLY_VOLTS)
 
+    def read_config_register(self) -> int:
+        return self.adc.read_config_register()
+
     def read_voltage(self, channel: int) -> float:
         voltage = self.adc.read_voltage(channel)
         if channel == self.supply_channel:
@@ -49,11 +57,11 @@ class _SupplyCheckedADC:
             try:
                 voltage = finite_number(voltage, f"A{channel} supply")
             except ValueError as error:
-                raise ADS1115Error(
+                raise _SupplyFaultError(
                     f"A{channel} supply must read {expected}; check the supply jumper and voltage."
                 ) from error
             if not self.minimum <= voltage <= self.maximum:
-                raise ADS1115Error(
+                raise _SupplyFaultError(
                     f"A{channel} supply reads {voltage:.3f} V, expected {expected}; "
                     "check the supply jumper and voltage."
                 )
@@ -208,11 +216,23 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
     return True
 
 
+def _read_with_supply_retries(vane, args, sleep: Callable[[float], None], err):
+    attempts = 0
+    while True:
+        try:
+            if args.average is not None:
+                return vane.read_average_with_counts(args.average, sleep=sleep, interval=args.sample_interval)
+            return vane.read()
+        except _SupplyFaultError as error:
+            if attempts >= args.supply_fault_retries:
+                raise
+            attempts += 1
+            err.write(f"Warning: {error} Retry {attempts}/{args.supply_fault_retries}.\n")
+            sleep(SUPPLY_RETRY_DELAY_SECONDS)
+
+
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
-    table = args._loaded_table
-    if args.supply_channel is not None:
-        adc = _SupplyCheckedADC(adc, args.supply_channel, args.supply_voltage)
-    vane = make_vane(args, adc, table)
+    vane = make_vane(args, adc, args._loaded_table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance
         err.write(
@@ -223,9 +243,7 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     index = 0
     while args.count == 0 or index < args.count:
         if args.average is not None:
-            average = vane.read_average_with_counts(
-                args.average, sleep=sleep, interval=args.sample_interval
-            )
+            average = _read_with_supply_retries(vane, args, sleep, err)
             point = None if average.heading_deg is None else compass_point(average.heading_deg)
             if args.json:
                 out.write(json.dumps({
@@ -242,7 +260,7 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
                     f"{average.good_samples}/{average.total_samples} good samples\n"
                 )
         else:
-            reading = vane.read()
+            reading = _read_with_supply_retries(vane, args, sleep, err)
             if args.json:
                 out.write(json.dumps(reading.as_dict()) + "\n")
             elif reading.fault:
@@ -320,22 +338,28 @@ def main(
             )
         return 1
     try:
+        checked_adc = adc
+        if args.supply_channel is not None:
+            checked_supply_adc = _SupplyCheckedADC(adc, args.supply_channel, args.supply_voltage)
+            if args.command == "calibrate":
+                checked_supply_adc.read_voltage(args.supply_channel)
+            checked_adc = checked_supply_adc
         if args.command == "read":
-            return cmd_read(args, adc, out, sleep, err)
+            return cmd_read(args, checked_adc, out, sleep, err)
         if args.command == "setup":
             setup_display.heading(out, 2, "Check connection")
         if args.command == "setup" and not check_setup_connection(
-            args, adc, out, err, input_fn
+            args, checked_adc, out, err, input_fn
         ):
             return 1
         if args.command == "setup":
             setup_display.status(out, "Vane connection checked")
         confirm_install = (
-            (lambda table: confirm_setup_calibration(args, adc, table, out, input_fn, sleep))
+            (lambda table: confirm_setup_calibration(args, checked_adc, table, out, input_fn, sleep))
             if args.command == "setup"
             else None
         )
-        result = cmd_calibrate(args, adc, out, input_fn, sleep, confirm_install)
+        result = cmd_calibrate(args, checked_adc, out, input_fn, sleep, confirm_install)
         if result == 0 and args.command == "setup":
             out.write(f"Installed calibration for the driver at {args.output}\n")
             setup_display.status(out, "Setup complete")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- Add optional bounded retries for transient supply faults during CLI reads.
+- Check the selected supply channel before and throughout guided setup and
+  calibration, preventing out-of-range samples from entering a saved table.
+
 ## 0.2.2
 
 - Reject invalid existing calibration files during driver-only installation

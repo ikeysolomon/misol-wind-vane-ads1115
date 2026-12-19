@@ -7,13 +7,13 @@ electrical verification and appropriate calibration.
 
 ## Quick install (Raspberry Pi OS / Debian)
 
-To install the `v0.2.2` release and run the setup wizard:
+To install the `v0.2.3` release and run the setup wizard:
 
 1. Download and review the installer:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.2/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.3/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -91,10 +91,11 @@ This installs the same driver and command-line tool, and, if no calibration
 file exists, installs an **uncalibrated nominal** 16-heading ratio table for
 the reference MISOL vane, a 4.7 kΩ pull-up and a DFR0553 at `0x48` on bus 1.
 The vane input is A0; **fit the A1 signal-to-`+` jumper** for supply sensing.
-Each CLI `read` checks its selected supply channel on every sample, including
-with calibrated tables. For a 3.3 V supply it stops with an error outside
+CLI `read`, `setup` and `calibrate` check the selected supply channel, including
+every calibration and read sample. For a 3.3 V supply they stop with an error outside
 2.9–3.6 V; other configured supply voltages use proportionally scaled limits.
-Installation itself does not access the ADC, so the check happens when reading.
+Installation itself does not access the ADC, so the check happens when the
+commands run.
 A floating input can also fall within this range; the check cannot prove the
 jumper is connected. Verify the wiring.
 `MISOL_VANE_I2C_BUS` changes the bus used by the installer. Read with
@@ -203,7 +204,7 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-The installer defaults to the `v0.2.2` tag. Set
+The installer defaults to the `v0.2.3` tag. Set
 `MISOL_VANE_REPOSITORY_REF` to select another tag or branch.
 
 To start setup through the installer, use `--setup`. If `/dev/i2c-1` is not
@@ -324,6 +325,14 @@ between results, and `--count` counts results. Averaged JSON contains
 `heading_deg`, `compass`, `good_samples` and `total_samples`. Fault samples are
 excluded; `heading_deg` and `compass` are null if all samples fault or the
 good headings cancel out. Without `--average`, the existing output is unchanged.
+
+For long-running reads, `--supply-fault-retries 2` retries an out-of-range or
+non-finite supply reading up to twice per result, with a 0.1-second delay and
+warnings on stderr. A retry repeats the whole reading; with `--average`, it
+discards the incomplete batch and starts it again. The default is zero retries.
+Exhausted retries and other ADC errors still terminate the command with an
+error. If running under systemd, configure the service with
+`Restart=on-failure` to restart it after such failures.
 
 From Python:
 

@@ -148,6 +148,160 @@ def test_nominal_average_checks_a1_on_every_sample(tmp_path, monkeypatch):
     assert "A1" in err.getvalue()
 
 
+def test_read_retries_transient_supply_fault_as_a_complete_sample(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    samples = iter([vane_voltage(90), vane_voltage(0), vane_voltage(180)])
+    supplies = iter([2.0, 3.3, 3.3])
+    sleeps = []
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "2",
+         "--interval", "0", "--supply-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: lambda: next(samples), 1: lambda: next(supplies)}),
+        sleep=sleeps.append, out=out, err=err,
+    )
+    assert result == 0
+    assert [json.loads(line)["heading_deg"] for line in out.getvalue().splitlines()] == [0, 180]
+    assert "retry" in err.getvalue().lower()
+    assert sleeps == [0.1, 0.0]
+
+
+def test_read_fails_when_supply_fault_retries_are_exhausted(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    out, err = io.StringIO(), io.StringIO()
+    sleeps = []
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1",
+         "--supply-fault-retries", "2", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: 2.0}),
+        sleep=sleeps.append, out=out, err=err,
+    )
+    assert result == 1
+    assert out.getvalue() == ""
+    assert err.getvalue().lower().count("retry") == 2
+    assert "Error:" in err.getvalue()
+    assert sleeps == [0.1, 0.1]
+
+
+def test_read_retry_budget_resets_for_each_result(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    supplies = iter([2.0, 3.3, 2.0, 3.3])
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "2",
+         "--interval", "0", "--supply-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supplies)}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert len(out.getvalue().splitlines()) == 2
+    assert err.getvalue().lower().count("retry") == 2
+
+
+def test_read_does_not_retry_other_adc_errors(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+
+    def broken_supply():
+        calls.append(1)
+        raise cli.ADS1115Error("ADC communication failed")
+
+    err = io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", "--supply-fault-retries", "2"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: broken_supply}),
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert calls == [1]
+    assert "ADC communication failed" in err.getvalue()
+    assert "retry" not in err.getvalue().lower()
+
+
+def test_average_retry_discards_samples_from_failed_batch(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    readings = iter([vane_voltage(90), vane_voltage(90), vane_voltage(0), vane_voltage(0)])
+    supplies = iter([3.3, 2.0, 3.3, 3.3])
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", "--average", "2",
+         "--sample-interval", "0", "--supply-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: lambda: next(readings), 1: lambda: next(supplies)}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert "retry" in err.getvalue().lower()
+
+
+@pytest.mark.parametrize("command", ["setup", "calibrate"])
+def test_calibration_rejects_bad_supply_before_first_heading(tmp_path, command):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    err = io.StringIO()
+    prompts = []
+
+    def answer(prompt):
+        prompts.append(prompt)
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        pytest.fail(f"reached calibration prompt: {prompt}")
+
+    args = [command, "--output", str(output), "--supply-channel", "1"]
+    result = cli.main(
+        args, adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: 2.0}),
+        address_scanner=lambda bus: [0x48], input_fn=answer,
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+    assert not any("Simulate a gust" in prompt for prompt in prompts)
+
+
+def test_calibration_rejects_supply_failure_after_preflight(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    supply = iter([3.3, 2.0])
+    err = io.StringIO()
+    result = cli.main(
+        ["calibrate", "--output", str(output), "--supply-channel", "1", "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supply)}),
+        input_fn=lambda _: "", sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
+def test_setup_rejects_supply_failure_during_calibration(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    supply = iter([3.3, 2.0])
+    err = io.StringIO()
+
+    def answer(prompt):
+        if "connected" in prompt:
+            return "yes"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        return ""
+
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supply)}),
+        address_scanner=lambda bus: [0x48], input_fn=answer,
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
 @pytest.mark.parametrize("supply,expected", [(5.0, 0), (3.3, 1)])
 def test_calibrated_table_checks_configured_supply_voltage(tmp_path, monkeypatch, supply, expected):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
@@ -1595,6 +1749,7 @@ def test_cli_setup_requires_three_verification_samples(capsys):
     ["read", "--interval", "-1"],
     ["read", "--interval", "nan"],
     ["read", "--count", "-1"],
+    ["read", "--supply-fault-retries", "-1"],
     ["read", "--count", "-" + "9" * 400],
     ["read", "--offset", "nan"],
     ["read", "--offset", "inf"],
