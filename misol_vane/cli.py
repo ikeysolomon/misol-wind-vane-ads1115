@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
-from . import setup_display, setup_workflow
+from . import setup_display
 from .ads1115 import ADS1115Error, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS, scan_i2c_addresses
 from .cli_config import build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
 from .setup_workflow import (
@@ -26,17 +26,6 @@ from .setup_workflow import (
     confirm_setup_calibration,
 )
 from .vane import NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio
-
-# Preserve existing direct imports from this module.
-VERIFICATION_HEADINGS = setup_workflow.VERIFICATION_HEADINGS
-_sample_ratios = setup_workflow._sample_ratios
-_serialize_calibration = setup_workflow._serialize_calibration
-_write_replacing = setup_workflow._write_replacing
-_check_setup_connection = check_setup_connection
-_confirm_setup_calibration = confirm_setup_calibration
-_make_adc = make_adc
-_make_vane = make_vane
-_pullup = pullup_ohms
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:

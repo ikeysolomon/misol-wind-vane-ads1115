@@ -139,12 +139,16 @@ reading was recorded, so the heading map remains provisional.
 
 ## The DFR0553 board
 
-The driver can communicate with compatible ADS1115 register implementations at
-configurable I²C addresses. The electrical wiring, voltage limits and power
-analysis below are **DFR0553-specific** and are based only on the DFRobot V1.0
-reference schematic. Do not assume another manufacturer's board has the same
-VDD routing, analogue-port positive-pin connections, regulator or 300 Ω series
-resistors; verify that board's schematic first.
+The software supports compatible ADS1115 register implementations at
+configurable I²C addresses. The DFRobot DFR0553 is the only board physically
+tested here, and that testing is limited to I²C detection and live A0 reads;
+the heading map and complete setup workflow remain unvalidated.
+
+The electrical wiring, voltage limits and power analysis below are
+**DFR0553-specific**, based on the DFRobot V1.0 reference schematic. Other
+boards require their own electrical verification: check their schematic and
+limits before applying this wiring, including VDD routing, analogue-port
+positive-pin connections, regulators and series resistors.
 
 From the [DFR0553 schematic V1.0](https://dfimg.dfrobot.com/wiki/19356/DFR0553_gravity-ads1115-16-big-adc-module_schematics_V1.0.pdf)
 (linked from the [DFRobot wiki](https://wiki.dfrobot.com/dfr0553/)):

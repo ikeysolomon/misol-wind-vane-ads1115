@@ -82,20 +82,22 @@ out and back in before running setup.
 > workflow remain unvalidated. See the
 > [evidence table](docs/hardware.md#evidence-status).
 
-**Board compatibility:** the DFRobot Gravity ADS1115 DFR0553 is the only
-ADS1115 board with hardware evidence in this project. Other register-compatible
-boards are supported across the normal 7-bit address range, but remain untested
-here; setup reads the config register before its first config write and performs
-a six-bit mode/comparator sanity check. This is not proof of device identity.
-It warns and asks for confirmation on a mismatch; for example, another
-component may have left the chip in continuous-conversion mode. The read sends
-a register pointer but writes no config or conversion data.
+**Board compatibility:**
 
-This compatibility claim is limited to the ADS1115 register/I²C protocol.
-**The documented electrical wiring is validated only against the DFRobot
-DFR0553 reference design.** Other boards may arrange VDD, analogue-port
-positive pins, regulators or series resistors differently; check their
-schematics before applying the wiring in this project.
+- **Software:** the driver supports devices compatible with the ADS1115
+  register/I²C protocol across the normal 7-bit address range.
+- **Physical validation:** the DFRobot Gravity DFR0553 is the only board tested
+  here. I²C detection and live A0 reads were confirmed; heading accuracy and
+  the complete setup workflow have not yet been validated.
+- **Other boards:** verify each board's schematic and electrical limits before
+  using this project's wiring. VDD, analogue-port positive pins, regulators and
+  series resistors may differ from the DFR0553 reference design.
+
+Setup reads the config register before its first config write and performs a
+six-bit mode/comparator sanity check. This is not proof of device identity. It
+warns and asks for confirmation on a mismatch; for example, another component
+may have left the chip in continuous-conversion mode. The read sends a register
+pointer but writes no config or conversion data.
 
 ## How it works
 

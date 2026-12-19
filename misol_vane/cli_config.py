@@ -221,11 +221,3 @@ def make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = N
         table=table or DirectionTable.from_resistances(pullup_ohms=pullup_ohms(args)),
         offset_deg=getattr(args, "offset", 0.0),
     )
-
-
-_address = parse_address
-_make_adc = make_adc
-_pullup = pullup_ohms
-_make_vane = make_vane
-
-

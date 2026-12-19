@@ -573,6 +573,3 @@ def calibrated_table_from_cardinals_with_rotation(
     table = DirectionTable((h, m) for h, m, _, _ in positions)
     _check_positions(positions, table, min_separation)
     return table, rotation
-
-
-_calibrated_table_from_cardinals_with_rotation = calibrated_table_from_cardinals_with_rotation

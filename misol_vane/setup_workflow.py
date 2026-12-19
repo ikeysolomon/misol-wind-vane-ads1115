@@ -531,7 +531,3 @@ def _select_setup_supply_channel(
         out.write(f"Choose one of {', '.join(f'A{value}' for value in available)}.\n")
 
 
-_confirm_setup_calibration = confirm_setup_calibration
-_check_setup_connection = check_setup_connection
-
-

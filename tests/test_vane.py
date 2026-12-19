@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from misol_vane import cli
+from misol_vane import cli, setup_workflow
 from misol_vane.vane import (
     CARDINAL_HEADINGS,
     DEFAULT_PULLUP_OHMS,
@@ -119,7 +119,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
             return "1"
         if "Verification:" in prompt:
             heading = next(
-                expected for expected in cli.VERIFICATION_HEADINGS
+                expected for expected in setup_workflow.VERIFICATION_HEADINGS
                 if f"({expected:g} deg)" in prompt
             )
             return ""
@@ -304,7 +304,7 @@ def test_setup_calibrates_rotated_housing_and_reports_nominal_offset(tmp_path):
             return "N"
         if "Verification:" in prompt:
             heading = next(
-                value for value in cli.VERIFICATION_HEADINGS if f"({value:g} deg)" in prompt
+                value for value in setup_workflow.VERIFICATION_HEADINGS if f"({value:g} deg)" in prompt
             )
         else:
             heading = next(points)
@@ -378,7 +378,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
             return "1"
         if "Verification:" in prompt:
             heading = next(
-                expected for expected in cli.VERIFICATION_HEADINGS
+                expected for expected in setup_workflow.VERIFICATION_HEADINGS
                 if f"({expected:g} deg)" in prompt
             )
             return ""
@@ -489,7 +489,7 @@ def test_setup_verification_uses_median_of_multiple_readings():
     args = cli.build_parser().parse_args(["setup", "--samples", "3"])
     table = DirectionTable.from_resistances()
     samples = []
-    for heading in cli.VERIFICATION_HEADINGS:
+    for heading in setup_workflow.VERIFICATION_HEADINGS:
         samples.extend([3.3, vane_voltage(heading), vane_voltage(heading)])
     values = iter(samples)
     adc = FakeADC({0: lambda: next(values)})
@@ -500,9 +500,9 @@ def test_setup_verification_uses_median_of_multiple_readings():
         prompts.append(prompt)
         return "yes" if "Install the calibration?" in prompt else ""
 
-    assert cli._confirm_setup_calibration(args, adc, table, out, answer, lambda _: None)
-    assert len(prompts) == len(cli.VERIFICATION_HEADINGS) + 1
-    assert out.getvalue().count("(3 readings)") == len(cli.VERIFICATION_HEADINGS)
+    assert setup_workflow.confirm_setup_calibration(args, adc, table, out, answer, lambda _: None)
+    assert len(prompts) == len(setup_workflow.VERIFICATION_HEADINGS) + 1
+    assert out.getvalue().count("(3 readings)") == len(setup_workflow.VERIFICATION_HEADINGS)
 
 
 def test_sample_ratios_counts_down_and_records_for_three_seconds():
@@ -523,7 +523,7 @@ def test_sample_ratios_counts_down_and_records_for_three_seconds():
         clock[0] += seconds
 
     out = io.StringIO()
-    ratios = cli._sample_ratios(vane, 24, out, sleep, lambda: clock[0])
+    ratios = setup_workflow._sample_ratios(vane, 24, out, sleep, lambda: clock[0])
     assert len(ratios) == 24
     assert sleeps[:3] == [1.0, 1.0, 1.0]
     assert sleeps[3:] == pytest.approx([3.0 / 23 - 0.02] * 23)
@@ -539,12 +539,12 @@ def test_setup_sample_error_recommends_current_default(capsys):
 
 def test_setup_verification_rejects_two_bad_readings_out_of_five():
     args = cli.build_parser().parse_args(["setup", "--samples", "5"])
-    correct = vane_voltage(cli.VERIFICATION_HEADINGS[0])
+    correct = vane_voltage(setup_workflow.VERIFICATION_HEADINGS[0])
     values = iter([3.3, 3.3, correct, correct, correct])
     adc = FakeADC({0: lambda: next(values)})
     out = io.StringIO()
 
-    assert not cli._confirm_setup_calibration(
+    assert not setup_workflow.confirm_setup_calibration(
         args,
         adc,
         DirectionTable.from_resistances(),
@@ -561,14 +561,14 @@ def test_setup_verification_accepts_persistent_small_noise():
     table = DirectionTable.from_resistances()
     delta = table.min_separation * 0.2
     samples = []
-    for heading in cli.VERIFICATION_HEADINGS:
+    for heading in setup_workflow.VERIFICATION_HEADINGS:
         ratio = dict(table.entries)[heading]
         samples.extend(3.3 * (ratio + sign * delta) for sign in (-1, 0, 1))
     values = iter(samples)
     adc = FakeADC({0: lambda: next(values)})
     out = io.StringIO()
 
-    assert cli._confirm_setup_calibration(
+    assert setup_workflow.confirm_setup_calibration(
         args,
         adc,
         table,
@@ -576,7 +576,7 @@ def test_setup_verification_accepts_persistent_small_noise():
         lambda prompt: "yes" if "Install the calibration?" in prompt else "",
         lambda _: None,
     )
-    assert out.getvalue().count("(3 readings)") == len(cli.VERIFICATION_HEADINGS)
+    assert out.getvalue().count("(3 readings)") == len(setup_workflow.VERIFICATION_HEADINGS)
 
 
 @pytest.mark.parametrize("voltage, fault", [(0.0, "short"), (3.3, "open")])
@@ -615,7 +615,7 @@ def test_setup_requires_confirmation_for_nonstandard_config_register(answer, con
     adc = FakeADC({0: vane_voltage(0.0), 1: 3.3}, config_word=0x1234)
     out = io.StringIO()
     err = io.StringIO()
-    assert cli._check_setup_connection(
+    assert setup_workflow.check_setup_connection(
         args, adc, out, err, lambda prompt: answer
     ) is continued
     assert "config sanity check" in err.getvalue()
@@ -633,7 +633,7 @@ def test_setup_does_not_warn_after_a_previous_driver_read(config):
     adc = FakeADC({0: vane_voltage(0.0), 1: 3.3}, config_word=config)
     out = io.StringIO()
     err = io.StringIO()
-    assert cli._check_setup_connection(
+    assert setup_workflow.check_setup_connection(
         args, adc, out, err, lambda prompt: pytest.fail("unexpected confirmation")
     )
     assert err.getvalue() == ""
@@ -681,7 +681,7 @@ def test_cli_setup_can_skip_supply_sensing(tmp_path):
     )
     assert args.supply_channel is None
     assert "Supply sensing disabled; assuming 3.3 V" in out.getvalue()
-    data = json.loads(cli._serialize_calibration(args, DirectionTable.from_resistances()))
+    data = json.loads(setup_workflow._serialize_calibration(args, DirectionTable.from_resistances()))
     assert data["metadata"]["supply_sensing_channel"] is None
 
 
@@ -1026,7 +1026,6 @@ def test_cardinal_calibration_handles_rotated_housing(rotation, gain, pullup_err
 
 def test_cardinal_calibration_public_result_includes_electrical_offset():
     from misol_vane import calibrated_table_from_cardinals_with_rotation
-    from misol_vane.vane import _calibrated_table_from_cardinals_with_rotation
 
     nominal = dict(NOMINAL_RESISTANCES)
     measurements = [
@@ -1036,7 +1035,6 @@ def test_cardinal_calibration_public_result_includes_electrical_offset():
     table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
     assert offset == 90
     assert table.entries == calibrated_table_from_cardinals(measurements).entries
-    assert _calibrated_table_from_cardinals_with_rotation is calibrated_table_from_cardinals_with_rotation
 
 
 @pytest.mark.parametrize("rotation", [22.5 + 45 * index for index in range(8)])
@@ -1571,7 +1569,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
 def test_write_replacing_keeps_mode_and_leaves_no_temp_file(tmp_path):
     import os
     import stat
-    from misol_vane.cli import _write_replacing
+    from misol_vane.setup_workflow import _write_replacing
 
     target = tmp_path / "vane.json"
     _write_replacing(target, "one")
@@ -1593,7 +1591,7 @@ def _current_umask():
 
 
 def test_write_replacing_follows_a_symlink(tmp_path):
-    from misol_vane.cli import _write_replacing
+    from misol_vane.setup_workflow import _write_replacing
 
     real = tmp_path / "real.json"
     real.write_text("old")
