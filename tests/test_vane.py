@@ -28,9 +28,13 @@ from misol_vane.vane import (
 
 
 class FakeADC:
-    def __init__(self, voltages):
+    def __init__(self, voltages, config_word=0x8583):
         self.voltages = dict(voltages)
+        self.config_word = config_word
         self.closed = False
+
+    def read_config_register(self):
+        return self.config_word
 
     def read_voltage(self, channel):
         value = self.voltages[channel]
@@ -279,6 +283,24 @@ def test_cli_setup_checks_live_vane_connection_before_calibration(tmp_path, volt
     assert code == 1
     assert f"Connection check failed: ADS1115 A0 reports a {fault} fault" in err.getvalue()
     assert not output.exists()
+
+
+@pytest.mark.parametrize(("answer", "continued"), [("n", False), ("yes", True)])
+def test_setup_requires_confirmation_for_nonstandard_config_register(answer, continued):
+    args = cli.build_parser().parse_args(["setup"])
+    args.address = 0x52
+    args.supply_channel = 1
+    adc = FakeADC({0: vane_voltage(0.0), 1: 3.3}, config_word=0x1234)
+    out = io.StringIO()
+    err = io.StringIO()
+    assert cli._check_setup_connection(
+        args, adc, out, err, lambda prompt: answer
+    ) is continued
+    assert "not the ADS1115 reset value 0x8583" in err.getvalue()
+    if continued:
+        assert "Connection check passed" in out.getvalue()
+    else:
+        assert "stopped before writing" in err.getvalue()
 
 
 def test_cli_setup_rejects_an_address_not_found_by_the_scan():

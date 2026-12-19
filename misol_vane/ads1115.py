@@ -22,6 +22,7 @@ ADDRESS_0x49 = 0x49
 
 REG_CONVERSION = 0x00
 REG_CONFIG = 0x01
+RESET_CONFIG = 0x8583
 
 OS_SINGLE = 0x8000
 MUX_SINGLE = (0x4000, 0x5000, 0x6000, 0x7000)
@@ -174,6 +175,11 @@ class ADS1115:
             | DATA_RATES[self.data_rate]
             | COMP_QUEUE_DISABLE
         )
+
+    def read_config_register(self) -> int:
+        """Read the config register without writing to or converting on the device."""
+        data = self._require_bus().read_i2c_block_data(self.address, REG_CONFIG, 2)
+        return (data[0] << 8) | data[1]
 
     def read_raw(self, channel: int) -> int:
         """Read a conversion with a timeout that includes the initial conversion wait."""

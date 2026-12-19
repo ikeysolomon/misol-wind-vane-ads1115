@@ -24,6 +24,7 @@ from .ads1115 import (
     GAINS,
     MAX_I2C_ADDRESS,
     MIN_I2C_ADDRESS,
+    RESET_CONFIG,
     ADS1115Error,
     scan_i2c_addresses,
 )
@@ -512,7 +513,21 @@ def _confirm_setup_calibration(
     return False
 
 
-def _check_setup_connection(args: argparse.Namespace, adc, out, err) -> bool:
+def _check_setup_connection(
+    args: argparse.Namespace, adc, out, err, input_fn: Callable[[str], str]
+) -> bool:
+    config = adc.read_config_register()
+    if config != RESET_CONFIG:
+        err.write(
+            f"Warning: config register at 0x{args.address:02x} reads "
+            f"0x{config:04x}, not the ADS1115 reset value 0x{RESET_CONFIG:04x}.\n"
+        )
+        answer = input_fn(
+            "Continue with this register-compatible device anyway? [y/N]: "
+        ).strip().lower()
+        if answer not in ("y", "yes"):
+            err.write("Setup stopped before writing the selected device.\n")
+            return False
     reading = _make_vane(args, adc).read()
     if reading.fault:
         err.write(
@@ -770,7 +785,9 @@ def main(
     try:
         if args.command == "read":
             return cmd_read(args, adc, out, sleep, err)
-        if args.command == "setup" and not _check_setup_connection(args, adc, out, err):
+        if args.command == "setup" and not _check_setup_connection(
+            args, adc, out, err, input_fn
+        ):
             return 1
         confirm_install = (
             (lambda table: _confirm_setup_calibration(args, adc, table, out, input_fn))

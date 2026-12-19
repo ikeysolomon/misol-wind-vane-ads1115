@@ -283,12 +283,16 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   displays all detected I²C addresses, and requires the selected ADS1115 address
   to be a detected normal 7-bit address (`0x03`–`0x77`), including nonstandard
   addresses used by compatible manufacturers. It then asks the operator to select
-  the fitted pull-up from 2.2, 4.7, 10 or 22 kΩ and the A0–A3 channel carrying
-  the supply-sense jumper. It runs the calibration below with those values
+  the fitted pull-up from 2.2, 4.7, 10 or 22 kΩ, or a custom value, and the
+  A0–A3 channel carrying the supply-sense jumper. It runs the calibration
+  below with those values
   and installs a JSON table at `~/.config/misol-vane/calibration.json` (or under
-  `  `$XDG_CONFIG_HOME`). Before calibration starts, it reads the selected vane
-  input and rejects an open or short fault. `misol-vane read` automatically
-  uses this file and its saved bus, address and channel settings. Use
+  `$XDG_CONFIG_HOME`). Before calibration starts, setup first reads the config
+  register without writing. A value other than the ADS1115 reset value
+  `0x8583` produces a warning and requires confirmation. It then reads the
+  selected vane input and rejects an open or short fault. `misol-vane read`
+  automatically uses this file and its saved bus, address and channel
+  settings. Use
   `--nominal` for the published table, `--table PATH` for another file, or
   `MISOL_VANE_CALIBRATION` to change the installed path.
 - Before installing, setup asks the operator to rotate the vane to north, east
@@ -441,6 +445,14 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 4. **Installed.** Run `misol-vane calibrate` and keep the summary line with the
    closest-pair gap. Record the results (board revision, supply, measured
    values) in an issue so the docs can cite a measurement.
+
+The highest-priority remaining validation is a full end-to-end run on a real
+Pi: install the wheel, run the guided `misol-vane setup`, then run plain
+`misol-vane read --json --count 20` to verify that the installed file's
+hardware settings are used. The bench sweep also needs a return-to-start
+reading, and the SE sweep anomaly (14.08 kΩ where 16 kΩ was expected) should
+be repeated and recorded. Neither the guided setup nor an installed-package
+run has been validated on the Pi yet.
 
 ## Evidence status
 

@@ -88,6 +88,13 @@ def test_read_writes_config_then_returns_voltage():
     assert volts == pytest.approx(26400 * 4.096 / 32768)
 
 
+def test_read_config_register_does_not_write():
+    bus = FakeBus()
+    adc = make_adc(bus)
+    assert adc.read_config_register() == 0x8383
+    assert bus.writes == []
+
+
 def test_nonstandard_i2c_address_is_supported():
     bus = FakeBus(code=1000)
     adc = make_adc(bus, address=0x52)

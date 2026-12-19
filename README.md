@@ -8,6 +8,12 @@ vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 > not yet validated.** The direction table remains an assumption for the MISOL
 > vane. See the [evidence table](docs/hardware.md#evidence-status).
 
+**Board compatibility:** the DFRobot Gravity ADS1115 DFR0553 is the only
+ADS1115 board with hardware evidence in this project. Other register-compatible
+boards are supported across the normal 7-bit address range, but remain untested
+here; setup reads the config register before its first write and asks for
+confirmation if it does not contain the standard ADS1115 reset value.
+
 ## How it works
 
 The vane is a ring of reed switches and resistors. A magnet on the shaft closes
@@ -81,8 +87,8 @@ the selected I²C bus, displays every responding 7-bit address and
 asks which ADS1115 address to use. The selected address must be one of
 the detected normal 7-bit addresses (`0x03`–`0x77`), so compatible boards from
 different manufacturers are supported. It then presents a numbered
-pull-up resistor list (2.2, 4.7, 10 or 22 kΩ) and uses the selected value for
-calibration inference. It also asks which A0–A3 channel carries the supply-sense
+pull-up resistor list (2.2, 4.7, 10 or 22 kΩ, plus a custom value) and uses the
+selected value for calibration inference. It also asks which A0–A3 channel carries the supply-sense
 jumper and uses it for every reading. Setup writes the JSON calibration as
 `~/.config/misol-vane/calibration.json` (or `$XDG_CONFIG_HOME/misol-vane/calibration.json`);
 future `read` commands load it automatically. Set `MISOL_VANE_CALIBRATION` to
@@ -95,6 +101,7 @@ live heading is compared in code with the requested
 heading; any fault or mismatch aborts installation. The three correct checks
 are shown before an explicit install confirmation. Declining leaves any
 existing calibration untouched.
+
 The file records the UTC calibration date, I²C bus and address, vane and
 supply-sensing channels, pull-up value, sample count and measured/inferred
 position counts, ADC full-scale range and assumed supply voltage. Plain `read`
