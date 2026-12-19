@@ -25,7 +25,7 @@ from .setup_workflow import (
     cmd_setup,
     confirm_setup_calibration,
 )
-from .vane import NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio
+from .vane import DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:
@@ -46,6 +46,48 @@ def cmd_table(args: argparse.Namespace, out) -> int:
         f"short below {table.short_threshold * args.supply_voltage:.3f} V.\n"
         f"Without --supply-channel the real supply must be within "
         f"{table.supply_tolerance * 100:.2f}% of --supply-voltage.\n"
+    )
+    return 0
+
+
+def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
+    path = default_calibration_path()
+    data = json.loads(DirectionTable.from_resistances().to_json())
+    data["metadata"] = {
+        "table_source": "nominal",
+        "bus": args.bus,
+        "i2c_address": 0x48,
+        "vane_channel": 0,
+        "pullup_resistor_ohms": DEFAULT_PULLUP_OHMS,
+        "supply_sensing_channel": 1,
+        "full_scale": 4.096,
+        "supply_voltage": 3.3,
+    }
+    temporary_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as temporary:
+            temporary_path = temporary.name
+            json.dump(data, temporary, indent=2)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.link(temporary_path, path)
+    except FileExistsError as error:
+        if path.is_dir():
+            err.write(f"Can't install default table at {path}: {error}\n")
+            return 1
+        out.write(f"Existing calibration at {path} was not overwritten.\n")
+        return 0
+    except OSError as error:
+        err.write(f"Can't install default table at {path}: {error}\n")
+        return 1
+    finally:
+        if temporary_path is not None:
+            os.unlink(temporary_path)
+    out.write(
+        f"Installed uncalibrated nominal table at {path}; verify headings and run "
+        "misol-vane setup to calibrate.\n"
     )
     return 0
 
@@ -113,6 +155,8 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
     args._table_path = table_path
     if table_path == installed:
         err.write(f"Using installed calibration {table_path}\n")
+    if metadata.get("table_source") == "nominal":
+        err.write("Warning: this table is uncalibrated; verify headings and run misol-vane setup.\n")
     if args.pullup is not None:
         err.write("Warning: --pullup is ignored with --table; the table already reflects the fitted resistor.\n")
     return True
@@ -183,6 +227,8 @@ def main(
     args = parser.parse_args(raw_argv)
     if args.command == "table":
         return cmd_table(args, out)
+    if args.command == "install-defaults":
+        return cmd_install_defaults(args, out, err)
     if args.command == "read" and not prepare_read(args, raw_argv, err):
         return 2
     if args.supply_channel == args.channel:

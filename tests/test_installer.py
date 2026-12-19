@@ -41,6 +41,7 @@ def _run_installer(
     root_run=False,
     repeat_run=False,
     break_entry_before_repeat=False,
+    previous_ref_before_repeat=None,
     unsupported_python=False,
     python_breaks_after_apt=False,
 ):
@@ -205,6 +206,8 @@ exec "$MOCK_SYSTEM_LN" "$@"
             assert result.returncode == 0, result.stderr
             if break_entry_before_repeat:
                 _executable(venv / "bin" / "misol-vane", "#!/usr/bin/env bash\nexit 1\n")
+            if previous_ref_before_repeat is not None:
+                (venv / ".misol-vane-source-ref").write_text(previous_ref_before_repeat)
             calls.write_text("")
             result = subprocess.run(
                 command,
@@ -225,7 +228,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
 def test_installer_fresh_install_verifies_command(tmp_path):
     result, log, command = _run_installer(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert f"clone {DEFAULT_REMOTE} ref=v0.1.0" in log
+    assert f"clone {DEFAULT_REMOTE} ref=v0.2.0" in log
     assert "misol-vane --help" in log
     assert command.is_symlink()
     assert os.access(command, os.X_OK)
@@ -262,8 +265,23 @@ def test_installer_refuses_to_run_as_root(tmp_path):
 def test_installer_updates_existing_correct_checkout(tmp_path):
     result, log, _ = _run_installer(tmp_path, existing=True)
     assert result.returncode == 0, result.stderr
-    assert "fetch --force origin v0.1.0" in log
+    assert "fetch --force origin v0.2.0" in log
     assert "checkout --detach FETCH_HEAD" in log
+
+
+def test_driver_only_installs_nominal_defaults_without_running_setup(tmp_path):
+    result, log, _ = _run_installer(tmp_path, args=("--driver-only",))
+    assert result.returncode == 0, result.stderr
+    assert "misol-vane install-defaults --bus 987" in log
+    assert "misol-vane setup --bus" not in log
+    assert "uncalibrated" in result.stdout.lower()
+
+
+def test_driver_only_and_setup_are_mutually_exclusive(tmp_path):
+    result, log, _ = _run_installer(tmp_path, args=("--driver-only", "--setup"))
+    assert result.returncode == 2
+    assert "cannot be combined" in result.stderr
+    assert "apt-get" not in log
 
 
 def test_installer_updates_linked_git_worktree(tmp_path):
@@ -341,6 +359,22 @@ def test_installer_already_installed_setup_skips_system_and_package_work(tmp_pat
     assert "fetch --force" not in log
     assert "python -m pip" not in log
     assert "misol-vane --help" in log
+    assert "misol-vane setup --bus 987" in log
+
+
+def test_installer_reinstalls_when_requested_ref_changed(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        args=("--setup",),
+        i2c_available=True,
+        tty_available=True,
+        repeat_run=True,
+        previous_ref_before_repeat="v0.1.0\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert "already installed at the current source commit" not in result.stdout
+    assert "fetch --force origin v0.2.0" in log
+    assert "python -m pip install" in log
     assert "misol-vane setup --bus 987" in log
 
 

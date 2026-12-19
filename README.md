@@ -7,20 +7,20 @@ electrical verification and appropriate calibration.
 
 ## Quick install (Raspberry Pi OS / Debian)
 
-To install the current setup wizard from the moving `main` branch:
+To install the `v0.2.0` release and run the setup wizard:
 
 1. Download and review the installer:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/main/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.0/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
 2. Install or update the package:
 
    ```sh
-   MISOL_VANE_REPOSITORY_REF=main bash /tmp/misol-vane-install.sh
+   bash /tmp/misol-vane-install.sh
    ```
 
    Run it as your normal user, not with `sudo`; the script elevates only the
@@ -77,6 +77,29 @@ Requirements:
 Read the complete [hardware and wiring instructions](docs/hardware.md) before
 connecting anything. If the installer adds your user to the `i2c` group, log
 out and back in before running setup.
+
+### Driver-only installation
+
+After downloading and reviewing the installer above, install without starting
+the calibration wizard:
+
+```sh
+bash /tmp/misol-vane-install.sh --driver-only
+```
+
+This installs the same driver and command-line tool, and, if no calibration
+file exists, installs an **uncalibrated nominal** 16-heading ratio table for
+the reference MISOL vane, a 4.7 kΩ pull-up and a DFR0553 at `0x48` on bus 1.
+The vane input is A0; fit the A1 signal-to-`+` jumper for supply sensing.
+`MISOL_VANE_I2C_BUS` changes the bus used by the installer. Read with
+`misol-vane read --json --count 20` after completing the PATH and I²C steps
+above. `misol-vane table` displays the expected voltages at 3.3 V.
+
+The nominal ratios come from published compatible-vane values, not measurements
+of this MISOL vane; a rotated housing or differing resistors can produce wrong
+headings. Verify headings against a compass. Run `misol-vane setup` later to
+measure and replace the nominal table. Existing calibration files are never
+overwritten by `--driver-only`; the calibration tool remains installed.
 
 > **Status: installed-package I²C detection and live A0 conversions confirmed on
 > a Raspberry Pi 3B+.** Heading-to-compass mapping and the full calibration
@@ -162,8 +185,8 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-The installer defaults to the `v0.1.0` tag; the quick install selects `main`,
-which can change. Set `MISOL_VANE_REPOSITORY_REF` to select another tag or branch.
+The installer defaults to the `v0.2.0` tag. Set
+`MISOL_VANE_REPOSITORY_REF` to select another tag or branch.
 
 To start setup through the installer, use `--setup`. If `/dev/i2c-1` is not
 available yet, the installer leaves the completed installation intact, does

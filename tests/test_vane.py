@@ -85,6 +85,51 @@ def test_nominal_table_matches_argent_published_voltages():
         assert vane_voltage(heading, supply=5.0, pullup=10_000) == pytest.approx(published, abs=0.006), heading
 
 
+def test_install_defaults_creates_unverified_table_and_read_uses_a1(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["install-defaults", "--bus", "2"], out=out, err=err) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    assert data["metadata"]["table_source"] == "nominal"
+    assert data["metadata"]["bus"] == 2
+    assert data["metadata"]["i2c_address"] == 0x48
+    assert data["metadata"]["vane_channel"] == 0
+    assert data["metadata"]["supply_sensing_channel"] == 1
+    assert data["metadata"]["pullup_resistor_ohms"] == 4700
+    table = DirectionTable.from_json(json.dumps(data))
+    for heading, resistance in NOMINAL_RESISTANCES:
+        assert table.match(divider_ratio(resistance, DEFAULT_PULLUP_OHMS))[0] == heading
+
+    def adc_factory(args):
+        assert (args.bus, args.address, args.channel, args.supply_channel) == (2, 0x48, 0, 1)
+        return FakeADC({0: vane_voltage(0), 1: 3.3})
+
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--count", "1", "--json"], adc_factory=adc_factory, out=out, err=err) == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert "uncalibrated" in err.getvalue().lower()
+
+
+def test_install_defaults_preserves_existing_calibration(tmp_path, monkeypatch):
+    path = tmp_path / "custom.json"
+    path.write_text("existing calibration")
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["install-defaults"], out=out, err=err) == 0
+    assert path.read_text() == "existing calibration"
+    assert "not overwritten" in out.getvalue()
+
+
+def test_install_defaults_reports_unwritable_destination(tmp_path, monkeypatch):
+    path = tmp_path / "existing-directory"
+    path.mkdir()
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert "Can't install" in err.getvalue()
+
+
 def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
     out = io.StringIO()
     err = io.StringIO()
@@ -104,6 +149,7 @@ def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
 
 def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
     prompts = iter(["yes", ""])
     heading = CARDINAL_HEADINGS[0]
     points = iter(CARDINAL_HEADINGS)

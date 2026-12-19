@@ -155,6 +155,13 @@ def build_parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
 
+    defaults = sub.add_parser(
+        "install-defaults",
+        help="install an uncalibrated reference table without opening the ADC",
+        allow_abbrev=False,
+    )
+    defaults.add_argument("--bus", type=_non_negative_int, default=1, help="I2C bus number (default 1)")
+
     cal = sub.add_parser(
         "calibrate",
         parents=[hw, divider],

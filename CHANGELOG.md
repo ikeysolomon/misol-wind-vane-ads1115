@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0
+
+- Add a Linux `--driver-only` install option with a provisional nominal table,
+  DFR0553 address `0x48`, vane input A0 and A1 supply sensing. Existing
+  calibration is preserved and the setup tool can replace the nominal table.
+- Fit rotated nominal electrical patterns during eight-mark calibration,
+  record the fitted offset and recommend all-position calibration for poor fits.
+- Add circular averaging to `read`, a `--version` flag and an installer check
+  for Python 3.11 or newer.
+- Improve the terminal setup workflow, installer health checks, documentation,
+  hardware reporting and automated checks.
+
 ## 0.1.0
 
 - Initial packaged ADS1115 driver, MISOL wind-vane decoder, command-line

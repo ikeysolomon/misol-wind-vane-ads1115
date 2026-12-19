@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPOSITORY_URL="${MISOL_VANE_REPOSITORY_URL:-https://github.com/ikeysolomon/misol-wind-vane-ads1115.git}"
-REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.1.0}"
+REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.0}"
 SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
 VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
@@ -10,7 +10,9 @@ I2C_BUS="${MISOL_VANE_I2C_BUS:-1}"
 I2C_DEVICE="${MISOL_VANE_I2C_DEVICE:-/dev/i2c-$I2C_BUS}"
 TTY_DEVICE="${MISOL_VANE_TTY_DEVICE:-/dev/tty}"
 INSTALLED_COMMIT_FILE="$VENV_DIR/.misol-vane-source-commit"
+INSTALLED_REF_FILE="$VENV_DIR/.misol-vane-source-ref"
 RUN_SETUP=0
+DRIVER_ONLY=0
 RELOGIN_REQUIRED=0
 
 usage() {
@@ -18,15 +20,16 @@ usage() {
 Install the MISOL wind-vane ADS1115 tool on Raspberry Pi OS or Debian.
 
 Usage:
-  bash install-linux.sh [--setup]
+  bash install-linux.sh [--setup | --driver-only]
 
 Options:
   --setup  Start the eight-primary-position `misol-vane setup` after install.
+  --driver-only  Install an uncalibrated nominal table without starting setup.
   -h       Show this help.
 
 Environment overrides:
   MISOL_VANE_SOURCE_DIR  Source checkout destination
-  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.1.0)
+  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.0)
   MISOL_VANE_VENV_DIR    Virtual environment destination
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
   MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
@@ -68,11 +71,17 @@ check_python_version() {
 while (($#)); do
     case "$1" in
         --setup) RUN_SETUP=1 ;;
+        --driver-only) DRIVER_ONLY=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
     shift
 done
+
+if ((RUN_SETUP && DRIVER_ONLY)); then
+    echo "--setup and --driver-only cannot be combined." >&2
+    exit 2
+fi
 
 if [[ "$(uname -s)" != "Linux" ]]; then
     echo "This installer supports Linux only." >&2
@@ -134,11 +143,12 @@ run_setup_if_requested() {
 }
 
 if ((RUN_SETUP)) &&
-   [[ -x "$VENV_DIR/bin/misol-vane" && -f "$INSTALLED_COMMIT_FILE" ]] &&
+   [[ -x "$VENV_DIR/bin/misol-vane" && -f "$INSTALLED_COMMIT_FILE" && -f "$INSTALLED_REF_FILE" ]] &&
    [[ -d "$SOURCE_DIR/.git" || -f "$SOURCE_DIR/.git" ]]; then
     source_commit="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
     installed_commit="$(<"$INSTALLED_COMMIT_FILE")"
-    if [[ "$source_commit" == "$installed_commit" ]]; then
+    installed_ref="$(<"$INSTALLED_REF_FILE")"
+    if [[ "$source_commit" == "$installed_commit" && "$installed_ref" == "$REPOSITORY_REF" ]]; then
         if "$VENV_DIR/bin/misol-vane" --help >/dev/null 2>&1; then
             echo "misol-vane is already installed at the current source commit; starting setup."
             run_setup_if_requested
@@ -208,6 +218,7 @@ fi
 python3 -m venv "$VENV_DIR"
 "$VENV_DIR/bin/python" -m pip install "$SOURCE_DIR"
 git -C "$SOURCE_DIR" rev-parse HEAD > "$INSTALLED_COMMIT_FILE"
+printf '%s\n' "$REPOSITORY_REF" > "$INSTALLED_REF_FILE"
 
 mkdir -p "$BIN_DIR"
 ln -sfn "$VENV_DIR/bin/misol-vane" "$BIN_DIR/misol-vane"
@@ -220,6 +231,11 @@ fi
 if [[ ! -L "$BIN_DIR/misol-vane" || ! -x "$BIN_DIR/misol-vane" ]]; then
     echo "Command link does not resolve to an executable: $BIN_DIR/misol-vane" >&2
     exit 1
+fi
+
+if ((DRIVER_ONLY)); then
+    echo "Installing uncalibrated reference defaults (0x48, A0 vane, A1 supply)."
+    "$VENV_DIR/bin/misol-vane" install-defaults --bus "$I2C_BUS"
 fi
 
 cat <<EOF
