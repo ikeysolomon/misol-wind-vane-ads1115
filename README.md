@@ -70,9 +70,19 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install .
 
 misol-vane table                       # expected voltages, no hardware needed
-misol-vane read --supply-channel 1     # needs the A1 jumper; without it, omit the flag (assumes 3.3 V)
+misol-vane setup --supply-channel 1    # guided I2C detection, calibration and install
+misol-vane read --supply-channel 1     # uses the installed calibration automatically
 misol-vane read --json --count 10
 ```
+
+The guided setup first confirms that the vane is connected through the ADS1115.
+It then scans the selected I²C bus, displays every responding 7-bit address and
+asks which ADS1115 address to use. The selected address must be one of
+`0x48`–`0x4B` and must have answered the scan. Setup writes the calibration as
+`~/.config/misol-vane/calibration.txt` (or `$XDG_CONFIG_HOME/misol-vane/calibration.txt`);
+future `read` commands load it automatically. Set `MISOL_VANE_CALIBRATION` to
+override that path, pass `--table` for another file, or use `--nominal` to
+temporarily ignore it.
 
 The DFR0553 has a physical **ADDR** switch: `0x48` is the default, and
 `0x49` is optional (for example, to avoid an address conflict). To change it,
@@ -90,7 +100,9 @@ misol-vane calibrate --output vane.json   # prompts you to turn the vane to N, N
 misol-vane read --table vane.json
 ```
 
-The default calibration measures the eight primary marks and infers the
+`misol-vane setup` performs the same calibration after checking the connection
+and I²C address, then installs the result for the driver. The default
+calibration measures the eight primary marks and infers the
 in-between positions; use `--all-positions` to measure all 16. Calibration
 checks separation, noise and fault margins, but cannot detect a mislabelled
 position. See [Calibration and mounting](docs/hardware.md#calibration-and-mounting)

@@ -1,5 +1,6 @@
 import pytest
 
+from misol_vane import ads1115
 from misol_vane.ads1115 import TIMEOUT_MARGIN, ADS1115, ADS1115Error, code_to_signed
 
 
@@ -35,6 +36,24 @@ def make_adc(bus, **kwargs):
         clock["now"] += seconds
 
     return ADS1115(bus=bus, sleep=sleep, monotonic=lambda: clock["now"], **kwargs)
+
+
+def test_scan_i2c_addresses_reports_only_responding_devices(monkeypatch):
+    class ScanBus:
+        def __init__(self):
+            self.closed = False
+
+        def write_quick(self, address):
+            if address not in (0x40, 0x49):
+                raise OSError("no device")
+
+        def close(self):
+            self.closed = True
+
+    bus = ScanBus()
+    monkeypatch.setattr(ads1115, "open_bus", lambda number: bus)
+    assert ads1115.scan_i2c_addresses(1) == [0x40, 0x49]
+    assert bus.closed
 
 
 @pytest.mark.parametrize(

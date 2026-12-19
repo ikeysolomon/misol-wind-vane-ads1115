@@ -278,6 +278,14 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Calibration and mounting
 
+- `misol-vane setup --supply-channel 1` is the guided path for a new install. It
+  asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
+  displays all detected I²C addresses, and requires the selected ADS1115 address
+  to be one of `0x48`–`0x4B` that answered. It then runs the calibration below
+  and installs a text table at `~/.config/misol-vane/calibration.txt` (or under
+  `$XDG_CONFIG_HOME`). `misol-vane read` automatically uses this file. Use
+  `--nominal` for the published table, `--table PATH` for another file, or
+  `MISOL_VANE_CALIBRATION` to change the installed path.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
   to simulate a gust of wind from each direction (for example "Simulate a

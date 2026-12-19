@@ -80,6 +80,87 @@ def test_nominal_table_matches_argent_published_voltages():
         assert vane_voltage(heading, supply=5.0, pullup=10_000) == pytest.approx(published, abs=0.006), heading
 
 
+def test_direction_table_round_trips_through_text_calibration():
+    table = DirectionTable.from_resistances()
+    restored = DirectionTable.from_text(table.to_text())
+    assert dict(restored.entries) == pytest.approx(dict(table.entries), abs=0.0000005)
+
+
+def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
+    out = io.StringIO()
+    err = io.StringIO()
+    code = cli.main(
+        ["setup"],
+        out=out,
+        err=err,
+        input_fn=lambda prompt: "n",
+        address_scanner=lambda bus: pytest.fail("scanned"),
+        adc_factory=lambda args: pytest.fail("ADC opened"),
+    )
+    assert code == 1
+    assert "Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver installer" in out.getvalue()
+    assert "scans the Raspberry Pi bus" in out.getvalue()
+    assert "Setup stopped" in err.getvalue()
+
+
+def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    prompts = iter(["yes", "0x49"])
+    heading = CARDINAL_HEADINGS[0]
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        if "connected" in prompt:
+            return next(prompts)
+        if "address" in prompt:
+            return next(prompts)
+        nonlocal heading
+        heading = next(points)
+        return ""
+
+    adc = FakeADC({0: lambda: vane_voltage(heading), 1: 3.3})
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--samples", "2", "--supply-channel", "1"],
+        adc_factory=lambda args: adc,
+        address_scanner=lambda bus: [0x40, 0x49],
+        input_fn=answer,
+        out=out,
+        err=io.StringIO(),
+    )
+
+    installed = tmp_path / "config" / "misol-vane" / "calibration.txt"
+    assert code == 0
+    assert "Available I2C addresses on bus 1: 0x40, 0x49" in out.getvalue()
+    assert "Installed calibration for the driver" in out.getvalue()
+    assert DirectionTable.from_text(installed.read_text()).entries
+
+    read_out = io.StringIO()
+    read_err = io.StringIO()
+    assert cli.main(
+        ["read", "--count", "1"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0.0)}),
+        out=read_out,
+        err=read_err,
+    ) == 0
+    assert f"Using installed calibration {installed}" in read_err.getvalue()
+
+
+def test_cli_setup_rejects_an_address_not_found_by_the_scan():
+    answers = iter(["yes", "0x48"])
+    err = io.StringIO()
+    code = cli.main(
+        ["setup"],
+        input_fn=lambda prompt: next(answers),
+        address_scanner=lambda bus: [0x49],
+        adc_factory=lambda args: pytest.fail("ADC opened"),
+        out=io.StringIO(),
+        err=err,
+    )
+    assert code == 1
+    assert "0x48 did not answer" in err.getvalue()
+
+
 @pytest.mark.parametrize("heading, _", NOMINAL_RESISTANCES)
 @pytest.mark.parametrize("sign", [-1, 1])
 def test_noise_just_under_half_the_closest_gap_is_tolerated(heading, _, sign):

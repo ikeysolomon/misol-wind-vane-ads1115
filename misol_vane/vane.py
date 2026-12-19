@@ -208,6 +208,30 @@ class DirectionTable:
             indent=2,
         )
 
+    def to_text(self) -> str:
+        lines = ["heading_deg,ratio"]
+        lines.extend(f"{heading:g},{ratio:.6f}" for heading, ratio in sorted(self.entries))
+        return "\n".join(lines) + "\n"
+
+    @classmethod
+    def from_text(cls, text: str) -> "DirectionTable":
+        entries = []
+        for line_number, line in enumerate(text.splitlines(), 1):
+            value = line.strip()
+            if not value or value.startswith("#"):
+                continue
+            if line_number == 1 and value.lower() == "heading_deg,ratio":
+                continue
+            fields = [field.strip() for field in value.split(",")]
+            if len(fields) != 2:
+                raise ValueError(f"line {line_number} must contain heading_deg,ratio")
+            try:
+                heading, ratio = fields
+                entries.append((float(heading), float(ratio)))
+            except ValueError as error:
+                raise ValueError(f"line {line_number} contains a non-numeric value") from error
+        return cls(entries)
+
     @classmethod
     def from_json(cls, text: str) -> "DirectionTable":
         data = json.loads(text)

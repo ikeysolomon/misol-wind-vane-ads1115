@@ -15,7 +15,7 @@ driver:
 from __future__ import annotations
 
 import time
-from typing import Callable, Optional, Protocol, Union
+from typing import Callable, List, Optional, Protocol, Union
 
 ADDRESS_0x48 = 0x48
 ADDRESS_0x49 = 0x49
@@ -55,6 +55,8 @@ TIMEOUT_MARGIN = 0.005
 
 
 class I2CBus(Protocol):
+    def write_quick(self, address: int) -> None: ...
+
     def write_i2c_block_data(self, address: int, register: int, data: list) -> None: ...
 
     def read_i2c_block_data(self, address: int, register: int, length: int) -> list: ...
@@ -73,6 +75,24 @@ def open_bus(bus_number: int) -> I2CBus:
         except ImportError as exc:
             raise ADS1115Error("Install smbus2 (pip install smbus2) or python3-smbus") from exc
     return SMBus(bus_number)
+
+
+def scan_i2c_addresses(bus_number: int) -> List[int]:
+    """Probe the normal 7-bit address range and return addresses that answer."""
+    bus = open_bus(bus_number)
+    found = []
+    try:
+        for address in range(0x03, 0x78):
+            try:
+                bus.write_quick(address)
+            except OSError:
+                continue
+            found.append(address)
+    finally:
+        close = getattr(bus, "close", None)
+        if close is not None:
+            close()
+    return found
 
 
 def code_to_signed(msb: int, lsb: int) -> int:

@@ -1,4 +1,8 @@
-"""Command line interface: ``misol-vane read | table | calibrate``."""
+"""Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver.
+
+Use ``setup`` to detect I2C, select the ADS1115, calibrate every wind direction
+and install the calibration used by this driver's ``read`` command.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
-from .ads1115 import ADS1115, GAINS, ADS1115Error
+from .ads1115 import ADS1115, GAINS, ADS1115Error, scan_i2c_addresses
 from .vane import (
     CARDINAL_HEADINGS,
     DEFAULT_CALIBRATION_SAMPLES,
@@ -78,6 +82,15 @@ _non_negative_float = _finite(float, 0, True, "a finite number of seconds, 0 or 
 _non_negative_int = _finite(int, 0, True, "0 (forever) or a positive whole number")
 
 
+def default_calibration_path() -> Path:
+    configured = os.environ.get("MISOL_VANE_CALIBRATION")
+    if configured:
+        return Path(configured).expanduser()
+    config_home = os.environ.get("XDG_CONFIG_HOME")
+    root = Path(config_home).expanduser() if config_home else Path.home() / ".config"
+    return root / "misol-vane" / "calibration.txt"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="misol-vane", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -101,6 +114,8 @@ def build_parser() -> argparse.ArgumentParser:
     read.add_argument("--offset", type=_finite_float, default=0.0,
                       help="degrees added to every heading to correct the mounting")
     read.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
+    read.add_argument("--nominal", action="store_true",
+                      help="ignore the installed calibration and use the nominal table")
     read.add_argument("--interval", type=_non_negative_float, default=1.0,
                       help="seconds between readings")
     read.add_argument("--count", type=_non_negative_int, default=0,
@@ -120,6 +135,26 @@ def build_parser() -> argparse.ArgumentParser:
     cal.add_argument("--all-positions", action="store_true",
                      help="measure all 16 positions; by default the 8 main marks are measured "
                           "and the 8 in-between positions are inferred")
+
+    setup = sub.add_parser(
+        "setup", parents=[divider],
+        help="detect the ADS1115, calibrate it, and install the driver calibration",
+    )
+    setup.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
+    setup.add_argument("--channel", type=int, default=0, choices=range(4),
+                       help="vane input (default A0)")
+    setup.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
+                       help="ADC range in volts; must exceed --supply-voltage (default 4.096)")
+    setup.add_argument("--supply-channel", type=int, choices=range(4),
+                       help="input tied to the divider supply, measured on every read")
+    setup.add_argument("--output", type=Path, default=default_calibration_path(),
+                       help=f"installed calibration file (default {default_calibration_path()})")
+    setup.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
+                       help=f"readings per position (default {DEFAULT_CALIBRATION_SAMPLES})")
+    setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
+                       help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
+    setup.add_argument("--all-positions", action="store_true",
+                       help="measure all 16 positions instead of inferring the 8 in-between positions")
 
     return parser
 
@@ -167,11 +202,24 @@ def cmd_table(args: argparse.Namespace, out) -> int:
 
 
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
+    table_path = args.table
+    installed = default_calibration_path()
+    if table_path is None and not args.nominal and installed.is_file():
+        table_path = installed
     try:
-        table = DirectionTable.from_json(args.table.read_text()) if args.table else None
+        table = None
+        if table_path is not None:
+            text = table_path.read_text()
+            table = (
+                DirectionTable.from_json(text)
+                if text.lstrip().startswith(("{", "["))
+                else DirectionTable.from_text(text)
+            )
     except (OSError, ValueError, KeyError, TypeError) as error:
-        err.write(f"Can't use table {args.table}: {error!r}\n")
+        err.write(f"Can't use table {table_path}: {error!r}\n")
         return 2
+    if table is not None and table_path == installed:
+        err.write(f"Using installed calibration {table_path}\n")
     if table is not None and args.pullup is not None:
         err.write("Warning: --pullup is ignored with --table; the table already reflects the fitted resistor.\n")
     vane = _make_vane(args, adc, table)
@@ -249,6 +297,14 @@ Work round in order: the checks can't detect a position recorded at the
 wrong mark. If the table is rejected as too noisy, use a steadier, gentler
 airflow and calibrate again.
 
+"""
+
+SETUP_SPLASH = """\
+Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver installer
+
+This tool checks the vane's I2C connection, scans the Raspberry Pi bus,
+uses your selected ADS1115 address to calibrate each wind direction, and
+installs the resulting calibration for the bespoke Python driver.
 """
 
 
@@ -348,7 +404,8 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
         for problem in problems:
             out.write(f"  - {problem}\n")
         return 1
-    _write_replacing(args.output, table.to_json() + "\n")
+    calibration = table.to_text() if args.output.suffix.lower() == ".txt" else table.to_json() + "\n"
+    _write_replacing(args.output, calibration)
     far = _write_results(out, table, set(headings), _pullup(args))
     if far and not args.all_positions:
         marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)
@@ -366,6 +423,58 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
     return 0
 
 
+def cmd_setup(
+    args: argparse.Namespace,
+    out,
+    input_fn: Callable[[str], str],
+    address_scanner: Callable[[int], List[int]],
+    err,
+) -> bool:
+    out.write(SETUP_SPLASH + "\n")
+    answer = input_fn(
+        "Have you connected the weather vane through the ADS1115 on the I2C bus? [y/N]: "
+    ).strip().lower()
+    if answer not in ("y", "yes"):
+        err.write("Setup stopped. Connect and power the ADS1115, then run this command again.\n")
+        return False
+
+    try:
+        addresses = address_scanner(args.bus)
+    except (ADS1115Error, OSError) as error:
+        err.write(f"Can't scan I2C bus {args.bus}: {error}\n")
+        return False
+    out.write(f"Available I2C addresses on bus {args.bus}: ")
+    out.write(", ".join(f"0x{address:02x}" for address in addresses) if addresses else "none")
+    out.write("\n")
+    if not addresses:
+        err.write("No I2C devices answered; check power, wiring, and that I2C is enabled.\n")
+        return False
+
+    selected_text = input_fn("What is the ADS1115 I2C address? ").strip()
+    try:
+        selected = _address(selected_text)
+    except (ValueError, argparse.ArgumentTypeError) as error:
+        err.write(f"Invalid ADS1115 address: {error}\n")
+        return False
+    if selected not in addresses:
+        err.write(
+            f"0x{selected:02x} did not answer on bus {args.bus}; choose one of the detected addresses.\n"
+        )
+        return False
+    args.address = selected
+
+    try:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        if args.output.is_dir():
+            raise IsADirectoryError(f"{args.output} is a directory")
+        with tempfile.TemporaryFile(dir=Path(os.path.realpath(args.output)).parent):
+            pass
+    except OSError as error:
+        err.write(f"Can't install calibration at {args.output}: {error}\n")
+        return False
+    return True
+
+
 def main(
     argv: Optional[Sequence[str]] = None,
     adc_factory: Callable[[argparse.Namespace], object] = _make_adc,
@@ -373,6 +482,7 @@ def main(
     input_fn: Callable[[str], str] = input,
     sleep: Callable[[float], None] = time.sleep,
     err=None,
+    address_scanner: Callable[[int], List[int]] = scan_i2c_addresses,
 ) -> int:
     out = out or sys.stdout
     err = err or sys.stderr
@@ -387,6 +497,16 @@ def main(
             f"--full-scale {args.full_scale:g} must exceed --supply-voltage {args.supply_voltage:g}; "
             "otherwise the ADC clips"
         )
+
+    if args.command == "setup":
+        try:
+            if not cmd_setup(args, out, input_fn, address_scanner, err):
+                return 1
+        except KeyboardInterrupt:
+            return 130
+        except EOFError:
+            err.write("Input closed before setup finished; nothing written.\n")
+            return 1
 
     if args.command == "calibrate":
         # Fail now rather than after the whole 16-position procedure. Probe the
@@ -408,7 +528,10 @@ def main(
     try:
         if args.command == "read":
             return cmd_read(args, adc, out, sleep, err)
-        return cmd_calibrate(args, adc, out, input_fn)
+        result = cmd_calibrate(args, adc, out, input_fn)
+        if result == 0 and args.command == "setup":
+            out.write(f"Installed calibration for the driver at {args.output}\n")
+        return result
     except KeyboardInterrupt:
         return 130
     except RecursionError:
