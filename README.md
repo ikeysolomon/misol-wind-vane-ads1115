@@ -78,7 +78,10 @@ misol-vane read --json --count 10
 The guided setup first confirms that the vane is connected through the ADS1115.
 It then scans the selected I²C bus, displays every responding 7-bit address and
 asks which ADS1115 address to use. The selected address must be one of
-`0x48`–`0x4B` and must have answered the scan. Setup writes the calibration as
+`0x48`–`0x4B` and must have answered the scan. It then presents a numbered
+pull-up resistor list (2.2, 4.7, 10 or 22 kΩ) and uses the selected value for
+calibration inference. It also asks which A0–A3 channel carries the supply-sense
+jumper and uses it for every reading. Setup writes the calibration as
 `~/.config/misol-vane/calibration.txt` (or `$XDG_CONFIG_HOME/misol-vane/calibration.txt`);
 future `read` commands load it automatically. Set `MISOL_VANE_CALIBRATION` to
 override that path, pass `--table` for another file, or use `--nominal` to
@@ -87,6 +90,8 @@ temporarily ignore it.
 Before writing the installed file, setup asks you to rotate the vane to north,
 shows a live heading decoded through the new calibration, and requires an
 explicit confirmation. Declining leaves any existing calibration untouched.
+The file records the UTC calibration date, pull-up value, supply-sensing
+channel, sample count and measured/inferred position counts.
 
 The DFR0553 has a physical **ADDR** switch: `0x48` is the default, and
 `0x49` is optional (for example, to avoid an address conflict). To change it,

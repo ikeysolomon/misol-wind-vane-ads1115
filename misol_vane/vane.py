@@ -220,7 +220,7 @@ class DirectionTable:
             value = line.strip()
             if not value or value.startswith("#"):
                 continue
-            if line_number == 1 and value.lower() == "heading_deg,ratio":
+            if value.lower() == "heading_deg,ratio":
                 continue
             fields = [field.strip() for field in value.split(",")]
             if len(fields) != 2:

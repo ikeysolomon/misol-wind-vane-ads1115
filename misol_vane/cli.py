@@ -15,6 +15,7 @@ import stat
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
@@ -35,6 +36,8 @@ from .vane import (
     divider_ratio,
     median,
 )
+
+PULLUP_CHOICES_OHMS = (2_200.0, 4_700.0, 10_000.0, 22_000.0)
 
 
 def _address(value: str) -> int:
@@ -283,6 +286,28 @@ def _write_replacing(path: Path, text: str) -> None:
         raise
 
 
+def _calibration_metadata(args: argparse.Namespace) -> dict:
+    all_positions = args.all_positions
+    return {
+        "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "pullup_resistor_ohms": _pullup(args),
+        "supply_sensing_channel": args.supply_channel,
+        "samples_per_position": args.samples,
+        "positions_measured": 16 if all_positions else 8,
+        "positions_inferred": 0 if all_positions else 8,
+    }
+
+
+def _serialize_calibration(args: argparse.Namespace, table: DirectionTable) -> str:
+    metadata = _calibration_metadata(args)
+    if args.output.suffix.lower() == ".txt":
+        lines = [f"# {key}={json.dumps(value)}" for key, value in metadata.items()]
+        return "\n".join(lines) + "\n" + table.to_text()
+    data = json.loads(table.to_json())
+    data["metadata"] = metadata
+    return json.dumps(data, indent=2) + "\n"
+
+
 CALIBRATION_INSTRUCTIONS = """\
 Calibrating {positions}, {samples} readings at each.{inferred}
 
@@ -444,8 +469,7 @@ def cmd_calibrate(
         return 1
     if confirm_install is not None and not confirm_install(table):
         return 1
-    calibration = table.to_text() if args.output.suffix.lower() == ".txt" else table.to_json() + "\n"
-    _write_replacing(args.output, calibration)
+    _write_replacing(args.output, _serialize_calibration(args, table))
     far = _write_results(out, table, set(headings), _pullup(args))
     if far and not args.all_positions:
         marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)
@@ -502,6 +526,50 @@ def cmd_setup(
         )
         return False
     args.address = selected
+
+    out.write("\nSelect the pull-up resistor fitted to the vane input:\n")
+    for number, ohms in enumerate(PULLUP_CHOICES_OHMS, 1):
+        default = " (default)" if ohms == DEFAULT_PULLUP_OHMS else ""
+        out.write(f"  {number}. {ohms / 1000:g} kOhm{default}\n")
+    while True:
+        selection = input_fn("Pull-up resistor number [2]: ").strip()
+        if not selection:
+            choice = 2
+        else:
+            try:
+                choice = int(selection)
+            except ValueError:
+                choice = 0
+        if 1 <= choice <= len(PULLUP_CHOICES_OHMS):
+            args.pullup = PULLUP_CHOICES_OHMS[choice - 1]
+            out.write(f"Using pull-up {args.pullup / 1000:g} kOhm in calibration calculations.\n")
+            break
+        out.write(f"Choose a number from 1 to {len(PULLUP_CHOICES_OHMS)}.\n")
+
+    out.write(f"\nWhich ADS1115 channel carries the supply-sense jumper? "
+              f"(A{args.channel} is the vane input)\n")
+    for channel in range(4):
+        status = " (vane input; unavailable)" if channel == args.channel else ""
+        out.write(f"  {channel}. A{channel}{status}\n")
+    available = [channel for channel in range(4) if channel != args.channel]
+    suggested = args.supply_channel if args.supply_channel in available else (
+        1 if 1 in available else available[0]
+    )
+    while True:
+        selection = input_fn(f"Supply-sense jumper channel [A{suggested}]: ").strip().upper()
+        if not selection:
+            channel = suggested
+        else:
+            selection = selection.removeprefix("A")
+            try:
+                channel = int(selection)
+            except ValueError:
+                channel = -1
+        if channel in available:
+            args.supply_channel = channel
+            out.write(f"Using A{channel} to measure the divider supply.\n")
+            break
+        out.write(f"Choose one of {', '.join(f'A{value}' for value in available)}.\n")
 
     try:
         args.output.parent.mkdir(parents=True, exist_ok=True)

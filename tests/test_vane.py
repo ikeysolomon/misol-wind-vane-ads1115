@@ -115,6 +115,10 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
             return next(prompts)
         if "address" in prompt:
             return next(prompts)
+        if "Pull-up resistor number" in prompt:
+            return "3"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
         if "Verification:" in prompt:
             heading = 0.0
             return ""
@@ -123,7 +127,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         heading = next(points)
         return ""
 
-    adc = FakeADC({0: lambda: vane_voltage(heading), 1: 3.3})
+    adc = FakeADC({0: lambda: vane_voltage(heading, pullup=10_000), 1: 3.3})
     out = io.StringIO()
     code = cli.main(
         ["setup", "--samples", "2", "--supply-channel", "1"],
@@ -138,13 +142,23 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x40, 0x49" in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
-    assert DirectionTable.from_text(installed.read_text()).entries
+    installed_text = installed.read_text()
+    installed_table = DirectionTable.from_text(installed_text)
+    assert dict(installed_table.entries)[22.5] == pytest.approx(
+        divider_ratio(6570, 10_000), abs=0.0001
+    )
+    assert "# pullup_resistor_ohms=10000.0" in installed_text
+    assert "# supply_sensing_channel=1" in installed_text
+    assert "# samples_per_position=2" in installed_text
+    assert "# positions_measured=8" in installed_text
+    assert "# positions_inferred=8" in installed_text
+    assert "# calibration_date=" in installed_text
 
     read_out = io.StringIO()
     read_err = io.StringIO()
     assert cli.main(
         ["read", "--count", "1"],
-        adc_factory=lambda args: FakeADC({0: vane_voltage(0.0)}),
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0.0, pullup=10_000)}),
         out=read_out,
         err=read_err,
     ) == 0
@@ -161,6 +175,10 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
             return "yes"
         if "address" in prompt:
             return "0x48"
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
         if "Verification:" in prompt:
             heading = 0.0
             return ""
@@ -173,7 +191,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
     out = io.StringIO()
     code = cli.main(
         ["setup", "--output", str(output), "--samples", "2"],
-        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading)}),
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
         out=out,
