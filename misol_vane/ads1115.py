@@ -52,6 +52,8 @@ DATA_RATES = {
 
 # Allowance beyond one conversion period for sleep overshoot and status-register reads.
 TIMEOUT_MARGIN = 0.005
+MIN_I2C_ADDRESS = 0x03
+MAX_I2C_ADDRESS = 0x77
 
 
 class I2CBus(Protocol):
@@ -82,7 +84,7 @@ def scan_i2c_addresses(bus_number: int) -> List[int]:
     bus = open_bus(bus_number)
     found = []
     try:
-        for address in range(0x03, 0x78):
+        for address in range(MIN_I2C_ADDRESS, MAX_I2C_ADDRESS + 1):
             try:
                 bus.write_quick(address)
             except OSError:
@@ -121,8 +123,15 @@ class ADS1115:
             raise ValueError(f"full_scale must be one of {sorted(GAINS)}")
         if data_rate not in DATA_RATES:
             raise ValueError(f"data_rate must be one of {sorted(DATA_RATES)}")
-        if address not in (0x48, 0x49, 0x4A, 0x4B):
-            raise ValueError("address must be 0x48-0x4B")
+        if (
+            not isinstance(address, int)
+            or isinstance(address, bool)
+            or not MIN_I2C_ADDRESS <= address <= MAX_I2C_ADDRESS
+        ):
+            raise ValueError(
+                f"address must be a 7-bit I2C address "
+                f"(0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x})"
+            )
 
         try:
             finite = (isinstance(timeout, (int, float)) and not isinstance(timeout, bool)

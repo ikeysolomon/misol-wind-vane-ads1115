@@ -281,11 +281,12 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 - `misol-vane setup --supply-channel 1` is the guided path for a new install. It
   asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
   displays all detected I²C addresses, and requires the selected ADS1115 address
-  to be one of `0x48`–`0x4B` that answered. It then asks the operator to select
+  to be a detected normal 7-bit address (`0x03`–`0x77`), including nonstandard
+  addresses used by compatible manufacturers. It then asks the operator to select
   the fitted pull-up from 2.2, 4.7, 10 or 22 kΩ and the A0–A3 channel carrying
   the supply-sense jumper. It runs the calibration below with those values
   and installs a JSON table at `~/.config/misol-vane/calibration.json` (or under
-  `  $XDG_CONFIG_HOME`). Before calibration starts, it reads the selected vane
+  `$XDG_CONFIG_HOME`). Before calibration starts, it reads the selected vane
   input and rejects an open or short fault. `misol-vane read` automatically
   uses this file and its saved bus, address and channel settings. Use
   `--nominal` for the published table, `--table PATH` for another file, or

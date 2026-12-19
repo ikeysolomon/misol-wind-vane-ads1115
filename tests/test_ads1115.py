@@ -80,6 +80,13 @@ def test_read_writes_config_then_returns_voltage():
     assert volts == pytest.approx(26400 * 4.096 / 32768)
 
 
+def test_nonstandard_i2c_address_is_supported():
+    bus = FakeBus(code=1000)
+    adc = make_adc(bus, address=0x52)
+    adc.read_voltage(0)
+    assert bus.writes[0][0] == 0x52
+
+
 def test_negative_codes_use_twos_complement():
     assert code_to_signed(0xFF, 0xFF) == -1
     assert code_to_signed(0x80, 0x00) == -32768
@@ -154,7 +161,7 @@ def test_timeout_includes_initial_conversion_wait(data_rate):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"full_scale": 5.0}, {"data_rate": 100}, {"address": 0x50},
+    [{"full_scale": 5.0}, {"data_rate": 100}, {"address": 0x78},
      {"timeout": 0}, {"timeout": True}, {"timeout": 10**400}, {"timeout": "0.5"}, {"timeout": None}, {"timeout": -1}, {"timeout": float("nan")}, {"timeout": float("inf")}],
 )
 def test_rejects_invalid_settings(kwargs):

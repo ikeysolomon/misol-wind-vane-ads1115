@@ -126,7 +126,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     code = cli.main(
         ["setup", "--samples", "2", "--supply-channel", "1"],
         adc_factory=lambda args: adc,
-        address_scanner=lambda bus: [0x40, 0x49],
+        address_scanner=lambda bus: [0x52],
         input_fn=answer,
         out=out,
         err=io.StringIO(),
@@ -134,7 +134,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
 
     installed = tmp_path / "config" / "misol-vane" / "calibration.json"
     assert code == 0
-    assert "Available I2C addresses on bus 1: 0x40, 0x49" in out.getvalue()
+    assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
     installed_data = json.loads(installed.read_text())
     installed_table = DirectionTable.from_json(json.dumps(installed_data))
@@ -143,7 +143,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     )
     metadata = installed_data["metadata"]
     assert metadata["bus"] == 1
-    assert metadata["i2c_address"] == 0x49
+    assert metadata["i2c_address"] == 0x52
     assert metadata["vane_channel"] == 0
     assert metadata["pullup_resistor_ohms"] == 10_000
     assert metadata["supply_sensing_channel"] == 1
@@ -167,7 +167,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         out=read_out,
         err=read_err,
     ) == 0
-    assert read_settings == {"bus": 1, "address": 0x49, "channel": 0, "supply_channel": 1}
+    assert read_settings == {"bus": 1, "address": 0x52, "channel": 0, "supply_channel": 1}
     assert f"Using installed calibration {installed}" in read_err.getvalue()
 
 
@@ -655,7 +655,7 @@ def test_cli_calibrate_reports_an_open_circuit_instead_of_crashing(tmp_path):
 
 
 @pytest.mark.parametrize("argv, message", [
-    (["read", "--address", "0x50"], "not an ADS1115 address"),
+    (["read", "--address", "0x78"], "not a normal 7-bit I2C address"),
     (["read", "--channel", "1", "--supply-channel", "1"], "must differ"),
 ])
 def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, message):
@@ -663,6 +663,12 @@ def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, mess
         cli.main(argv, adc_factory=lambda args: pytest.fail("ADC opened"), out=io.StringIO())
     assert exited.value.code == 2
     assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("value", "expected"), [("48", 0x48), ("52", 0x52), ("0x60", 0x60)])
+def test_cli_accepts_detected_wide_range_i2c_addresses(value, expected):
+    args = cli.build_parser().parse_args(["read", "--address", value, "--count", "1"])
+    assert args.address == expected
 
 
 def test_cli_reports_hardware_errors_in_one_line(tmp_path):

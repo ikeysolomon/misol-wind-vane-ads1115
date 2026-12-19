@@ -79,7 +79,8 @@ The guided setup first asks whether the vane is connected through the ADS1115,
 then performs a live ADC reading and rejects an open or short fault. It scans
 the selected I²C bus, displays every responding 7-bit address and
 asks which ADS1115 address to use. The selected address must be one of
-`0x48`–`0x4B` and must have answered the scan. It then presents a numbered
+the detected normal 7-bit addresses (`0x03`–`0x77`), so compatible boards from
+different manufacturers are supported. It then presents a numbered
 pull-up resistor list (2.2, 4.7, 10 or 22 kΩ) and uses the selected value for
 calibration inference. It also asks which A0–A3 channel carries the supply-sense
 jumper and uses it for every reading. Setup writes the JSON calibration as

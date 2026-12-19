@@ -19,7 +19,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
-from .ads1115 import ADS1115, GAINS, ADS1115Error, scan_i2c_addresses
+from .ads1115 import (
+    ADS1115,
+    GAINS,
+    MAX_I2C_ADDRESS,
+    MIN_I2C_ADDRESS,
+    ADS1115Error,
+    scan_i2c_addresses,
+)
 from .vane import (
     CARDINAL_HEADINGS,
     DEFAULT_CALIBRATION_SAMPLES,
@@ -42,17 +49,17 @@ PULLUP_CHOICES_OHMS = (2_200.0, 4_700.0, 10_000.0, 22_000.0)
 
 def _address(value: str) -> int:
     text = value.strip().lower()
+    # i2cdetect displays two-hex-digit addresses without a 0x prefix.
+    base = 16 if len(text) == 2 and not text.startswith("0x") else 0
     try:
-        address = int(text, 0)
-    except ValueError:
-        address = -1
-    if address not in (0x48, 0x49, 0x4A, 0x4B) and len(text) == 2:
-        try:
-            address = int(text, 16)
-        except ValueError:
-            pass
-    if address not in (0x48, 0x49, 0x4A, 0x4B):
-        raise argparse.ArgumentTypeError(f"{value} is not an ADS1115 address (0x48-0x4B)")
+        address = int(text, base)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{value} is not a 7-bit I2C address") from error
+    if not MIN_I2C_ADDRESS <= address <= MAX_I2C_ADDRESS:
+        raise argparse.ArgumentTypeError(
+            f"{value} is not a normal 7-bit I2C address "
+            f"(0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x})"
+        )
     return address
 
 
@@ -109,7 +116,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     hw = argparse.ArgumentParser(add_help=False)
     hw.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
-    hw.add_argument("--address", type=_address, default=0x48, help="0x48 or 0x49 (board switch)")
+    hw.add_argument(
+        "--address",
+        type=_address,
+        default=0x48,
+        help=f"7-bit I2C address (0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x}; default 0x48)",
+    )
     hw.add_argument("--channel", type=int, default=0, choices=range(4), help="vane input (default A0)")
     hw.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
                     help="ADC range in volts; must exceed --supply-voltage (default 4.096 for the Pi's 3.3 V)")
@@ -252,8 +264,11 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
     if args.bus < 0:
         err.write(f"Can't use table {table_path}: bus must be 0 or greater\n")
         return False
-    if args.address not in (0x48, 0x49, 0x4A, 0x4B):
-        err.write(f"Can't use table {table_path}: i2c_address is not 0x48-0x4b\n")
+    if not MIN_I2C_ADDRESS <= args.address <= MAX_I2C_ADDRESS:
+        err.write(
+            f"Can't use table {table_path}: i2c_address is outside "
+            f"0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x}\n"
+        )
         return False
     if args.channel not in range(4):
         err.write(f"Can't use table {table_path}: vane_channel must be A0-A3\n")
@@ -581,8 +596,7 @@ def cmd_setup(
         err.write("No I2C devices answered; check power, wiring, and that I2C is enabled.\n")
         return False
 
-    detected_ads = [address for address in addresses if address in (0x48, 0x49, 0x4A, 0x4B)]
-    suggested_address = detected_ads[0] if len(detected_ads) == 1 else None
+    suggested_address = addresses[0] if len(addresses) == 1 else None
     prompt = (
         f"What is the ADS1115 I2C address [0x{suggested_address:02x}]? "
         if suggested_address is not None
@@ -594,7 +608,7 @@ def cmd_setup(
     try:
         selected = _address(selected_text)
     except (ValueError, argparse.ArgumentTypeError) as error:
-        err.write(f"Invalid ADS1115 address: {error}\n")
+        err.write(f"Invalid I2C address: {error}\n")
         return False
     if selected not in addresses:
         err.write(
