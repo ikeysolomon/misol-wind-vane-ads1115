@@ -317,6 +317,11 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   settings. Use
   `--nominal` for the published table, `--table PATH` for another file, or
   `MISOL_VANE_CALIBRATION` to change the installed path.
+- When CLI `read` uses supply sensing, it checks the selected channel on every
+  sample against 2.9–3.6 V for a configured 3.3 V supply, scaling the limits
+  proportionally for other configured supply voltages. This sanity check
+  cannot prove a jumper is fitted: a floating input can read within range.
+  Setup, calibration and direct library reads do not perform this range check.
 - Before installing, setup asks the operator to check north, south, east, west,
   north-east, north-west, south-east and south-west and compares each decoded
   heading in software with the requested heading. Any fault or mismatch aborts.

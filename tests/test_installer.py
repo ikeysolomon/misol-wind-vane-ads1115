@@ -234,7 +234,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
 def test_installer_fresh_install_verifies_command(tmp_path):
     result, log, command = _run_installer(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert f"clone {DEFAULT_REMOTE} ref=v0.2.1" in log
+    assert f"clone {DEFAULT_REMOTE} ref=v0.2.2" in log
     assert "misol-vane --help" in log
     assert command.is_symlink()
     assert os.access(command, os.X_OK)
@@ -271,7 +271,7 @@ def test_installer_refuses_to_run_as_root(tmp_path):
 def test_installer_updates_existing_correct_checkout(tmp_path):
     result, log, _ = _run_installer(tmp_path, existing=True)
     assert result.returncode == 0, result.stderr
-    assert "fetch --force origin v0.2.1" in log
+    assert "fetch --force origin v0.2.2" in log
     assert "checkout --detach FETCH_HEAD" in log
 
 
@@ -383,11 +383,11 @@ def test_installer_reinstalls_when_requested_ref_changed(tmp_path):
         i2c_available=True,
         tty_available=True,
         repeat_run=True,
-        previous_ref_before_repeat="v0.2.0\n",
+        previous_ref_before_repeat="v0.2.1\n",
     )
     assert result.returncode == 0, result.stderr
     assert "already installed at the current source commit" not in result.stdout
-    assert "fetch --force origin v0.2.1" in log
+    assert "fetch --force origin v0.2.2" in log
     assert "python -m pip install" in log
     assert "misol-vane setup --bus 987" in log
 

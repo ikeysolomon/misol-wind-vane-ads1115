@@ -148,7 +148,8 @@ def test_nominal_average_checks_a1_on_every_sample(tmp_path, monkeypatch):
     assert "A1" in err.getvalue()
 
 
-def test_calibrated_table_does_not_apply_reference_supply_limits(tmp_path, monkeypatch):
+@pytest.mark.parametrize("supply,expected", [(5.0, 0), (3.3, 1)])
+def test_calibrated_table_checks_configured_supply_voltage(tmp_path, monkeypatch, supply, expected):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
     path = tmp_path / "misol-vane" / "calibration.json"
@@ -157,9 +158,28 @@ def test_calibrated_table_does_not_apply_reference_supply_limits(tmp_path, monke
     data["metadata"]["full_scale"] = 6.144
     data["metadata"]["supply_voltage"] = 5.0
     path.write_text(json.dumps(data))
+    out, err = io.StringIO(), io.StringIO()
     assert cli.main(["read", "--count", "1"], adc_factory=lambda args: FakeADC(
-        {0: vane_voltage(0, supply=5.0), 1: 5.0}
-    ), out=io.StringIO(), err=io.StringIO()) == 0
+        {0: vane_voltage(0, supply=supply), 1: supply}
+    ), out=out, err=err) == expected
+    if expected:
+        assert "A1" in err.getvalue()
+        assert out.getvalue() == ""
+
+
+def test_calibrated_table_checks_its_configured_supply_channel(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    del data["metadata"]["table_source"]
+    data["metadata"]["supply_sensing_channel"] = 2
+    path.write_text(json.dumps(data))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda args: FakeADC(
+        {0: vane_voltage(0), 2: 2.0}
+    ), out=out, err=err) == 1
+    assert "A2" in err.getvalue() and out.getvalue() == ""
 
 
 def test_previous_nominal_a1_config_is_preserved_and_can_be_bypassed(tmp_path, monkeypatch):
@@ -193,12 +213,57 @@ def test_install_defaults_respects_umask(tmp_path, monkeypatch):
 
 def test_install_defaults_preserves_existing_calibration(tmp_path, monkeypatch):
     path = tmp_path / "custom.json"
-    path.write_text("existing calibration")
+    existing = DirectionTable.from_resistances().to_json()
+    path.write_text(existing)
     monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
     out, err = io.StringIO(), io.StringIO()
     assert cli.main(["install-defaults"], out=out, err=err) == 0
-    assert path.read_text() == "existing calibration"
+    assert path.read_text() == existing
     assert "not overwritten" in out.getvalue()
+
+
+@pytest.mark.parametrize("existing", ['{"entries": [', '{"entries": []}', '{"entries": "bad"}'])
+def test_install_defaults_rejects_existing_corrupt_file_without_overwriting(tmp_path, monkeypatch, existing):
+    path = tmp_path / "calibration.json"
+    path.write_text(existing)
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["install-defaults"], out=out, err=err) == 1
+    assert path.read_text() == existing
+    assert "not overwritten" in err.getvalue()
+    assert "Can't use table" in err.getvalue()
+
+
+def test_install_defaults_rejects_existing_table_with_invalid_metadata(tmp_path, monkeypatch):
+    path = tmp_path / "calibration.json"
+    data = json.loads(DirectionTable.from_resistances().to_json())
+    data["metadata"] = {"supply_sensing_channel": 5}
+    existing = json.dumps(data)
+    path.write_text(existing)
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert path.read_text() == existing
+    assert "supply_sensing_channel" in err.getvalue()
+
+
+def test_install_defaults_reports_file_left_by_interrupted_write(tmp_path, monkeypatch):
+    path = tmp_path / "calibration.json"
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+
+    def interrupt_dump(_data, output, **_kwargs):
+        output.write('{"entries": [')
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli.json, "dump", interrupt_dump)
+        with pytest.raises(KeyboardInterrupt):
+            cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO())
+
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert path.read_text() == '{"entries": ['
+    assert "invalid" in err.getvalue() and "not overwritten" in err.getvalue()
 
 
 def test_install_defaults_reports_unwritable_destination(tmp_path, monkeypatch):

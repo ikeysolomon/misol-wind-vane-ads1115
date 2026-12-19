@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- Reject invalid existing calibration files during driver-only installation
+  without overwriting them, including files left by interrupted writes.
+- Check the configured supply channel on every CLI read, including calibrated
+  tables, with voltage limits scaled to the configured supply.
+
 ## 0.2.1
 
 - Check the driver-only A1 supply reading is 2.9–3.6 V on every sample and

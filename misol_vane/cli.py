@@ -7,6 +7,7 @@ and install the calibration used by this driver's ``read`` command.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import math
 import os
@@ -31,25 +32,30 @@ from .vane import (
 
 REFERENCE_SUPPLY_MIN_VOLTS = 2.9
 REFERENCE_SUPPLY_MAX_VOLTS = 3.6
+REFERENCE_SUPPLY_VOLTS = 3.3
 
 
-class _ReferenceSupplyCheckedADC:
-    def __init__(self, adc) -> None:
+class _SupplyCheckedADC:
+    def __init__(self, adc, supply_channel: int, expected_supply: float) -> None:
         self.adc = adc
+        self.supply_channel = supply_channel
+        self.minimum = expected_supply * (REFERENCE_SUPPLY_MIN_VOLTS / REFERENCE_SUPPLY_VOLTS)
+        self.maximum = expected_supply * (REFERENCE_SUPPLY_MAX_VOLTS / REFERENCE_SUPPLY_VOLTS)
 
     def read_voltage(self, channel: int) -> float:
         voltage = self.adc.read_voltage(channel)
-        if channel == 1:
+        if channel == self.supply_channel:
+            expected = f"{self.minimum:g}-{self.maximum:g} V"
             try:
-                voltage = finite_number(voltage, "A1 supply")
+                voltage = finite_number(voltage, f"A{channel} supply")
             except ValueError as error:
                 raise ADS1115Error(
-                    "A1 supply must read 2.9-3.6 V; check the A1 signal-to-+ jumper and 3.3 V supply."
+                    f"A{channel} supply must read {expected}; check the supply jumper and voltage."
                 ) from error
-            if not REFERENCE_SUPPLY_MIN_VOLTS <= voltage <= REFERENCE_SUPPLY_MAX_VOLTS:
+            if not self.minimum <= voltage <= self.maximum:
                 raise ADS1115Error(
-                    f"A1 supply reads {voltage:.3f} V, expected 2.9-3.6 V; "
-                    "check the A1 signal-to-+ jumper and 3.3 V supply."
+                    f"A{channel} supply reads {voltage:.3f} V, expected {expected}; "
+                    "check the supply jumper and voltage."
                 )
         return voltage
 
@@ -87,7 +93,7 @@ def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
         "pullup_resistor_ohms": DEFAULT_PULLUP_OHMS,
         "supply_sensing_channel": 1,
         "full_scale": 4.096,
-        "supply_voltage": 3.3,
+        "supply_voltage": REFERENCE_SUPPLY_VOLTS,
     }
     created = False
     try:
@@ -100,6 +106,20 @@ def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
             os.fsync(output.fileno())
     except OSError as error:
         if isinstance(error, FileExistsError) and not created and os.path.lexists(path) and not path.is_dir():
+            read_args = build_parser().parse_args(["read", f"--table={path}"])
+            diagnostics = io.StringIO()
+            valid = prepare_read(read_args, ["read"], diagnostics)
+            if valid and read_args.supply_channel == read_args.channel:
+                diagnostics.write("Supply channel must differ from the vane channel.\n")
+                valid = False
+            if valid and read_args.full_scale <= read_args.supply_voltage:
+                diagnostics.write("ADC full-scale range must exceed the configured supply voltage.\n")
+                valid = False
+            if not valid:
+                err.write(diagnostics.getvalue())
+                err.write(f"Existing calibration at {path} is invalid and was not overwritten; "
+                          "inspect or restore it before retrying.\n")
+                return 1
             out.write(f"Existing calibration at {path} was not overwritten.\n")
             return 0
         err.write(f"Can't install default table at {path}: {error}\n")
@@ -126,7 +146,6 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         if table_path is None:
             args._loaded_table = None
             args._table_path = None
-            args._check_reference_supply = False
             return True
         data = json.loads(table_path.read_text())
         table = DirectionTable.from_json(json.dumps(data))
@@ -175,7 +194,6 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         return False
     args._loaded_table = table
     args._table_path = table_path
-    args._check_reference_supply = metadata.get("table_source") == "nominal" and args.supply_channel == 1
     if table_path == installed:
         err.write(f"Using installed calibration {table_path}\n")
     if metadata.get("table_source") == "nominal":
@@ -192,8 +210,8 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
 
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     table = args._loaded_table
-    if args._check_reference_supply:
-        adc = _ReferenceSupplyCheckedADC(adc)
+    if args.supply_channel is not None:
+        adc = _SupplyCheckedADC(adc, args.supply_channel, args.supply_voltage)
     vane = make_vane(args, adc, table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance
