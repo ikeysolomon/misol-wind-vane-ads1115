@@ -1,0 +1,166 @@
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="installer tests use Linux paths")
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = ROOT / "scripts" / "install-linux.sh"
+DEFAULT_REMOTE = "https://github.com/ikeysolomon/misol-wind-vane-ads1115.git"
+
+
+def _executable(path: Path, text: str) -> None:
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+def _run_installer(
+    tmp_path: Path,
+    *,
+    args=(),
+    existing=False,
+    remote=DEFAULT_REMOTE,
+    break_entry=False,
+    break_link=False,
+):
+    mock_bin = tmp_path / "mock-bin"
+    mock_bin.mkdir()
+    calls = tmp_path / "calls"
+    source = tmp_path / "source"
+    venv = tmp_path / "venv"
+    bindir = tmp_path / "bin"
+
+    for name, body in {
+        "uname": '#!/usr/bin/env bash\nprintf "Linux\\n"\n',
+        "id": '#!/usr/bin/env bash\nprintf "0\\n"\n',
+        "apt-get": '#!/usr/bin/env bash\nprintf "apt-get %s\\n" "$*" >> "$MOCK_CALLS"\n',
+        "raspi-config": '#!/usr/bin/env bash\nexit 0\n',
+        "git": r'''#!/usr/bin/env bash
+if [[ "${1:-}" == "clone" ]]; then
+    mkdir -p "${3}/.git"
+    printf "clone %s\n" "$2" >> "$MOCK_CALLS"
+elif [[ "${1:-}" == "-C" && "${3:-}" == "remote" ]]; then
+    printf '%s\n' "$MOCK_REMOTE_URL"
+elif [[ "${1:-}" == "-C" && "${3:-}" == "pull" ]]; then
+    printf "pull\n" >> "$MOCK_CALLS"
+else
+    printf "unexpected git arguments: %s\n" "$*" >&2
+    exit 2
+fi
+''',
+        "python3": r'''#!/usr/bin/env bash
+if [[ "${1:-}" == "-m" && "${2:-}" == "venv" ]]; then
+    mkdir -p "$3/bin"
+    cat > "$3/bin/python" <<'PYTHON'
+#!/usr/bin/env bash
+exit 0
+PYTHON
+    chmod +x "$3/bin/python"
+    cat > "$3/bin/misol-vane" <<'VANE'
+#!/usr/bin/env bash
+printf "misol-vane %s\n" "$*" >> "$MOCK_CALLS"
+if [[ "${1:-}" == "--help" && "${MOCK_BROKEN_ENTRY:-0}" == "1" ]]; then
+    exit 1
+fi
+VANE
+    if [[ "${MOCK_BROKEN_ENTRY:-0}" == "1" ]]; then
+        chmod -x "$3/bin/misol-vane"
+    else
+        chmod +x "$3/bin/misol-vane"
+    fi
+else
+    printf "unexpected python arguments: %s\n" "$*" >&2
+    exit 2
+fi
+''',
+        "ln": r'''#!/usr/bin/env bash
+if [[ "${MOCK_BROKEN_LINK:-0}" == "1" ]]; then
+    exit 0
+fi
+exec "$MOCK_SYSTEM_LN" "$@"
+''',
+    }.items():
+        _executable(mock_bin / name, body)
+
+    if existing:
+        (source / ".git").mkdir(parents=True)
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{mock_bin}:{env['PATH']}",
+            "HOME": str(tmp_path / "home"),
+            "MOCK_CALLS": str(calls),
+            "MOCK_REMOTE_URL": remote,
+            "MOCK_BROKEN_ENTRY": "1" if break_entry else "0",
+            "MOCK_BROKEN_LINK": "1" if break_link else "0",
+            "MOCK_SYSTEM_LN": shutil.which("ln"),
+            "MISOL_VANE_SOURCE_DIR": str(source),
+            "MISOL_VANE_VENV_DIR": str(venv),
+            "MISOL_VANE_BIN_DIR": str(bindir),
+            "MISOL_VANE_I2C_BUS": "987",
+        }
+    )
+    result = subprocess.run(
+        ["bash", str(INSTALLER), *args],
+        cwd=ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    log = calls.read_text() if calls.exists() else ""
+    return result, log, bindir / "misol-vane"
+
+
+def test_installer_fresh_install_verifies_command(tmp_path):
+    result, log, command = _run_installer(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "clone " + DEFAULT_REMOTE in log
+    assert "misol-vane --help" in log
+    assert command.is_symlink()
+    assert os.access(command, os.X_OK)
+    assert "Installed misol-vane" in result.stdout
+
+
+def test_installer_updates_existing_correct_checkout(tmp_path):
+    result, log, _ = _run_installer(tmp_path, existing=True)
+    assert result.returncode == 0, result.stderr
+    assert "pull" in log
+
+
+def test_installer_refuses_unrelated_existing_checkout(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        existing=True,
+        remote="https://github.com/example/unrelated.git",
+    )
+    assert result.returncode == 1
+    assert "Refusing to update" in result.stderr
+    assert "pull" not in log
+
+
+def test_installer_does_not_launch_setup_without_i2c_device(tmp_path):
+    result, log, _ = _run_installer(tmp_path, args=("--setup",))
+    assert result.returncode == 0, result.stderr
+    assert "setup --bus 987" not in log
+    assert "/dev/i2c-987 is not available yet" in result.stdout
+    assert "Reboot to activate I2C" in result.stdout
+
+
+@pytest.mark.parametrize("broken", ["entry", "link"])
+def test_installer_rejects_broken_installed_command(tmp_path, broken):
+    result, _, _ = _run_installer(
+        tmp_path,
+        break_entry=broken == "entry",
+        break_link=broken == "link",
+    )
+    assert result.returncode == 1
+    assert "not executable or runnable" in result.stderr or (
+        "does not resolve to an executable" in result.stderr
+    )
