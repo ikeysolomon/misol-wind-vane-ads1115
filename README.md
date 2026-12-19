@@ -4,6 +4,56 @@ Read the wind direction from a standalone **MISOL MS-WH-SP-WD** wind vane (the
 vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 16-bit ADC** (DFR0553) on a **Raspberry Pi**, in Python.
 
+## Quick install (Raspberry Pi OS / Debian)
+
+The easiest installation path is the reviewed Linux bootstrap script:
+
+1. Download and review the installer:
+
+   ```sh
+   curl -fsSLo /tmp/misol-vane-install.sh \
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.1/scripts/install-linux.sh
+   cat /tmp/misol-vane-install.sh
+   ```
+
+2. Run the installer and guided setup:
+
+   ```sh
+   bash /tmp/misol-vane-install.sh --setup
+   ```
+
+   The installer installs the system prerequisites, enables I²C, installs the
+   package in an isolated virtual environment and starts calibration. Its
+   default setup measures the eight primary marks and infers eight intermediate
+   positions.
+
+3. Optionally replace that table with a full 16-position calibration:
+
+   ```sh
+   misol-vane setup --bus 1 --all-positions
+   ```
+
+4. Verify live readings:
+
+   ```sh
+   misol-vane read --json --count 20
+   ```
+
+Requirements:
+
+- MISOL MS-WH-SP-WD standalone wind vane with its own RJ11 cable.
+- ADS1115 board. The DFRobot Gravity DFR0553 is the only board physically
+  tested here; check another board's electrical design before using it.
+- 4.7 kΩ pull-up resistor.
+- Multimeter to identify the vane's working wire pair and check resistance.
+- Jumper wires and access to Raspberry Pi 3.3 V, GND and I²C connections.
+- Optional but recommended: jumper A1 signal to A1 `+` for supply sensing.
+
+Read the complete [hardware and wiring instructions](docs/hardware.md) before
+connecting anything. If the installer adds your user to the `i2c` group, log
+out and back in before running setup. If `~/.local/bin` is not on `PATH`, run
+`export PATH="$HOME/.local/bin:$PATH"`.
+
 > **Status: I²C detection and live A0 conversions confirmed; heading decoding is
 > not yet validated.** The direction table remains an assumption for the MISOL
 > vane. See the [evidence table](docs/hardware.md#evidence-status).
@@ -85,20 +135,7 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-For Raspberry Pi OS or Debian, the all-in-one installer installs the required
-`git`, `curl`, `python3`, `python3-venv`, `python3-pip` and `i2c-tools` packages, enables
-I²C, clones or updates the repository, installs the driver in a dedicated
-virtual environment and links the command into `~/.local/bin`:
-
-```sh
-curl -fsSLo /tmp/misol-vane-install.sh \
-  https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.1/scripts/install-linux.sh
-cat /tmp/misol-vane-install.sh             # review the downloaded root-level commands
-bash /tmp/misol-vane-install.sh --setup
-```
-
-The installer also works if piped, because guided setup reads from `/dev/tty`
-rather than the script's stdin. It installs the `v0.2.1` tag by default; set
+The installer used above installs the `v0.2.1` tag by default; set
 `MISOL_VANE_REPOSITORY_REF` to choose another reviewed tag or branch, for
 example:
 
@@ -111,13 +148,11 @@ installer leaves the completed installation intact, does not reboot
 automatically, and prints the command to run after reboot. It refuses to update
 an existing checkout at the source destination unless its `origin` points to
 the configured MISOL wind-vane repository.
-On systems with an `i2c` group, it adds the current user when necessary and
-requires a logout/login before running setup with the new membership.
-If the installer reports that `~/.local/bin` is not on `PATH`, run
-`export PATH="$HOME/.local/bin:$PATH"` (and add that line to your shell profile
-for future sessions).
+The installer updates a verified existing checkout rather than blindly using
+an unrelated Git repository. It links the installed command into
+`~/.local/bin`; add that directory to your shell profile if needed.
 
-To install the prerequisites explicitly and then perform each step yourself:
+To install the prerequisites explicitly and perform each step yourself:
 
 ```sh
 sudo apt-get update
