@@ -84,7 +84,11 @@ curl -fsSL https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115
   | bash -s -- --setup
 ```
 
-Omit `--setup` to install only. A reboot may be required after I²C is enabled.
+Omit `--setup` to install only. If `/dev/i2c-1` is not available yet, the
+installer leaves the completed installation intact, does not reboot
+automatically, and prints the command to run after reboot. It refuses to update
+an existing checkout at the source destination unless its `origin` points to
+the configured MISOL wind-vane repository.
 
 To install the prerequisites explicitly and then perform each step yourself:
 

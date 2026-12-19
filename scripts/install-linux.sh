@@ -5,6 +5,7 @@ REPOSITORY_URL="${MISOL_VANE_REPOSITORY_URL:-https://github.com/ikeysolomon/miso
 SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
 VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
+I2C_BUS="${MISOL_VANE_I2C_BUS:-1}"
 RUN_SETUP=0
 
 usage() {
@@ -22,7 +23,27 @@ Environment overrides:
   MISOL_VANE_SOURCE_DIR  Source checkout destination
   MISOL_VANE_VENV_DIR    Virtual environment destination
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
+  MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
 EOF
+}
+
+canonical_git_url() {
+    local url="$1"
+    url="${url%/}"
+    url="${url%.git}"
+    case "$url" in
+        git@*:*)
+            url="${url#git@}"
+            url="${url/:/\/}"
+            ;;
+        ssh://git@*)
+            url="${url#ssh://git@}"
+            ;;
+        https://*|http://*)
+            url="${url#*://}"
+            ;;
+    esac
+    printf '%s\n' "$url"
 }
 
 while (($#)); do
@@ -37,6 +58,11 @@ done
 if [[ "$(uname -s)" != "Linux" ]]; then
     echo "This installer supports Linux only." >&2
     exit 1
+fi
+
+if [[ ! "$I2C_BUS" =~ ^[0-9]+$ ]]; then
+    echo "MISOL_VANE_I2C_BUS must be a non-negative whole number." >&2
+    exit 2
 fi
 
 if ! command -v apt-get >/dev/null 2>&1; then
@@ -63,6 +89,15 @@ else
 fi
 
 if [[ -d "$SOURCE_DIR/.git" ]]; then
+    if ! existing_remote="$(git -C "$SOURCE_DIR" remote get-url origin 2>/dev/null)"; then
+        echo "Existing checkout has no origin remote: $SOURCE_DIR" >&2
+        exit 1
+    fi
+    if [[ "$(canonical_git_url "$existing_remote")" != "$(canonical_git_url "$REPOSITORY_URL")" ]]; then
+        echo "Refusing to update $SOURCE_DIR: its origin is $existing_remote" >&2
+        echo "Expected the MISOL wind-vane repository: $REPOSITORY_URL" >&2
+        exit 1
+    fi
     git -C "$SOURCE_DIR" pull --ff-only
 elif [[ -e "$SOURCE_DIR" ]]; then
     echo "Source destination exists but is not a Git checkout: $SOURCE_DIR" >&2
@@ -95,5 +130,11 @@ fi
 
 if ((RUN_SETUP)); then
     echo
-    "$VENV_DIR/bin/misol-vane" setup
+    if [[ -e "/dev/i2c-$I2C_BUS" ]]; then
+        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS"
+    else
+        echo "/dev/i2c-$I2C_BUS is not available yet, so setup was not started."
+        echo "The installation is complete. Reboot to activate I2C, then run:"
+        echo "  misol-vane setup --bus $I2C_BUS"
+    fi
 fi
