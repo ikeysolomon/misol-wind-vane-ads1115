@@ -72,7 +72,7 @@ def _calibration_samples(value: str) -> int:
         raise argparse.ArgumentTypeError(
             f"{count} is too few: the noise checks need at least {MIN_CALIBRATION_SAMPLES} "
             f"readings per position to see any spread "
-            f"(16 is the recommended setting)")
+            f"({DEFAULT_CALIBRATION_SAMPLES} is the recommended setting)")
     return count
 
 
@@ -499,6 +499,7 @@ def _sample_ratios(
     samples: int,
     out,
     sleep: Callable[[float], None],
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> List[float]:
     out.write("  Recording in 3...")
     out.flush()
@@ -509,12 +510,15 @@ def _sample_ratios(
     out.write(" 1...\n")
     out.flush()
     sleep(1.0)
-    interval = 3.0 / (samples - 1) if samples > 1 else 3.0
+    window_start = monotonic()
+    span = 3.0
     ratios = []
     for index in range(samples):
+        target = window_start + (span * index / (samples - 1) if samples > 1 else 0.0)
+        delay = target - monotonic()
+        if delay > 0:
+            sleep(delay)
         ratios.append(vane.read_ratio()[0])
-        if index + 1 < samples:
-            sleep(interval)
     out.write(f"  Recorded {samples} samples over 3 seconds.\n")
     return ratios
 

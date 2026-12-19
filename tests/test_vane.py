@@ -331,15 +331,35 @@ def test_setup_verification_uses_median_of_multiple_readings():
 
 
 def test_sample_ratios_counts_down_and_records_for_three_seconds():
-    vane = WindVane(FakeADC({0: 1.0}))
+    clock = [0.0]
+    read_times = []
+
+    class TimedADC(FakeADC):
+        def read_voltage(self, channel):
+            read_times.append(clock[0])
+            clock[0] += 0.02
+            return super().read_voltage(channel)
+
+    vane = WindVane(TimedADC({0: 1.0}))
     sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
     out = io.StringIO()
-    ratios = cli._sample_ratios(vane, 24, out, sleeps.append)
+    ratios = cli._sample_ratios(vane, 24, out, sleep, lambda: clock[0])
     assert len(ratios) == 24
     assert sleeps[:3] == [1.0, 1.0, 1.0]
-    assert sleeps[3:] == pytest.approx([3.0 / 23] * 23)
-    assert sum(sleeps[3:]) == pytest.approx(3.0)
+    assert sleeps[3:] == pytest.approx([3.0 / 23 - 0.02] * 23)
+    assert read_times[-1] - read_times[0] == pytest.approx(3.0)
     assert "Recorded 24 samples over 3 seconds" in out.getvalue()
+
+
+def test_setup_sample_error_recommends_current_default(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["calibrate", "--output", "vane.json", "--samples", "1"])
+    assert "24 is the recommended setting" in capsys.readouterr().err
 
 
 def test_setup_verification_rejects_two_bad_readings_out_of_five():

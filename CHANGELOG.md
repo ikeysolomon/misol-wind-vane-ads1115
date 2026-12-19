@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+- Scheduled calibration samples against absolute monotonic deadlines so ADC
+  conversion time no longer extends the nominal three-second sampling window.
+- Updated invalid sample-count guidance to show the current default.
+
 ## 0.2.3
 
 - Added a three-second countdown and three-second sampling window for each

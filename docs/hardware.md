@@ -382,7 +382,7 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   and would pass the noise and fault-margin checks below whatever the real
   noise. Guided `setup` requires at least 3 readings because its verification
   uses a median and tolerates at most one transient sample. Two is only the
-  low-level calibration minimum: **16 is the recommended setting**, not merely
+  low-level calibration minimum: **24 is the recommended setting**, not merely
   a convenient default.
   `--min-separation` must be
   a finite number greater than 0, since 0 or less would switch that check off.
