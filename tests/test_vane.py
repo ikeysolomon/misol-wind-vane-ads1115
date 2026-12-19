@@ -334,12 +334,12 @@ def test_sample_ratios_counts_down_and_records_for_three_seconds():
     vane = WindVane(FakeADC({0: 1.0}))
     sleeps = []
     out = io.StringIO()
-    ratios = cli._sample_ratios(vane, 16, out, sleeps.append)
-    assert len(ratios) == 16
+    ratios = cli._sample_ratios(vane, 24, out, sleeps.append)
+    assert len(ratios) == 24
     assert sleeps[:3] == [1.0, 1.0, 1.0]
-    assert sleeps[3:] == pytest.approx([0.2] * 15)
+    assert sleeps[3:] == pytest.approx([3.0 / 23] * 23)
     assert sum(sleeps[3:]) == pytest.approx(3.0)
-    assert "Recorded 16 samples over 3 seconds" in out.getvalue()
+    assert "Recorded 24 samples over 3 seconds" in out.getvalue()
 
 
 def test_setup_verification_rejects_two_bad_readings_out_of_five():

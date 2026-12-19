@@ -334,7 +334,7 @@ OUTER_FRACTION = 0.5
 # The noise checks compare each position's spread with its gaps; one sample
 # has no spread, so it would pass them whatever the real noise.
 MIN_CALIBRATION_SAMPLES = 2
-DEFAULT_CALIBRATION_SAMPLES = 16
+DEFAULT_CALIBRATION_SAMPLES = 24
 
 
 class CalibrationError(ValueError):

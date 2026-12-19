@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3
+
+- Added a three-second countdown and three-second sampling window for each
+  calibration and verification mark, using 24 samples by default.
+- Retained median decoding and repeated-sample fault protection for setup
+  verification.
+
 ## 0.2.2
 
 - Made installer diagnostics use the selected I²C bus and reject running the
