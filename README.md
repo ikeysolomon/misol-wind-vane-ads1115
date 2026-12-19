@@ -17,6 +17,12 @@ It warns and asks for confirmation on a mismatch; for example, another
 component may have left the chip in continuous-conversion mode. The read sends
 a register pointer but writes no config or conversion data.
 
+This compatibility claim is limited to the ADS1115 register/I²C protocol.
+**The documented electrical wiring is validated only against the DFRobot
+DFR0553 reference design.** Other boards may arrange VDD, analogue-port
+positive pins, regulators or series resistors differently; check their
+schematics before applying the wiring in this project.
+
 ## How it works
 
 The vane is a ring of reed switches and resistors. A magnet on the shaft closes

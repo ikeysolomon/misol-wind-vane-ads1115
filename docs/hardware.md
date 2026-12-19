@@ -139,6 +139,13 @@ reading was recorded, so the heading map remains provisional.
 
 ## The DFR0553 board
 
+The driver can communicate with compatible ADS1115 register implementations at
+configurable I²C addresses. The electrical wiring, voltage limits and power
+analysis below are **DFR0553-specific** and are based only on the DFRobot V1.0
+reference schematic. Do not assume another manufacturer's board has the same
+VDD routing, analogue-port positive-pin connections, regulator or 300 Ω series
+resistors; verify that board's schematic first.
+
 From the [DFR0553 schematic V1.0](https://dfimg.dfrobot.com/wiki/19356/DFR0553_gravity-ads1115-16-big-adc-module_schematics_V1.0.pdf)
 (linked from the [DFRobot wiki](https://wiki.dfrobot.com/dfr0553/)):
 
@@ -245,7 +252,9 @@ reproduce these figures.
 
 DFRobot's own [DFR0553 product page](https://www.dfrobot.com/product-1730.html)
 gives **"Operating Current: 2~3mA (Not include sensor module)"**, 160–240
-times the estimate above. The two haven't been reconciled. Possible reasons:
+times the estimate above. The discrepancy remains **unresolved pending an
+actual DFR0553 current measurement**. The two figures have not been reconciled.
+Possible reasons:
 
 - DFRobot's figure may describe continuous conversion, or the board as
   shipped with its default configuration, rather than single-shot standby.
