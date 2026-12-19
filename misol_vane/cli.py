@@ -501,6 +501,18 @@ def _confirm_setup_calibration(
             "then press Enter: "
         )
         ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
+        bad_samples = sum(
+            table.match(ratio)[0] != heading for ratio in ratios
+        )
+        if bad_samples > 1:
+            out.write(
+                f"Verification failed: Expected {_direction_name(heading)} "
+                f"({heading:g} deg), so calibration was not installed; "
+                f"{bad_samples} of {args.samples} readings did not decode as "
+                "that heading.\n"
+            )
+            out.write("Calibration was not installed because the verification failed.\n")
+            return False
         ratio = median(ratios)
         raw_heading, fault = table.match(ratio)
         if fault:

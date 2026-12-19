@@ -326,6 +326,45 @@ def test_setup_verification_uses_median_of_multiple_readings():
     assert out.getvalue().count("(3 readings)") == len(cli.VERIFICATION_HEADINGS)
 
 
+def test_setup_verification_rejects_two_bad_readings_out_of_five():
+    args = cli.build_parser().parse_args(["setup", "--samples", "5"])
+    correct = vane_voltage(cli.VERIFICATION_HEADINGS[0])
+    values = iter([3.3, 3.3, correct, correct, correct])
+    adc = FakeADC({0: lambda: next(values)})
+    out = io.StringIO()
+
+    assert not cli._confirm_setup_calibration(
+        args,
+        adc,
+        DirectionTable.from_resistances(),
+        out,
+        lambda prompt: "",
+    )
+    assert "2 of 5 readings did not decode" in out.getvalue()
+
+
+def test_setup_verification_accepts_persistent_small_noise():
+    args = cli.build_parser().parse_args(["setup", "--samples", "3"])
+    table = DirectionTable.from_resistances()
+    delta = table.min_separation * 0.2
+    samples = []
+    for heading in cli.VERIFICATION_HEADINGS:
+        ratio = dict(table.entries)[heading]
+        samples.extend(3.3 * (ratio + sign * delta) for sign in (-1, 0, 1))
+    values = iter(samples)
+    adc = FakeADC({0: lambda: next(values)})
+    out = io.StringIO()
+
+    assert cli._confirm_setup_calibration(
+        args,
+        adc,
+        table,
+        out,
+        lambda prompt: "yes" if "Install the calibration?" in prompt else "",
+    )
+    assert out.getvalue().count("(3 readings)") == len(cli.VERIFICATION_HEADINGS)
+
+
 @pytest.mark.parametrize("voltage, fault", [(0.0, "short"), (3.3, "open")])
 def test_cli_setup_checks_live_vane_connection_before_calibration(tmp_path, voltage, fault):
     def answer(prompt):

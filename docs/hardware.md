@@ -317,7 +317,9 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   north-east, north-west, south-east and south-west and compares each decoded
   heading in software with the requested heading. Any fault or mismatch aborts.
   Each verification uses the median of the configured `--samples` readings so
-  a single transient conversion does not cause a false failure.
+  a single transient conversion does not cause a false failure. At most one
+  sample may decode incorrectly; two or more prevent installation so persistent
+  intermittent wiring faults are not hidden by the median.
   If all eight match, the
   operator must explicitly confirm installation. A rejection leaves the existing
   installed calibration untouched and makes setup exit without installing the

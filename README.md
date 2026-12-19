@@ -140,7 +140,9 @@ infers the eight intermediate positions from the resistor network. Before
 writing the installed file, it asks you to check those same eight measured
 marks. At each mark, the configured number of readings is collected and the
 median ratio is compared in code with the requested heading; a fault or
-mismatch aborts installation. The eight correct checks are shown
+mismatch aborts installation. One transient sample may be rejected, but two
+or more samples that do not decode to the requested heading fail the check.
+This avoids ignoring persistent intermittent wiring faults. The eight correct checks are shown
 before an explicit install confirmation.
 Declining leaves any existing calibration untouched.
 Use `misol-vane setup --all-positions` to measure and verify all 16 marks
