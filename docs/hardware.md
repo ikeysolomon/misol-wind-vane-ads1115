@@ -289,7 +289,8 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 - `misol-vane setup --supply-channel 1` is the guided path for a new install.
   It measures the eight primary marks and infers the eight intermediate
-  positions from the resistor network. It
+  positions from the resistor network. `--all-positions` can instead measure
+  and verify every position. It
   asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
   displays all detected I²C addresses, and requires the selected ADS1115 address
   to be a detected normal 7-bit address (`0x03`–`0x77`), including nonstandard
@@ -319,7 +320,8 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   operator must explicitly confirm installation. A rejection leaves the existing
   installed calibration untouched and makes setup exit without installing the
   new table. This catches some obvious heading-label mistakes, though it cannot
-  detect every human calibration error.
+  detect every human calibration error. In `--all-positions` mode all 16
+  readings are verified before confirmation.
 - Calibration files include UTC date, I²C bus and address, vane and
   supply-sensing channels, pull-up resistance, samples per position, and the
   numbers of measured and inferred positions, ADC full-scale range and assumed

@@ -195,7 +195,11 @@ def build_parser() -> argparse.ArgumentParser:
                        help=f"readings per position (default {DEFAULT_CALIBRATION_SAMPLES})")
     setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                        help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
-    setup.set_defaults(all_positions=False)
+    setup.add_argument(
+        "--all-positions",
+        action="store_true",
+        help="measure and verify all 16 positions instead of inferring the 8 in-between positions",
+    )
 
     return parser
 
@@ -486,7 +490,12 @@ def _confirm_setup_calibration(
     input_fn: Callable[[str], str],
 ) -> bool:
     vane = _make_vane(args, adc, table)
-    for heading in VERIFICATION_HEADINGS:
+    headings = (
+        [heading for heading, _ in NOMINAL_RESISTANCES]
+        if args.all_positions
+        else VERIFICATION_HEADINGS
+    )
+    for heading in headings:
         input_fn(
             f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
             "then press Enter: "
@@ -507,7 +516,7 @@ def _confirm_setup_calibration(
             )
             return False
     answer = input_fn(
-        "All eight verification readings matched. Install the calibration? [y/N]: "
+        f"All {len(headings)} verification readings matched. Install the calibration? [y/N]: "
     ).strip().lower()
     if answer in ("y", "yes"):
         return True

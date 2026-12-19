@@ -264,6 +264,48 @@ def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
     assert not output.exists()
 
 
+def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(tmp_path):
+    heading = 0.0
+    degrees = [value for value, _ in NOMINAL_RESISTANCES]
+
+    def prompt_heading(prompt):
+        return next(value for value in degrees if f"({value:g} deg)" in prompt)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return "0x48"
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Verification:" in prompt:
+            expected = prompt_heading(prompt)
+            heading = 45.0 if expected == 22.5 else expected
+            return ""
+        if "Install the calibration?" in prompt:
+            pytest.fail("installation prompted after failed intermediate verification")
+        heading = prompt_heading(prompt)
+        return ""
+
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "2", "--all-positions"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert code == 1
+    assert "Expected north-north-east (22.5 deg)" in out.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
 @pytest.mark.parametrize("voltage, fault", [(0.0, "short"), (3.3, "open")])
 def test_cli_setup_checks_live_vane_connection_before_calibration(tmp_path, voltage, fault):
     def answer(prompt):

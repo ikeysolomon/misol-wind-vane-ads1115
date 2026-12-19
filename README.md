@@ -134,6 +134,8 @@ marks. Each live heading is compared in code with the requested heading; any
 fault or mismatch aborts installation. The eight correct checks are shown
 before an explicit install confirmation.
 Declining leaves any existing calibration untouched.
+Use `misol-vane setup --all-positions` to measure and verify all 16 marks
+without relying on inferred intermediate positions.
 
 The file records the UTC calibration date, I²C bus and address, vane and
 supply-sensing channels, pull-up value, sample count and measured/inferred
