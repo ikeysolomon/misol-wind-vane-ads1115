@@ -346,6 +346,23 @@ def test_cli_setup_accepts_a_custom_pullup(tmp_path):
     assert args.supply_channel == 1
 
 
+def test_cli_setup_can_skip_supply_sensing(tmp_path):
+    args = cli.build_parser().parse_args(["setup", "--output", str(tmp_path / "vane.json")])
+    answers = iter(["yes", "", "2", "none"])
+    out = io.StringIO()
+    assert cli.cmd_setup(
+        args,
+        out,
+        lambda prompt: next(answers),
+        lambda bus: [0x48],
+        io.StringIO(),
+    )
+    assert args.supply_channel is None
+    assert "Supply sensing disabled; assuming 3.3 V" in out.getvalue()
+    data = json.loads(cli._serialize_calibration(args, DirectionTable.from_resistances()))
+    assert data["metadata"]["supply_sensing_channel"] is None
+
+
 def test_cli_rejects_abbreviated_hardware_options(capsys):
     with pytest.raises(SystemExit) as exited:
         cli.main(["read", "--addr", "0x49"], out=io.StringIO())

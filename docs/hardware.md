@@ -294,8 +294,9 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   addresses used by compatible manufacturers. It then asks the operator to select
   the fitted pull-up from 2.2, 4.7, 10 or 22 kΩ, or a custom value, and the
   A0–A3 channel carrying the supply-sense jumper. It runs the calibration
-  below with those values
-  and installs a JSON table at `~/.config/misol-vane/calibration.json` (or under
+  with that channel, or the operator can choose `N` to skip supply sensing and
+  use the configured `--supply-voltage` (A1 remains the recommended default).
+  It installs a JSON table at `~/.config/misol-vane/calibration.json` (or under
   `$XDG_CONFIG_HOME`). Before calibration starts, setup first reads the config
   register without writing config or conversion data (SMBus still sends the
   register-pointer byte). It checks only fields this driver leaves unchanged:

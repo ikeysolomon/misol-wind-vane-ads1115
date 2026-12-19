@@ -114,8 +114,10 @@ asks which ADS1115 address to use. The selected address must be one of
 the detected normal 7-bit addresses (`0x03`–`0x77`), so compatible boards from
 different manufacturers are supported. It then presents a numbered
 pull-up resistor list (2.2, 4.7, 10 or 22 kΩ, plus a custom value) and uses the
-selected value for calibration inference. It also asks which A0–A3 channel carries the supply-sense
-jumper and uses it for every reading. Setup writes the JSON calibration as
+selected value for calibration inference. It asks which A0–A3 channel carries
+the supply-sense jumper, or the operator can choose `N` to skip supply sensing
+and use the configured supply voltage. A1 remains the recommended default.
+Setup writes the JSON calibration as
 `~/.config/misol-vane/calibration.json` (or `$XDG_CONFIG_HOME/misol-vane/calibration.json`);
 future `read` commands load it automatically. Set `MISOL_VANE_CALIBRATION` to
 override that path, pass `--table` for another file, or use `--nominal` to

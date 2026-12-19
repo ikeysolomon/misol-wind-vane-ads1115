@@ -700,14 +700,24 @@ def cmd_setup(
     for channel in range(4):
         status = " (vane input; unavailable)" if channel == args.channel else ""
         out.write(f"  {channel}. A{channel}{status}\n")
+    out.write("  N. None / skip (assume --supply-voltage)\n")
     available = [channel for channel in range(4) if channel != args.channel]
     suggested = args.supply_channel if args.supply_channel in available else (
         1 if 1 in available else available[0]
     )
     while True:
-        selection = input_fn(f"Supply-sense jumper channel [A{suggested}]: ").strip().upper()
+        selection = input_fn(
+            f"Supply-sense jumper channel [A{suggested}, or N to skip]: "
+        ).strip().upper()
         if not selection:
             channel = suggested
+        elif selection in ("N", "NONE", "NO", "SKIP", "-"):
+            args.supply_channel = None
+            out.write(
+                f"Supply sensing disabled; assuming {args.supply_voltage:g} V for calibration "
+                "and subsequent reads.\n"
+            )
+            break
         else:
             selection = selection.removeprefix("A")
             try:
