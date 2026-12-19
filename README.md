@@ -244,7 +244,8 @@ position counts, ADC full-scale range and assumed supply voltage. Plain `read`
 commands use those saved hardware settings. Its
 `metadata.nominal_electrical_offset_deg` records the best-fit electrical
 offset for eight-mark calibration; it is `null` when all 16 positions were
-measured. Older calibration files without this field remain usable.
+measured. This diagnostic offset is not a mounting correction and should not
+be passed to `read --offset`. Older calibration files without this field remain usable.
 
 The DFR0553 has a physical **ADDR** switch: `0x48` is the default, and
 `0x49` is optional (for example, to avoid an address conflict). To change it,

@@ -1056,7 +1056,7 @@ def test_cardinal_calibration_identifies_noisy_90_degree_rotation_with_resistor_
     for heading in CARDINAL_HEADINGS:
         electrical_heading = (heading + 90) % 360
         ratio = divider_ratio(resistances[electrical_heading], DEFAULT_PULLUP_OHMS)
-        readings = [ratio + rng.uniform(-0.0001, 0.0001) for _ in range(7)]
+        readings = [ratio + rng.uniform(-0.001, 0.001) for _ in range(7)]
         measurements.append((heading, readings))
 
     table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
