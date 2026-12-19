@@ -1,4 +1,4 @@
-"""Read a MISOL MS-WH-SP-WD wind vane through a DFRobot Gravity ADS1115."""
+"""Configurable Raspberry Pi driver for analogue wind vanes using ADS1115 ADCs."""
 
 from .ads1115 import ADS1115, ADS1115Error
 from .vane import (

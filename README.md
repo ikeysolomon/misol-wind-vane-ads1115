@@ -1,8 +1,9 @@
-# MISOL wind vane → DFRobot Gravity ADS1115
+# Analogue wind vane driver for Raspberry Pi
 
-Read the wind direction from a standalone **MISOL MS-WH-SP-WD** wind vane (the
-vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
-16-bit ADC** (DFR0553) on a **Raspberry Pi**, in Python.
+Configurable Raspberry Pi driver for analogue wind vanes using ADS1115 ADCs.
+The reference hardware is a standalone **MISOL MS-WH-SP-WD** wind vane and a
+**DFRobot Gravity ADS1115** board (DFR0553). Other vanes and ADC boards require
+electrical verification and appropriate calibration.
 
 ## Quick install (Raspberry Pi OS / Debian)
 
@@ -65,7 +66,7 @@ To install the current setup wizard from the moving `main` branch:
 
 Requirements:
 
-- MISOL MS-WH-SP-WD standalone wind vane with its own RJ11 cable.
+- Reference vane: MISOL MS-WH-SP-WD standalone wind vane with its own RJ11 cable.
 - ADS1115 board. The DFRobot Gravity DFR0553 is the only board physically
   tested here; check another board's electrical design before using it.
 - 4.7 kΩ pull-up resistor.

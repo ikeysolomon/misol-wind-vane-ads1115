@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "misol-wind-vane"
 dynamic = ["version"]
-description = "Read a MISOL MS-WH-SP-WD wind vane through a DFRobot Gravity I2C ADS1115 ADC"
+description = "Configurable Raspberry Pi driver for analogue wind vanes using ADS1115 ADCs"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
