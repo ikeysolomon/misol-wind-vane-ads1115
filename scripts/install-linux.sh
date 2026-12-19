@@ -6,6 +6,7 @@ SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
 VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
 I2C_BUS="${MISOL_VANE_I2C_BUS:-1}"
+I2C_DEVICE="${MISOL_VANE_I2C_DEVICE:-/dev/i2c-$I2C_BUS}"
 RUN_SETUP=0
 
 usage() {
@@ -24,6 +25,7 @@ Environment overrides:
   MISOL_VANE_VENV_DIR    Virtual environment destination
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
   MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
+  MISOL_VANE_I2C_DEVICE  Device probed before setup (default /dev/i2c-<bus>)
 EOF
 }
 
@@ -140,10 +142,10 @@ fi
 
 if ((RUN_SETUP)); then
     echo
-    if [[ -e "/dev/i2c-$I2C_BUS" ]]; then
+    if [[ -e "$I2C_DEVICE" ]]; then
         "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS" --all-positions
     else
-        echo "/dev/i2c-$I2C_BUS is not available yet, so setup was not started."
+        echo "$I2C_DEVICE is not available yet, so setup was not started."
         echo "The installation is complete. Reboot to activate I2C, then run:"
         echo "  misol-vane setup --bus $I2C_BUS --all-positions"
     fi
