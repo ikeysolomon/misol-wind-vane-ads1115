@@ -288,8 +288,11 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   below with those values
   and installs a JSON table at `~/.config/misol-vane/calibration.json` (or under
   `$XDG_CONFIG_HOME`). Before calibration starts, setup first reads the config
-  register without writing. A value other than the ADS1115 reset value
-  `0x8583` produces a warning and requires confirmation. It then reads the
+  register without writing config or conversion data (SMBus still sends the
+  register-pointer byte). It checks only fields this driver leaves unchanged:
+  `(config & 0x011f) == 0x0103`, which accepts the reset value and A0/A1
+  config words written by prior reads. Any other value produces a warning and
+  requires confirmation. It then reads the
   selected vane input and rejects an open or short fault. `misol-vane read`
   automatically uses this file and its saved bus, address and channel
   settings. Use

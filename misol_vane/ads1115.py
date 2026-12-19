@@ -23,6 +23,8 @@ ADDRESS_0x49 = 0x49
 REG_CONVERSION = 0x00
 REG_CONFIG = 0x01
 RESET_CONFIG = 0x8583
+IDENTITY_CONFIG_MASK = 0x011F
+IDENTITY_CONFIG_VALUE = RESET_CONFIG & IDENTITY_CONFIG_MASK
 
 OS_SINGLE = 0x8000
 MUX_SINGLE = (0x4000, 0x5000, 0x6000, 0x7000)
@@ -105,6 +107,11 @@ def scan_i2c_addresses(bus_number: int) -> List[int]:
     return found
 
 
+def config_identity_matches(config: int) -> bool:
+    """Return whether the fields this driver leaves unchanged match an ADS1115."""
+    return config & IDENTITY_CONFIG_MASK == IDENTITY_CONFIG_VALUE
+
+
 def code_to_signed(msb: int, lsb: int) -> int:
     value = (msb << 8) | lsb
     return value - 0x10000 if value & 0x8000 else value
@@ -177,7 +184,10 @@ class ADS1115:
         )
 
     def read_config_register(self) -> int:
-        """Read the config register without writing to or converting on the device."""
+        """Read the config register without writing config or conversion data.
+
+        SMBus still sends the register-pointer byte as part of the read.
+        """
         data = self._require_bus().read_i2c_block_data(self.address, REG_CONFIG, 2)
         return (data[0] << 8) | data[1]
 

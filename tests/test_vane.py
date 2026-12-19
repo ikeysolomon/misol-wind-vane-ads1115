@@ -296,11 +296,25 @@ def test_setup_requires_confirmation_for_nonstandard_config_register(answer, con
     assert cli._check_setup_connection(
         args, adc, out, err, lambda prompt: answer
     ) is continued
-    assert "not the ADS1115 reset value 0x8583" in err.getvalue()
+    assert "fixed ADS1115 fields are not 0x0103 under mask 0x011f" in err.getvalue()
     if continued:
         assert "Connection check passed" in out.getvalue()
     else:
         assert "stopped before writing" in err.getvalue()
+
+
+@pytest.mark.parametrize("config", [0xC383, 0xD383])
+def test_setup_does_not_warn_after_a_previous_driver_read(config):
+    args = cli.build_parser().parse_args(["setup"])
+    args.address = 0x48
+    args.supply_channel = 1
+    adc = FakeADC({0: vane_voltage(0.0), 1: 3.3}, config_word=config)
+    out = io.StringIO()
+    err = io.StringIO()
+    assert cli._check_setup_connection(
+        args, adc, out, err, lambda prompt: pytest.fail("unexpected confirmation")
+    )
+    assert err.getvalue() == ""
 
 
 def test_cli_setup_rejects_an_address_not_found_by_the_scan():

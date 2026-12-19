@@ -22,10 +22,12 @@ from typing import Callable, List, Optional, Sequence
 from .ads1115 import (
     ADS1115,
     GAINS,
+    IDENTITY_CONFIG_MASK,
+    IDENTITY_CONFIG_VALUE,
     MAX_I2C_ADDRESS,
     MIN_I2C_ADDRESS,
-    RESET_CONFIG,
     ADS1115Error,
+    config_identity_matches,
     scan_i2c_addresses,
 )
 from .vane import (
@@ -517,10 +519,12 @@ def _check_setup_connection(
     args: argparse.Namespace, adc, out, err, input_fn: Callable[[str], str]
 ) -> bool:
     config = adc.read_config_register()
-    if config != RESET_CONFIG:
+    if not config_identity_matches(config):
         err.write(
             f"Warning: config register at 0x{args.address:02x} reads "
-            f"0x{config:04x}, not the ADS1115 reset value 0x{RESET_CONFIG:04x}.\n"
+            f"0x{config:04x}; its fixed ADS1115 fields are not "
+            f"0x{IDENTITY_CONFIG_VALUE:04x} under mask "
+            f"0x{IDENTITY_CONFIG_MASK:04x}.\n"
         )
         answer = input_fn(
             "Continue with this register-compatible device anyway? [y/N]: "
