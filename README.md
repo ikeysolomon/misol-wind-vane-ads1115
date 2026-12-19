@@ -6,39 +6,47 @@ vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 
 ## Quick install (Raspberry Pi OS / Debian)
 
-The easiest installation path is the reviewed Linux bootstrap script:
+To install the current setup wizard from the moving `main` branch:
 
 1. Download and review the installer:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.0/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/main/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
-2. Run the installer and guided setup:
+2. Install or update the package:
 
    ```sh
-   bash /tmp/misol-vane-install.sh --setup
+   MISOL_VANE_REPOSITORY_REF=main bash /tmp/misol-vane-install.sh
    ```
 
    Run it as your normal user, not with `sudo`; the script elevates only the
    system commands that need privileges.
 
    The installer installs the system prerequisites, enables I²C, installs the
-   package in an isolated virtual environment and starts calibration. Its
-   default setup measures the eight primary marks and infers eight intermediate
-   positions.
+   package in an isolated virtual environment. If prompted, log out and back
+   in to activate group membership, and reboot if `/dev/i2c-1` is unavailable.
+
+3. Start the guided setup:
+
+   ```sh
+   "$HOME/.local/share/misol-wind-vane-venv/bin/misol-vane" setup --bus 1
+   ```
+
+   By default, setup measures the eight primary marks and infers eight
+   intermediate positions.
    In an interactive terminal (including SSH), setup shows section headings
    and progress indicators. Redirected output remains plain and unchanged.
 
-3. Optionally replace that table with a full 16-position calibration:
+4. Optionally replace that table with a full 16-position calibration:
 
    ```sh
    misol-vane setup --bus 1 --all-positions
    ```
 
-4. Verify live readings:
+5. Verify live readings:
 
    ```sh
    misol-vane read --json --count 20
@@ -141,26 +149,17 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-The installer used above installs the `v0.1.0` tag by default; set
-`MISOL_VANE_REPOSITORY_REF` to choose another reviewed tag or branch, for
-example:
+The installer defaults to the `v0.1.0` tag; the quick install selects `main`,
+which can change. Set `MISOL_VANE_REPOSITORY_REF` to select another tag or branch.
 
-```sh
-MISOL_VANE_REPOSITORY_REF=main bash /tmp/misol-vane-install.sh --setup
-```
-
-Omit `--setup` to install only. If `/dev/i2c-1` is not available yet, the
-installer leaves the completed installation intact, does not reboot
-automatically, and prints the command to run after reboot. It refuses to update
+To start setup through the installer, use `--setup`. If `/dev/i2c-1` is not
+available yet, the installer leaves the completed installation intact, does
+not reboot automatically, and prints the command to run after reboot. It refuses to update
 an existing checkout at the source destination unless its `origin` points to
 the configured MISOL wind-vane repository.
 The installer updates a verified existing checkout rather than blindly using
 an unrelated Git repository. It links the installed command into
 `~/.local/bin`; add that directory to your shell profile if needed.
-Once the source commit and installed package match and the installed command
-passes a `--help` check, later `--setup` runs use an installed-state fast path
-without repeating apt, Git fetch or package installation work. If the check
-fails, the installer reinstalls the package before starting setup.
 
 To install the prerequisites explicitly and perform each step yourself:
 
