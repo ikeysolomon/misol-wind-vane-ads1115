@@ -511,7 +511,6 @@ def _confirm_setup_calibration(
                 f"{bad_samples} of {args.samples} readings did not decode as "
                 "that heading.\n"
             )
-            out.write("Calibration was not installed because the verification failed.\n")
             return False
         ratio = median(ratios)
         raw_heading, fault = table.match(ratio)
@@ -522,7 +521,12 @@ def _confirm_setup_calibration(
             )
             out.write("Calibration was not installed because the verification failed.\n")
             return False
-        assert raw_heading is not None
+        if raw_heading is None:
+            out.write(
+                f"Verification failed: the median ratio {ratio:.4f} did not produce "
+                "a heading, so calibration was not installed.\n"
+            )
+            return False
         out.write(
             f"Verification median: {raw_heading:.1f} deg "
             f"{compass_point(raw_heading)}, ratio {ratio:.4f} "

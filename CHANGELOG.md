@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- Made setup verification median-filter multiple ADC readings, while rejecting
+  repeated misdecoded samples that can indicate persistent wiring faults.
+- Hardened the Linux installer for piped stdin, missing/non-device I2C paths,
+  stale group membership, verified checkouts, executable entry points and
+  release-pinned source updates.
+- Added installer workflow tests, ShellCheck CI, and clearer compatible-board,
+  electrical-wiring and physical-validation boundaries.
+
 ## 0.2.0
 
 - Added an interactive `setup` workflow for I2C scanning, hardware selection,

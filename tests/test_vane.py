@@ -341,6 +341,7 @@ def test_setup_verification_rejects_two_bad_readings_out_of_five():
         lambda prompt: "",
     )
     assert "2 of 5 readings did not decode" in out.getvalue()
+    assert out.getvalue().lower().count("calibration was not installed") == 1
 
 
 def test_setup_verification_accepts_persistent_small_noise():

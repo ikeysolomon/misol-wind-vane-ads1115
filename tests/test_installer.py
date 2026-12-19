@@ -180,7 +180,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
 def test_installer_fresh_install_verifies_command(tmp_path):
     result, log, command = _run_installer(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert f"clone {DEFAULT_REMOTE} ref=v0.2.0" in log
+    assert f"clone {DEFAULT_REMOTE} ref=v0.2.1" in log
     assert "misol-vane --help" in log
     assert command.is_symlink()
     assert os.access(command, os.X_OK)
@@ -190,7 +190,7 @@ def test_installer_fresh_install_verifies_command(tmp_path):
 def test_installer_updates_existing_correct_checkout(tmp_path):
     result, log, _ = _run_installer(tmp_path, existing=True)
     assert result.returncode == 0, result.stderr
-    assert "fetch --force origin v0.2.0" in log
+    assert "fetch --force origin v0.2.1" in log
     assert "checkout --detach FETCH_HEAD" in log
 
 
