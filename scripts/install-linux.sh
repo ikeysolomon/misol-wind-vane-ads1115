@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPOSITORY_URL="${MISOL_VANE_REPOSITORY_URL:-https://github.com/ikeysolomon/misol-wind-vane-ads1115.git}"
-REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.0}"
+REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.1}"
 SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
 VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
@@ -29,7 +29,7 @@ Options:
 
 Environment overrides:
   MISOL_VANE_SOURCE_DIR  Source checkout destination
-  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.0)
+  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.1)
   MISOL_VANE_VENV_DIR    Virtual environment destination
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
   MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
@@ -234,7 +234,7 @@ if [[ ! -L "$BIN_DIR/misol-vane" || ! -x "$BIN_DIR/misol-vane" ]]; then
 fi
 
 if ((DRIVER_ONLY)); then
-    echo "Installing uncalibrated reference defaults (0x48, A0 vane, A1 supply)."
+    echo "Installing uncalibrated reference defaults (0x48, A0 vane, assumed 3.3 V supply)."
     "$VENV_DIR/bin/misol-vane" install-defaults --bus "$I2C_BUS"
 fi
 

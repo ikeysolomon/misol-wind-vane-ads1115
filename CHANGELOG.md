@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Default new driver-only installations to an assumed 3.3 V supply rather than
+  relying on an A1 jumper; supply sensing remains available when connected.
+- Clarify nominal-table rotation and bench-sweep limitations.
+- Honor the umask and avoid hard-link requirements when creating a nominal
+  table, and report installer failures.
+
 ## 0.2.0
 
 - Add a Linux `--driver-only` install option with a provisional nominal table,

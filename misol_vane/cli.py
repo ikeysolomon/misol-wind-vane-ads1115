@@ -59,35 +59,30 @@ def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
         "i2c_address": 0x48,
         "vane_channel": 0,
         "pullup_resistor_ohms": DEFAULT_PULLUP_OHMS,
-        "supply_sensing_channel": 1,
+        "supply_sensing_channel": None,
         "full_scale": 4.096,
         "supply_voltage": 3.3,
     }
-    temporary_path = None
+    created = False
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as temporary:
-            temporary_path = temporary.name
-            json.dump(data, temporary, indent=2)
-            temporary.write("\n")
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        os.link(temporary_path, path)
-    except FileExistsError as error:
-        if path.is_dir():
-            err.write(f"Can't install default table at {path}: {error}\n")
-            return 1
-        out.write(f"Existing calibration at {path} was not overwritten.\n")
-        return 0
+        with path.open("x", encoding="utf-8") as output:
+            created = True
+            json.dump(data, output, indent=2)
+            output.write("\n")
+            output.flush()
+            os.fsync(output.fileno())
     except OSError as error:
+        if isinstance(error, FileExistsError) and not created and os.path.lexists(path) and not path.is_dir():
+            out.write(f"Existing calibration at {path} was not overwritten.\n")
+            return 0
         err.write(f"Can't install default table at {path}: {error}\n")
+        if created:
+            err.write("The new file may be incomplete; inspect and remove it before retrying.\n")
         return 1
-    finally:
-        if temporary_path is not None:
-            os.unlink(temporary_path)
     out.write(
-        f"Installed uncalibrated nominal table at {path}; verify headings and run "
-        "misol-vane setup to calibrate.\n"
+        f"Installed uncalibrated nominal table at {path}. Headings may be rotated; "
+        "verify them and run misol-vane setup to calibrate.\n"
     )
     return 0
 
@@ -156,7 +151,12 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
     if table_path == installed:
         err.write(f"Using installed calibration {table_path}\n")
     if metadata.get("table_source") == "nominal":
-        err.write("Warning: this table is uncalibrated; verify headings and run misol-vane setup.\n")
+        err.write(
+            "Warning: this table is uncalibrated; headings may be rotated. "
+            "Verify headings and run misol-vane setup.\n"
+        )
+        if args.supply_channel is not None:
+            err.write(f"Supply sensing uses A{args.supply_channel}; ensure its supply jumper is fitted.\n")
     if args.pullup is not None:
         err.write("Warning: --pullup is ignored with --table; the table already reflects the fitted resistor.\n")
     return True

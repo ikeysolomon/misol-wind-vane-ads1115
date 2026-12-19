@@ -7,13 +7,13 @@ electrical verification and appropriate calibration.
 
 ## Quick install (Raspberry Pi OS / Debian)
 
-To install the `v0.2.0` release and run the setup wizard:
+To install the `v0.2.1` release and run the setup wizard:
 
 1. Download and review the installer:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.0/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.1/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -90,16 +90,31 @@ bash /tmp/misol-vane-install.sh --driver-only
 This installs the same driver and command-line tool, and, if no calibration
 file exists, installs an **uncalibrated nominal** 16-heading ratio table for
 the reference MISOL vane, a 4.7 kΩ pull-up and a DFR0553 at `0x48` on bus 1.
-The vane input is A0; fit the A1 signal-to-`+` jumper for supply sensing.
+The vane input is A0; the default assumes a 3.3 V supply and does not read A1.
+Supply error can misidentify headings; `read` reports the permitted tolerance.
+For supply sensing, fit the A1 signal-to-`+` jumper and use
+`misol-vane read --supply-channel 1` or select A1 during setup.
 `MISOL_VANE_I2C_BUS` changes the bus used by the installer. Read with
 `misol-vane read --json --count 20` after completing the PATH and I²C steps
 above. `misol-vane table` displays the expected voltages at 3.3 V.
 
 The nominal ratios come from published compatible-vane values, not measurements
 of this MISOL vane; a rotated housing or differing resistors can produce wrong
-headings. Verify headings against a compass. Run `misol-vane setup` later to
-measure and replace the nominal table. Existing calibration files are never
-overwritten by `--driver-only`; the calibration tool remains installed.
+headings. A bench sweep of the reference unit suggests a 90° offset and found
+an anomalous SE reading; its heading map is not yet verified. Nominal readings
+on that unit are therefore likely rotated until calibrated. Verify headings
+against a compass, and run `misol-vane setup --all-positions` to measure all
+16 positions. Existing calibration files are never overwritten by
+`--driver-only`; the calibration tool remains installed.
+New files use the process umask. If table creation fails after the file is
+created, the command reports that it may be incomplete; inspect and remove
+that file before retrying.
+
+Upgrades also preserve nominal tables created by v0.2.0, which enabled A1
+sensing. Check that the jumper is fitted before reading with one. Without the
+jumper, use `misol-vane read --nominal --bus 1` to bypass that saved table and
+its hardware settings, or rerun setup and select `N` for supply sensing.
+Adjust the bus and other hardware options as needed.
 
 > **Status: installed-package I²C detection and live A0 conversions confirmed on
 > a Raspberry Pi 3B+.** Heading-to-compass mapping and the full calibration
@@ -185,7 +200,7 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-The installer defaults to the `v0.2.0` tag. Set
+The installer defaults to the `v0.2.1` tag. Set
 `MISOL_VANE_REPOSITORY_REF` to select another tag or branch.
 
 To start setup through the installer, use `--setup`. If `/dev/i2c-1` is not

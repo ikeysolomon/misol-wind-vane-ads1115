@@ -1,6 +1,7 @@
 import io
 import json
 import math
+import os
 import random
 import shlex
 import subprocess
@@ -85,8 +86,9 @@ def test_nominal_table_matches_argent_published_voltages():
         assert vane_voltage(heading, supply=5.0, pullup=10_000) == pytest.approx(published, abs=0.006), heading
 
 
-def test_install_defaults_creates_unverified_table_and_read_uses_a1(tmp_path, monkeypatch):
+def test_install_defaults_creates_unverified_table_without_supply_sensing(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(os, "link", lambda *args: pytest.fail("hard link required"))
     out, err = io.StringIO(), io.StringIO()
     assert cli.main(["install-defaults", "--bus", "2"], out=out, err=err) == 0
     path = tmp_path / "misol-vane" / "calibration.json"
@@ -95,20 +97,67 @@ def test_install_defaults_creates_unverified_table_and_read_uses_a1(tmp_path, mo
     assert data["metadata"]["bus"] == 2
     assert data["metadata"]["i2c_address"] == 0x48
     assert data["metadata"]["vane_channel"] == 0
-    assert data["metadata"]["supply_sensing_channel"] == 1
+    assert data["metadata"]["supply_sensing_channel"] is None
     assert data["metadata"]["pullup_resistor_ohms"] == 4700
     table = DirectionTable.from_json(json.dumps(data))
     for heading, resistance in NOMINAL_RESISTANCES:
         assert table.match(divider_ratio(resistance, DEFAULT_PULLUP_OHMS))[0] == heading
 
     def adc_factory(args):
-        assert (args.bus, args.address, args.channel, args.supply_channel) == (2, 0x48, 0, 1)
-        return FakeADC({0: vane_voltage(0), 1: 3.3})
+        assert (args.bus, args.address, args.channel, args.supply_channel) == (2, 0x48, 0, None)
+        return FakeADC({0: vane_voltage(0)})
 
     out, err = io.StringIO(), io.StringIO()
     assert cli.main(["read", "--count", "1", "--json"], adc_factory=adc_factory, out=out, err=err) == 0
     assert json.loads(out.getvalue())["heading_deg"] == 0
     assert "uncalibrated" in err.getvalue().lower()
+    assert "assuming a 3.3 V supply" in err.getvalue()
+    assert "rotat" in err.getvalue().lower()
+
+
+def test_install_defaults_allows_explicit_a1_supply_sensing(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+
+    def adc_factory(args):
+        assert args.supply_channel == 1
+        return FakeADC({0: vane_voltage(0), 1: 3.3})
+
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--supply-channel", "1", "--count", "1", "--json"],
+                    adc_factory=adc_factory, out=out, err=err) == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert "assuming a 3.3 V supply" not in err.getvalue()
+    assert "ensure its supply jumper is fitted" in err.getvalue()
+
+
+def test_previous_nominal_a1_config_is_preserved_and_can_be_bypassed(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    data["metadata"]["supply_sensing_channel"] = 1
+    path.write_text(json.dumps(data))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    assert json.loads(path.read_text())["metadata"]["supply_sensing_channel"] == 1
+
+    def adc_factory(args):
+        assert args.supply_channel is None
+        return FakeADC({0: vane_voltage(0)})
+
+    assert cli.main(["read", "--nominal", "--count", "1"], adc_factory=adc_factory,
+                    out=io.StringIO(), err=io.StringIO()) == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX umask permissions")
+def test_install_defaults_respects_umask(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    old_umask = os.umask(0o027)
+    try:
+        assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    finally:
+        os.umask(old_umask)
+    assert (tmp_path / "misol-vane" / "calibration.json").stat().st_mode & 0o777 == 0o640
 
 
 def test_install_defaults_preserves_existing_calibration(tmp_path, monkeypatch):
@@ -128,6 +177,21 @@ def test_install_defaults_reports_unwritable_destination(tmp_path, monkeypatch):
     err = io.StringIO()
     assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
     assert "Can't install" in err.getvalue()
+
+
+def test_install_defaults_reports_partially_written_file(tmp_path, monkeypatch):
+    path = tmp_path / "calibration.json"
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+
+    def fail_sync(_fd):
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(cli.os, "fsync", fail_sync)
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert "simulated write failure" in err.getvalue()
+    assert "may be incomplete" in err.getvalue()
+    assert path.exists()
 
 
 def test_cli_setup_stops_before_scan_when_vane_is_not_connected():

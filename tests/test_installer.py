@@ -44,6 +44,7 @@ def _run_installer(
     previous_ref_before_repeat=None,
     unsupported_python=False,
     python_breaks_after_apt=False,
+    defaults_fail=False,
 ):
     mock_bin = tmp_path / "mock-bin"
     mock_bin.mkdir()
@@ -127,6 +128,10 @@ if [[ "${1:-}" == "setup" ]]; then
     IFS= read -r answer || true
 fi
 printf "misol-vane %s answer=%s\n" "$*" "$answer" >> "$MOCK_CALLS"
+if [[ "${1:-}" == "install-defaults" && "${MOCK_DEFAULTS_FAIL:-0}" == "1" ]]; then
+    echo "Can't install default table: simulated write failure" >&2
+    exit 1
+fi
 VANE
     if [[ "${MOCK_BROKEN_ENTRY:-0}" == "1" ]]; then
         chmod -x "$3/bin/misol-vane"
@@ -182,6 +187,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
             "MOCK_INVALID_WORKTREE": "1" if invalid_worktree else "0",
             "MOCK_UNSUPPORTED_PYTHON": "1" if unsupported_python else "0",
             "MOCK_PYTHON_BREAKS_AFTER_APT": "1" if python_breaks_after_apt else "0",
+            "MOCK_DEFAULTS_FAIL": "1" if defaults_fail else "0",
             "MOCK_APT_INSTALLED": str(tmp_path / "apt-installed"),
             "MISOL_VANE_SOURCE_DIR": str(source),
             "MISOL_VANE_VENV_DIR": str(venv),
@@ -228,7 +234,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
 def test_installer_fresh_install_verifies_command(tmp_path):
     result, log, command = _run_installer(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert f"clone {DEFAULT_REMOTE} ref=v0.2.0" in log
+    assert f"clone {DEFAULT_REMOTE} ref=v0.2.1" in log
     assert "misol-vane --help" in log
     assert command.is_symlink()
     assert os.access(command, os.X_OK)
@@ -265,7 +271,7 @@ def test_installer_refuses_to_run_as_root(tmp_path):
 def test_installer_updates_existing_correct_checkout(tmp_path):
     result, log, _ = _run_installer(tmp_path, existing=True)
     assert result.returncode == 0, result.stderr
-    assert "fetch --force origin v0.2.0" in log
+    assert "fetch --force origin v0.2.1" in log
     assert "checkout --detach FETCH_HEAD" in log
 
 
@@ -275,6 +281,14 @@ def test_driver_only_installs_nominal_defaults_without_running_setup(tmp_path):
     assert "misol-vane install-defaults --bus 987" in log
     assert "misol-vane setup --bus" not in log
     assert "uncalibrated" in result.stdout.lower()
+
+
+def test_driver_only_reports_default_table_failure(tmp_path):
+    result, log, _ = _run_installer(tmp_path, args=("--driver-only",), defaults_fail=True)
+    assert result.returncode != 0
+    assert "misol-vane install-defaults --bus 987" in log
+    assert "simulated write failure" in result.stderr
+    assert "Installed misol-vane at" not in result.stdout
 
 
 def test_driver_only_and_setup_are_mutually_exclusive(tmp_path):
@@ -369,11 +383,11 @@ def test_installer_reinstalls_when_requested_ref_changed(tmp_path):
         i2c_available=True,
         tty_available=True,
         repeat_run=True,
-        previous_ref_before_repeat="v0.1.0\n",
+        previous_ref_before_repeat="v0.2.0\n",
     )
     assert result.returncode == 0, result.stderr
     assert "already installed at the current source commit" not in result.stdout
-    assert "fetch --force origin v0.2.0" in log
+    assert "fetch --force origin v0.2.1" in log
     assert "python -m pip install" in log
     assert "misol-vane setup --bus 987" in log
 
