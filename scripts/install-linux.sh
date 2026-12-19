@@ -7,7 +7,9 @@ VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
 I2C_BUS="${MISOL_VANE_I2C_BUS:-1}"
 I2C_DEVICE="${MISOL_VANE_I2C_DEVICE:-/dev/i2c-$I2C_BUS}"
+TTY_DEVICE="${MISOL_VANE_TTY_DEVICE:-/dev/tty}"
 RUN_SETUP=0
+RELOGIN_REQUIRED=0
 
 usage() {
     cat <<'EOF'
@@ -26,6 +28,7 @@ Environment overrides:
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
   MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
   MISOL_VANE_I2C_DEVICE  Device probed before setup (default /dev/i2c-<bus>)
+  MISOL_VANE_TTY_DEVICE  Terminal used for interactive setup (default /dev/tty)
 EOF
 }
 
@@ -83,6 +86,18 @@ fi
 
 "${SUDO[@]}" apt-get update
 "${SUDO[@]}" apt-get install -y git curl python3 python3-venv python3-pip i2c-tools
+
+INSTALL_USER="${SUDO_USER:-$(id -un)}"
+if [[ "$INSTALL_USER" != "root" ]] &&
+   command -v getent >/dev/null 2>&1 &&
+   getent group i2c >/dev/null 2>&1; then
+    user_groups="$(id -nG "$INSTALL_USER")"
+    if [[ " $user_groups " != *" i2c "* ]]; then
+        "${SUDO[@]}" usermod -aG i2c "$INSTALL_USER"
+        RELOGIN_REQUIRED=1
+        echo "Added $INSTALL_USER to the i2c group; log out and back in before using I2C."
+    fi
+fi
 
 if command -v raspi-config >/dev/null 2>&1; then
     "${SUDO[@]}" raspi-config nonint do_i2c 0
@@ -142,11 +157,19 @@ fi
 
 if ((RUN_SETUP)); then
     echo
-    if [[ -c "$I2C_DEVICE" ]]; then
-        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS"
-    else
+    if ((RELOGIN_REQUIRED)); then
+        echo "Setup was not started because the new i2c group membership is not active yet."
+        echo "Log out and back in, then run:"
+        echo "  misol-vane setup --bus $I2C_BUS"
+    elif [[ ! -c "$I2C_DEVICE" ]]; then
         echo "$I2C_DEVICE is not available yet, so setup was not started."
         echo "The installation is complete. Reboot to activate I2C, then run:"
+        echo "  misol-vane setup --bus $I2C_BUS"
+    elif [[ -r "$TTY_DEVICE" ]]; then
+        "$VENV_DIR/bin/misol-vane" setup --bus "$I2C_BUS" < "$TTY_DEVICE"
+    else
+        echo "An interactive terminal is not available at $TTY_DEVICE, so setup was not started."
+        echo "Run setup directly from a terminal:"
         echo "  misol-vane setup --bus $I2C_BUS"
     fi
 fi

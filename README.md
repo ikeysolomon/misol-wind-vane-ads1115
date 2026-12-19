@@ -80,15 +80,21 @@ I²C, clones or updates the repository, installs the driver in a dedicated
 virtual environment and links the command into `~/.local/bin`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/main/scripts/install-linux.sh \
-  | bash -s -- --setup
+curl -fsSLo /tmp/misol-vane-install.sh \
+  https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/main/scripts/install-linux.sh
+sed -n '1,240p' /tmp/misol-vane-install.sh  # review the downloaded root-level commands
+bash /tmp/misol-vane-install.sh --setup
 ```
 
-Omit `--setup` to install only. If `/dev/i2c-1` is not available yet, the
+The installer also works if piped, because guided setup reads from `/dev/tty`
+rather than the script's stdin. Omit `--setup` to install only. If `/dev/i2c-1`
+is not available yet, the
 installer leaves the completed installation intact, does not reboot
 automatically, and prints the command to run after reboot. It refuses to update
 an existing checkout at the source destination unless its `origin` points to
 the configured MISOL wind-vane repository.
+On systems with an `i2c` group, it adds the current user when necessary and
+requires a logout/login before running setup with the new membership.
 
 To install the prerequisites explicitly and then perform each step yourself:
 

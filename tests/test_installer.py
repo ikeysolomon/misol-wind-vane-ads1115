@@ -23,10 +23,14 @@ def _run_installer(
     tmp_path: Path,
     *,
     args=(),
+    piped=False,
     existing=False,
     remote=DEFAULT_REMOTE,
     i2c_available=False,
     regular_i2c_file=False,
+    tty_available=False,
+    i2c_group_exists=False,
+    in_i2c_group=False,
     break_entry=False,
     break_link=False,
 ):
@@ -39,9 +43,29 @@ def _run_installer(
 
     for name, body in {
         "uname": '#!/usr/bin/env bash\nprintf "Linux\\n"\n',
-        "id": '#!/usr/bin/env bash\nprintf "0\\n"\n',
+        "id": r'''#!/usr/bin/env bash
+case "${1:-}" in
+    -u) printf "0\n" ;;
+    -un) printf "testuser\n" ;;
+    -nG)
+        printf "users"
+        if [[ "${MOCK_IN_I2C_GROUP:-0}" == "1" ]]; then
+            printf " i2c"
+        fi
+        printf "\n"
+        ;;
+esac
+''',
         "apt-get": '#!/usr/bin/env bash\nprintf "apt-get %s\\n" "$*" >> "$MOCK_CALLS"\n',
         "raspi-config": '#!/usr/bin/env bash\nexit 0\n',
+        "getent": r'''#!/usr/bin/env bash
+if [[ "${MOCK_I2C_GROUP_EXISTS:-0}" == "1" && "${1:-}" == "group" && "${2:-}" == "i2c" ]]; then
+    printf "i2c:x:111:testuser\n"
+    exit 0
+fi
+exit 2
+''',
+        "usermod": '#!/usr/bin/env bash\nprintf "usermod %s\\n" "$*" >> "$MOCK_CALLS"\n',
         "git": r'''#!/usr/bin/env bash
 if [[ "${1:-}" == "clone" ]]; then
     mkdir -p "${3}/.git"
@@ -65,10 +89,14 @@ PYTHON
     chmod +x "$3/bin/python"
     cat > "$3/bin/misol-vane" <<'VANE'
 #!/usr/bin/env bash
-printf "misol-vane %s\n" "$*" >> "$MOCK_CALLS"
 if [[ "${1:-}" == "--help" && "${MOCK_BROKEN_ENTRY:-0}" == "1" ]]; then
     exit 1
 fi
+answer=
+if [[ "${1:-}" == "setup" ]]; then
+    IFS= read -r answer || true
+fi
+printf "misol-vane %s answer=%s\n" "$*" "$answer" >> "$MOCK_CALLS"
 VANE
     if [[ "${MOCK_BROKEN_ENTRY:-0}" == "1" ]]; then
         chmod -x "$3/bin/misol-vane"
@@ -96,6 +124,9 @@ exec "$MOCK_SYSTEM_LN" "$@"
         i2c_device.touch()
     elif i2c_available:
         i2c_device = Path("/dev/null")
+    tty_device = tmp_path / "tty"
+    if tty_available:
+        tty_device.write_text("connected\n")
 
     env = os.environ.copy()
     env.update(
@@ -107,17 +138,22 @@ exec "$MOCK_SYSTEM_LN" "$@"
             "MOCK_BROKEN_ENTRY": "1" if break_entry else "0",
             "MOCK_BROKEN_LINK": "1" if break_link else "0",
             "MOCK_SYSTEM_LN": shutil.which("ln"),
+            "MOCK_I2C_GROUP_EXISTS": "1" if i2c_group_exists else "0",
+            "MOCK_IN_I2C_GROUP": "1" if in_i2c_group else "0",
             "MISOL_VANE_SOURCE_DIR": str(source),
             "MISOL_VANE_VENV_DIR": str(venv),
             "MISOL_VANE_BIN_DIR": str(bindir),
             "MISOL_VANE_I2C_BUS": "987",
             "MISOL_VANE_I2C_DEVICE": str(i2c_device),
+            "MISOL_VANE_TTY_DEVICE": str(tty_device),
         }
     )
+    command = ["bash", "-s", "--", *args] if piped else ["bash", str(INSTALLER), *args]
     result = subprocess.run(
-        ["bash", str(INSTALLER), *args],
+        command,
         cwd=ROOT,
         env=env,
+        input=INSTALLER.read_text() if piped else None,
         text=True,
         capture_output=True,
         check=False,
@@ -173,10 +209,48 @@ def test_installer_launches_setup_when_i2c_device_exists(tmp_path):
         tmp_path,
         args=("--setup",),
         i2c_available=True,
+        tty_available=True,
     )
     assert result.returncode == 0, result.stderr
     assert "misol-vane setup --bus 987" in log
     assert "is not available yet" not in result.stdout
+
+
+def test_piped_installer_gives_setup_the_terminal_stdin(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        args=("--setup",),
+        piped=True,
+        i2c_available=True,
+        tty_available=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "misol-vane setup --bus 987 answer=connected" in log
+
+
+def test_installer_explains_when_no_interactive_terminal_exists(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        args=("--setup",),
+        i2c_available=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "setup --bus 987" not in log
+    assert "An interactive terminal is not available" in result.stdout
+
+
+def test_installer_defers_setup_until_i2c_group_membership_is_active(tmp_path):
+    result, log, _ = _run_installer(
+        tmp_path,
+        args=("--setup",),
+        i2c_available=True,
+        tty_available=True,
+        i2c_group_exists=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "usermod -aG i2c testuser" in log
+    assert "setup --bus 987" not in log
+    assert "Log out and back in" in result.stdout
 
 
 @pytest.mark.parametrize("broken", ["entry", "link"])
