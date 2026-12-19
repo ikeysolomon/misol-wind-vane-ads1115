@@ -458,6 +458,14 @@ I²C/DFR0553 register path, and repeated live conversion path on the Pi. It does
 labels are correct, `--supply-channel` works, or the guided calibration can
 complete end to end.
 
+The streamlined v0.1.0 Linux installer was rerun later the same day as a
+normal, non-root `astro` user without `--setup`. It completed with exit 0,
+preserved the existing I²C-group membership, updated the pinned checkout,
+rebuilt and reinstalled v0.1.0, and left an executable
+`~/.local/bin/misol-vane` link. A post-install five-sample JSON read again
+completed with no faults at 1.91563–1.91600 V. This validates the installer and
+post-install CLI path; it still does not validate the interactive guided setup.
+
 The code and the simulated tests can't settle three things; only physical
 testing can:
 
@@ -507,6 +515,7 @@ be repeated and recorded. Guided setup remains unvalidated on the Pi.
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
 | DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](#hardware-validation) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
 | Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
+| v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
