@@ -442,6 +442,22 @@ They do not validate the compass map. No poll was checked against a multimeter.
 The recorded evidence does not establish that the installed Python package
 was run on the Pi.
 
+On 19 December 2026, a Raspberry Pi 3B+ at address `0x48` was tested with the
+installed v0.1.0 console package in a non-login SSH session. `/dev/i2c-1` was
+present and the `astro` account was in group `i2c`. Both the system
+`/usr/sbin/i2cdetect -y 1` and the package's `scan_i2c_addresses(1)` reported
+only `0x48`. The installed `misol-vane table` command ran successfully, and
+`misol-vane read --address 0x48 --count 20 --interval 0.05 --json` completed
+with no faults. All 20 readings decoded to nominal NNE (22.5°), with measured
+A0 voltages from 1.91563 to 1.91800 V (ratio 0.58049–0.58121) while the
+non-supply-sense command assumed 3.3 V.
+
+This establishes the pinned package install, console entry point, real
+I²C/DFR0553 register path, and repeated live conversion path on the Pi. It does
+**not** establish that the vane was physically oriented at NNE, all 16 heading
+labels are correct, `--supply-channel` works, or the guided calibration can
+complete end to end.
+
 The code and the simulated tests can't settle three things; only physical
 testing can:
 
@@ -490,6 +506,7 @@ run has been validated on the Pi yet.
 | MISOL WH-SP-WD uses the same resistances | [Bench resistance sweep](#bench-resistance-sweep) | Best clockwise sweep: 7 of 8 readings within 0.7 % of expected values with a 90° offset; heading map provisional |
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
 | DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](#hardware-validation) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
+| Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |

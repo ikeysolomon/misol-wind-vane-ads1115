@@ -199,7 +199,7 @@ def test_installer_fresh_install_verifies_command(tmp_path):
     assert command.is_symlink()
     assert os.access(command, os.X_OK)
     assert "Installed misol-vane" in result.stdout
-    assert "i2cdetect -y 987" in result.stdout
+    assert "/usr/sbin/i2cdetect -y 987" in result.stdout
 
 
 def test_installer_refuses_to_run_as_root(tmp_path):

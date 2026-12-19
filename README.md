@@ -57,9 +57,10 @@ connecting anything. If the installer adds your user to the `i2c` group, log
 out and back in before running setup. If `~/.local/bin` is not on `PATH`, run
 `export PATH="$HOME/.local/bin:$PATH"`.
 
-> **Status: I²C detection and live A0 conversions confirmed; heading decoding is
-> not yet validated.** The direction table remains an assumption for the MISOL
-> vane. See the [evidence table](docs/hardware.md#evidence-status).
+> **Status: installed-package I²C detection and live A0 conversions confirmed on
+> a Raspberry Pi 3B+.** Heading-to-compass mapping and the full calibration
+> workflow remain unvalidated. See the
+> [evidence table](docs/hardware.md#evidence-status).
 
 **Board compatibility:** the DFRobot Gravity ADS1115 DFR0553 is the only
 ADS1115 board with hardware evidence in this project. Other register-compatible
@@ -163,7 +164,7 @@ sudo apt-get install -y git curl python3 python3-venv python3-pip i2c-tools
 
 sudo raspi-config nonint do_i2c 0      # or: raspi-config → Interface Options → I2C
 sudo reboot
-i2cdetect -y 1                         # should show 48 (or 49 if ADDR is switched)
+/usr/sbin/i2cdetect -y 1                # should show 48 (or 49 if ADDR is switched)
 
 git clone https://github.com/ikeysolomon/misol-wind-vane-ads1115.git
 cd misol-wind-vane-ads1115
