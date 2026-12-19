@@ -63,7 +63,7 @@ esac
 ''',
         "sudo": '#!/usr/bin/env bash\nexec "$@"\n',
         "apt-get": '#!/usr/bin/env bash\nprintf "apt-get %s\\n" "$*" >> "$MOCK_CALLS"\n',
-        "raspi-config": '#!/usr/bin/env bash\nexit 0\n',
+        "raspi-config": '#!/usr/bin/env bash\nprintf "raspi-config %s\\n" "$*" >> "$MOCK_CALLS"\n',
         "getent": r'''#!/usr/bin/env bash
 if [[ "${MOCK_I2C_GROUP_EXISTS:-0}" == "1" && "${1:-}" == "group" && "${2:-}" == "i2c" ]]; then
     printf "i2c:x:111:testuser\n"
@@ -183,7 +183,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
 def test_installer_fresh_install_verifies_command(tmp_path):
     result, log, command = _run_installer(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert f"clone {DEFAULT_REMOTE} ref=v0.2.4" in log
+    assert f"clone {DEFAULT_REMOTE} ref=v0.2.5" in log
     assert "misol-vane --help" in log
     assert command.is_symlink()
     assert os.access(command, os.X_OK)
@@ -201,7 +201,7 @@ def test_installer_refuses_to_run_as_root(tmp_path):
 def test_installer_updates_existing_correct_checkout(tmp_path):
     result, log, _ = _run_installer(tmp_path, existing=True)
     assert result.returncode == 0, result.stderr
-    assert "fetch --force origin v0.2.4" in log
+    assert "fetch --force origin v0.2.5" in log
     assert "checkout --detach FETCH_HEAD" in log
 
 
@@ -214,6 +214,9 @@ def test_installer_refuses_unrelated_existing_checkout(tmp_path):
     assert result.returncode == 1
     assert "Refusing to update" in result.stderr
     assert "fetch --force" not in log
+    assert "apt-get" not in log
+    assert "usermod" not in log
+    assert "raspi-config" not in log
 
 
 @pytest.mark.parametrize("regular_i2c_file", [False, True])

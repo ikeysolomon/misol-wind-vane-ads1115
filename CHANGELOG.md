@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5
+
+- Moved existing-checkout and origin validation before apt, I2C group and
+  `raspi-config` changes, preventing rejected installs from modifying the host.
+
 ## 0.2.4
 
 - Scheduled calibration samples against absolute monotonic deadlines so ADC
