@@ -267,8 +267,9 @@ The package needs Python 3.11 or newer and `smbus2`, which is installed
 automatically on Linux. Both are pure Python (smbus2 ships only a
 `py2.py3-none-any` wheel), so nothing is compiled and there is no NumPy. It
 should therefore install on 32-bit and 64-bit Raspberry Pi OS alike; CI runs it
-on x86-64 only. The installed package has not been verified on a Pi; the Pi
-test above confirmed direct A0 reads only.
+on x86-64 only. The installed package has been verified on a Pi 3B+ for I²C
+detection and repeated A0 reads; the physical compass map and guided setup are
+not yet validated there.
 
 The driver's `timeout` (default 0.5 seconds) includes the initial conversion
 wait and subsequent polling. A ready conversion at or after the deadline

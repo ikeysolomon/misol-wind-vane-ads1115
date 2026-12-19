@@ -490,13 +490,13 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
    closest-pair gap. Record the results (board revision, supply, measured
    values) in an issue so the docs can cite a measurement.
 
-The highest-priority remaining validation is a full end-to-end run on a real
-Pi: install the wheel, run the guided `misol-vane setup`, then run plain
+The installed-package I²C and 20-sample A0 read paths have now been validated
+on a real Pi 3B+ (see above). The highest-priority remaining validation is a
+full end-to-end guided `misol-vane setup`, followed by plain
 `misol-vane read --json --count 20` to verify that the installed file's
 hardware settings are used. The bench sweep also needs a return-to-start
 reading, and the SE sweep anomaly (14.08 kΩ where 16 kΩ was expected) should
-be repeated and recorded. Neither the guided setup nor an installed-package
-run has been validated on the Pi yet.
+be repeated and recorded. Guided setup remains unvalidated on the Pi.
 
 ## Evidence status
 

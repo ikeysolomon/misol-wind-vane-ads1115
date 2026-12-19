@@ -175,7 +175,7 @@ cat <<EOF
 Installed misol-vane at $BIN_DIR/misol-vane.
 Ensure $BIN_DIR is on PATH, then verify I2C after a reboot:
 
-  /usr/sbin/i2cdetect -y $I2C_BUS
+  $(command -v i2cdetect || printf /usr/sbin/i2cdetect) -y $I2C_BUS
   misol-vane setup --bus $I2C_BUS
   misol-vane read --json --count 20
 EOF
