@@ -284,19 +284,24 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   to be one of `0x48`–`0x4B` that answered. It then asks the operator to select
   the fitted pull-up from 2.2, 4.7, 10 or 22 kΩ and the A0–A3 channel carrying
   the supply-sense jumper. It runs the calibration below with those values
-  and installs a text table at `~/.config/misol-vane/calibration.txt` (or under
-  `$XDG_CONFIG_HOME`). `misol-vane read` automatically uses this file. Use
+  and installs a JSON table at `~/.config/misol-vane/calibration.json` (or under
+  `  $XDG_CONFIG_HOME`). Before calibration starts, it reads the selected vane
+  input and rejects an open or short fault. `misol-vane read` automatically
+  uses this file and its saved bus, address and channel settings. Use
   `--nominal` for the published table, `--table PATH` for another file, or
   `MISOL_VANE_CALIBRATION` to change the installed path.
-- Before installing, setup asks the operator to rotate the vane to north and
-  displays a live reading decoded with the completed calibration. The operator
-  must confirm that it decoded correctly. A rejection leaves the existing
+- Before installing, setup asks the operator to rotate the vane to north, east
+  and south-west and compares each decoded heading in software with the
+  requested heading. Any fault or mismatch aborts. If all three match, the
+  operator must explicitly confirm installation. A rejection leaves the existing
   installed calibration untouched and makes setup exit without installing the
   new table. This catches some obvious heading-label mistakes, though it cannot
   detect every human calibration error.
-- Calibration files include UTC date, pull-up resistance, supply-sensing
-  channel, samples per position, and the numbers of measured and inferred
-  positions. Readers still accept older files without this metadata.
+- Calibration files include UTC date, I²C bus and address, vane and
+  supply-sensing channels, pull-up resistance, samples per position, and the
+  numbers of measured and inferred positions. `read` uses saved hardware
+  settings unless the corresponding command-line option is supplied. Readers
+  still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
   to simulate a gust of wind from each direction (for example "Simulate a

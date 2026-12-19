@@ -80,12 +80,6 @@ def test_nominal_table_matches_argent_published_voltages():
         assert vane_voltage(heading, supply=5.0, pullup=10_000) == pytest.approx(published, abs=0.006), heading
 
 
-def test_direction_table_round_trips_through_text_calibration():
-    table = DirectionTable.from_resistances()
-    restored = DirectionTable.from_text(table.to_text())
-    assert dict(restored.entries) == pytest.approx(dict(table.entries), abs=0.0000005)
-
-
 def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
     out = io.StringIO()
     err = io.StringIO()
@@ -105,7 +99,7 @@ def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
 
 def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    prompts = iter(["yes", "0x49"])
+    prompts = iter(["yes", ""])
     heading = CARDINAL_HEADINGS[0]
     points = iter(CARDINAL_HEADINGS)
 
@@ -120,7 +114,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         if "Supply-sense jumper channel" in prompt:
             return "1"
         if "Verification:" in prompt:
-            heading = 0.0
+            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 225.0
             return ""
         if "Install the calibration?" in prompt:
             return "yes"
@@ -138,30 +132,42 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         err=io.StringIO(),
     )
 
-    installed = tmp_path / "config" / "misol-vane" / "calibration.txt"
+    installed = tmp_path / "config" / "misol-vane" / "calibration.json"
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x40, 0x49" in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
-    installed_text = installed.read_text()
-    installed_table = DirectionTable.from_text(installed_text)
+    installed_data = json.loads(installed.read_text())
+    installed_table = DirectionTable.from_json(json.dumps(installed_data))
     assert dict(installed_table.entries)[22.5] == pytest.approx(
         divider_ratio(6570, 10_000), abs=0.0001
     )
-    assert "# pullup_resistor_ohms=10000.0" in installed_text
-    assert "# supply_sensing_channel=1" in installed_text
-    assert "# samples_per_position=2" in installed_text
-    assert "# positions_measured=8" in installed_text
-    assert "# positions_inferred=8" in installed_text
-    assert "# calibration_date=" in installed_text
+    metadata = installed_data["metadata"]
+    assert metadata["bus"] == 1
+    assert metadata["i2c_address"] == 0x49
+    assert metadata["vane_channel"] == 0
+    assert metadata["pullup_resistor_ohms"] == 10_000
+    assert metadata["supply_sensing_channel"] == 1
+    assert metadata["samples_per_position"] == 2
+    assert metadata["positions_measured"] == 8
+    assert metadata["positions_inferred"] == 8
+    assert metadata["calibration_date"]
 
     read_out = io.StringIO()
     read_err = io.StringIO()
+    read_settings = {}
+
+    def read_adc(args):
+        read_settings.update(bus=args.bus, address=args.address, channel=args.channel,
+                             supply_channel=args.supply_channel)
+        return FakeADC({0: vane_voltage(0.0, pullup=10_000), 1: 3.3})
+
     assert cli.main(
         ["read", "--count", "1"],
-        adc_factory=lambda args: FakeADC({0: vane_voltage(0.0, pullup=10_000)}),
+        adc_factory=read_adc,
         out=read_out,
         err=read_err,
     ) == 0
+    assert read_settings == {"bus": 1, "address": 0x49, "channel": 0, "supply_channel": 1}
     assert f"Using installed calibration {installed}" in read_err.getvalue()
 
 
@@ -180,14 +186,14 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
         if "Supply-sense jumper channel" in prompt:
             return "1"
         if "Verification:" in prompt:
-            heading = 0.0
+            heading = 0.0 if "(0 deg)" in prompt else 90.0 if "(90 deg)" in prompt else 225.0
             return ""
         if "Install the calibration?" in prompt:
             return "no"
         heading = next(points)
         return ""
 
-    output = tmp_path / "calibration.txt"
+    output = tmp_path / "calibration.json"
     out = io.StringIO()
     code = cli.main(
         ["setup", "--output", str(output), "--samples", "2"],
@@ -200,6 +206,71 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
     assert code == 1
     assert "Verification reading: 0.0 deg N" in out.getvalue()
     assert "Calibration was not installed" in out.getvalue()
+    assert not output.exists()
+
+
+def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
+    heading = CARDINAL_HEADINGS[0]
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return "48"
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Verification:" in prompt:
+            heading = 90.0
+            return ""
+        if "Install the calibration?" in prompt:
+            pytest.fail("installation prompted after failed verification")
+        heading = next(points)
+        return ""
+
+    output = tmp_path / "calibration.json"
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "2"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert code == 1
+    assert "Expected north (0 deg), so calibration was not installed" in out.getvalue()
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("voltage, fault", [(0.0, "short"), (3.3, "open")])
+def test_cli_setup_checks_live_vane_connection_before_calibration(tmp_path, voltage, fault):
+    def answer(prompt):
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return ""
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        pytest.fail(f"calibration prompt reached after {fault} fault: {prompt}")
+
+    err = io.StringIO()
+    output = tmp_path / "calibration.json"
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "2"],
+        adc_factory=lambda args: FakeADC({0: voltage, 1: 3.3}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        out=io.StringIO(),
+        err=err,
+    )
+    assert code == 1
+    assert f"Connection check failed: ADS1115 A0 reports a {fault} fault" in err.getvalue()
     assert not output.exists()
 
 

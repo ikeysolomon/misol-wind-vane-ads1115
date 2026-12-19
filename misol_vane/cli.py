@@ -41,7 +41,16 @@ PULLUP_CHOICES_OHMS = (2_200.0, 4_700.0, 10_000.0, 22_000.0)
 
 
 def _address(value: str) -> int:
-    address = int(value, 0)
+    text = value.strip().lower()
+    try:
+        address = int(text, 0)
+    except ValueError:
+        address = -1
+    if address not in (0x48, 0x49, 0x4A, 0x4B) and len(text) == 2:
+        try:
+            address = int(text, 16)
+        except ValueError:
+            pass
     if address not in (0x48, 0x49, 0x4A, 0x4B):
         raise argparse.ArgumentTypeError(f"{value} is not an ADS1115 address (0x48-0x4B)")
     return address
@@ -91,7 +100,7 @@ def default_calibration_path() -> Path:
         return Path(configured).expanduser()
     config_home = os.environ.get("XDG_CONFIG_HOME")
     root = Path(config_home).expanduser() if config_home else Path.home() / ".config"
-    return root / "misol-vane" / "calibration.txt"
+    return root / "misol-vane" / "calibration.json"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -204,27 +213,65 @@ def cmd_table(args: argparse.Namespace, out) -> int:
     return 0
 
 
-def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
+def _option_supplied(argv: Sequence[str], option: str) -> bool:
+    return any(value == option or value.startswith(option + "=") for value in argv)
+
+
+def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
     table_path = args.table
     installed = default_calibration_path()
     if table_path is None and not args.nominal and installed.is_file():
         table_path = installed
     try:
-        table = None
-        if table_path is not None:
-            text = table_path.read_text()
-            table = (
-                DirectionTable.from_json(text)
-                if text.lstrip().startswith(("{", "["))
-                else DirectionTable.from_text(text)
-            )
+        if table_path is None:
+            args._loaded_table = None
+            args._table_path = None
+            return True
+        data = json.loads(table_path.read_text())
+        table = DirectionTable.from_json(json.dumps(data))
+        metadata = data.get("metadata", {}) if isinstance(data, dict) else {}
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata must be an object")
     except (OSError, ValueError, KeyError, TypeError) as error:
         err.write(f"Can't use table {table_path}: {error!r}\n")
-        return 2
-    if table is not None and table_path == installed:
+        return False
+
+    settings = (
+        ("bus", "bus", int),
+        ("address", "i2c_address", int),
+        ("channel", "vane_channel", int),
+        ("supply_channel", "supply_sensing_channel", lambda value: value),
+    )
+    for attribute, key, convert in settings:
+        if key in metadata and not _option_supplied(argv, "--" + attribute.replace("_", "-")):
+            try:
+                setattr(args, attribute, convert(metadata[key]))
+            except (TypeError, ValueError) as error:
+                err.write(f"Can't use table {table_path}: invalid {key}: {error}\n")
+                return False
+    if args.bus < 0:
+        err.write(f"Can't use table {table_path}: bus must be 0 or greater\n")
+        return False
+    if args.address not in (0x48, 0x49, 0x4A, 0x4B):
+        err.write(f"Can't use table {table_path}: i2c_address is not 0x48-0x4b\n")
+        return False
+    if args.channel not in range(4):
+        err.write(f"Can't use table {table_path}: vane_channel must be A0-A3\n")
+        return False
+    if args.supply_channel is not None and args.supply_channel not in range(4):
+        err.write(f"Can't use table {table_path}: supply_sensing_channel must be A0-A3 or null\n")
+        return False
+    args._loaded_table = table
+    args._table_path = table_path
+    if table_path == installed:
         err.write(f"Using installed calibration {table_path}\n")
-    if table is not None and args.pullup is not None:
+    if args.pullup is not None:
         err.write("Warning: --pullup is ignored with --table; the table already reflects the fitted resistor.\n")
+    return True
+
+
+def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
+    table = args._loaded_table
     vane = _make_vane(args, adc, table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance
@@ -290,6 +337,9 @@ def _calibration_metadata(args: argparse.Namespace) -> dict:
     all_positions = args.all_positions
     return {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "bus": args.bus,
+        "i2c_address": args.address,
+        "vane_channel": args.channel,
         "pullup_resistor_ohms": _pullup(args),
         "supply_sensing_channel": args.supply_channel,
         "samples_per_position": args.samples,
@@ -300,9 +350,6 @@ def _calibration_metadata(args: argparse.Namespace) -> dict:
 
 def _serialize_calibration(args: argparse.Namespace, table: DirectionTable) -> str:
     metadata = _calibration_metadata(args)
-    if args.output.suffix.lower() == ".txt":
-        lines = [f"# {key}={json.dumps(value)}" for key, value in metadata.items()]
-        return "\n".join(lines) + "\n" + table.to_text()
     data = json.loads(table.to_json())
     data["metadata"] = metadata
     return json.dumps(data, indent=2) + "\n"
@@ -395,29 +442,49 @@ def _confirm_setup_calibration(
     out,
     input_fn: Callable[[str], str],
 ) -> bool:
-    heading = 0.0
-    input_fn(
-        f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
-        "then press Enter: "
-    )
-    reading = _make_vane(args, adc, table).read()
-    if reading.fault:
-        out.write(
-            f"Verification reading: FAULT {reading.fault}, ratio {reading.ratio:.4f}\n"
+    vane = _make_vane(args, adc, table)
+    for heading in (0.0, 90.0, 225.0):
+        input_fn(
+            f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
+            "then press Enter: "
         )
-    else:
+        reading = vane.read()
+        if reading.fault:
+            out.write(f"Verification reading: FAULT {reading.fault}, ratio {reading.ratio:.4f}\n")
+            out.write("Calibration was not installed because the verification failed.\n")
+            return False
         out.write(
             f"Verification reading: {reading.heading_deg:.1f} deg "
             f"{reading.compass}, ratio {reading.ratio:.4f}\n"
         )
+        if reading.heading_deg != heading:
+            out.write(
+                f"Expected {_direction_name(heading)} ({heading:g} deg), so calibration was "
+                "not installed.\n"
+            )
+            return False
     answer = input_fn(
-        f"Does this correctly decode as {_direction_name(heading)} ({heading:g} deg)? "
-        "Install the calibration? [y/N]: "
+        "All three verification readings matched. Install the calibration? [y/N]: "
     ).strip().lower()
     if answer in ("y", "yes"):
         return True
     out.write("Calibration was not installed. Recheck the vane marks and run setup again.\n")
     return False
+
+
+def _check_setup_connection(args: argparse.Namespace, adc, out, err) -> bool:
+    reading = _make_vane(args, adc).read()
+    if reading.fault:
+        err.write(
+            f"Connection check failed: ADS1115 A{args.channel} reports a {reading.fault} "
+            f"fault (ratio {reading.ratio:.4f}). Check the vane wiring before calibration.\n"
+        )
+        return False
+    out.write(
+        f"Connection check passed on bus {args.bus}, 0x{args.address:02x}, "
+        f"A{args.channel} (ratio {reading.ratio:.4f}).\n"
+    )
+    return True
 
 
 def cmd_calibrate(
@@ -514,7 +581,16 @@ def cmd_setup(
         err.write("No I2C devices answered; check power, wiring, and that I2C is enabled.\n")
         return False
 
-    selected_text = input_fn("What is the ADS1115 I2C address? ").strip()
+    detected_ads = [address for address in addresses if address in (0x48, 0x49, 0x4A, 0x4B)]
+    suggested_address = detected_ads[0] if len(detected_ads) == 1 else None
+    prompt = (
+        f"What is the ADS1115 I2C address [0x{suggested_address:02x}]? "
+        if suggested_address is not None
+        else "What is the ADS1115 I2C address? "
+    )
+    selected_text = input_fn(prompt).strip()
+    if not selected_text and suggested_address is not None:
+        selected_text = f"0x{suggested_address:02x}"
     try:
         selected = _address(selected_text)
     except (ValueError, argparse.ArgumentTypeError) as error:
@@ -594,12 +670,15 @@ def main(
 ) -> int:
     out = out or sys.stdout
     err = err or sys.stderr
+    raw_argv = list(argv) if argv is not None else sys.argv[1:]
     parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.command != "table" and args.supply_channel == args.channel:
-        parser.error("--supply-channel must differ from --channel")
+    args = parser.parse_args(raw_argv)
     if args.command == "table":
         return cmd_table(args, out)
+    if args.command == "read" and not prepare_read(args, raw_argv, err):
+        return 2
+    if args.supply_channel == args.channel:
+        parser.error("--supply-channel must differ from --channel")
     if args.full_scale <= args.supply_voltage:
         parser.error(
             f"--full-scale {args.full_scale:g} must exceed --supply-voltage {args.supply_voltage:g}; "
@@ -636,6 +715,8 @@ def main(
     try:
         if args.command == "read":
             return cmd_read(args, adc, out, sleep, err)
+        if args.command == "setup" and not _check_setup_connection(args, adc, out, err):
+            return 1
         confirm_install = (
             (lambda table: _confirm_setup_calibration(args, adc, table, out, input_fn))
             if args.command == "setup"
