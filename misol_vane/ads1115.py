@@ -23,8 +23,8 @@ ADDRESS_0x49 = 0x49
 REG_CONVERSION = 0x00
 REG_CONFIG = 0x01
 RESET_CONFIG = 0x8583
-IDENTITY_CONFIG_MASK = 0x011F
-IDENTITY_CONFIG_VALUE = RESET_CONFIG & IDENTITY_CONFIG_MASK
+CONFIG_SANITY_MASK = 0x011F
+CONFIG_SANITY_VALUE = RESET_CONFIG & CONFIG_SANITY_MASK
 
 OS_SINGLE = 0x8000
 MUX_SINGLE = (0x4000, 0x5000, 0x6000, 0x7000)
@@ -107,9 +107,9 @@ def scan_i2c_addresses(bus_number: int) -> List[int]:
     return found
 
 
-def config_identity_matches(config: int) -> bool:
-    """Return whether the fields this driver leaves unchanged match an ADS1115."""
-    return config & IDENTITY_CONFIG_MASK == IDENTITY_CONFIG_VALUE
+def config_sanity_matches(config: int) -> bool:
+    """Sanity-check the config fields this driver normally leaves unchanged."""
+    return config & CONFIG_SANITY_MASK == CONFIG_SANITY_VALUE
 
 
 def code_to_signed(msb: int, lsb: int) -> int:

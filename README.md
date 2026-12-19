@@ -11,10 +11,11 @@ vane on its own, with its own RJ11 cable) with a **DFRobot Gravity I2C ADS1115
 **Board compatibility:** the DFRobot Gravity ADS1115 DFR0553 is the only
 ADS1115 board with hardware evidence in this project. Other register-compatible
 boards are supported across the normal 7-bit address range, but remain untested
-here; setup reads the config register before its first config write and asks for
-confirmation if its stable ADS1115 mode fields do not match the expected
-single-shot/comparator settings. The read sends a register pointer but writes
-no config or conversion data.
+here; setup reads the config register before its first config write and performs
+a six-bit mode/comparator sanity check. This is not proof of device identity.
+It warns and asks for confirmation on a mismatch; for example, another
+component may have left the chip in continuous-conversion mode. The read sends
+a register pointer but writes no config or conversion data.
 
 ## How it works
 

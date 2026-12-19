@@ -296,7 +296,7 @@ def test_setup_requires_confirmation_for_nonstandard_config_register(answer, con
     assert cli._check_setup_connection(
         args, adc, out, err, lambda prompt: answer
     ) is continued
-    assert "fixed ADS1115 fields are not 0x0103 under mask 0x011f" in err.getvalue()
+    assert "config sanity check" in err.getvalue()
     if continued:
         assert "Connection check passed" in out.getvalue()
     else:

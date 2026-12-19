@@ -96,12 +96,12 @@ def test_read_config_register_does_not_write():
 
 
 @pytest.mark.parametrize("config", [0x8583, 0x8383, 0xC383, 0xD383])
-def test_config_identity_accepts_reset_and_driver_written_values(config):
-    assert ads1115.config_identity_matches(config)
+def test_config_sanity_accepts_reset_and_driver_written_values(config):
+    assert ads1115.config_sanity_matches(config)
 
 
-def test_config_identity_rejects_wrong_stable_fields():
-    assert not ads1115.config_identity_matches(0x1234)
+def test_config_sanity_rejects_wrong_stable_fields():
+    assert not ads1115.config_sanity_matches(0x1234)
 
 
 def test_nonstandard_i2c_address_is_supported():

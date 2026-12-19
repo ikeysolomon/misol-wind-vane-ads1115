@@ -6,8 +6,8 @@
   calibration, live verification, and installation.
 - `read` now automatically loads installed calibration plus saved bus, address,
   channel, supply-sensing, ADC range, and assumed-supply settings.
-- Added normal 7-bit I2C address support, custom pull-up values, stable-field
-  identity checking, and three-point hardware verification including inferred
+- Added normal 7-bit I2C address support, custom pull-up values, config
+  sanity checking, and three-point hardware verification including inferred
   WSW.
 - Standardized installed calibration on metadata-bearing JSON.
 - Added CI and packaging hardening, corrected the limiting supply-tolerance
