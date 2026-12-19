@@ -418,7 +418,8 @@ Calibrating {positions}, {samples} readings at each.{inferred}
 For each point I will ask you to simulate a gust of wind from that direction.
 Use a compass to find the direction, then blow air (a fan, or a hair dryer on
 cold) at the vane from that side. Keep the air steady, then press Enter: I
-read the vane and save that reading as the value for that point.
+read the vane. After a three-second countdown, it records {samples} samples
+evenly across a three-second window and saves the median for that point.
 
 Keep the housing fixed in its installed orientation throughout calibration;
 no particular mounting direction is required.
@@ -493,12 +494,38 @@ def _direction_name(heading: float) -> str:
     return "-".join(_WORDS[letter] for letter in compass_point(heading))
 
 
+def _sample_ratios(
+    vane: WindVane,
+    samples: int,
+    out,
+    sleep: Callable[[float], None],
+) -> List[float]:
+    out.write("  Recording in 3...")
+    out.flush()
+    sleep(1.0)
+    out.write(" 2...")
+    out.flush()
+    sleep(1.0)
+    out.write(" 1...\n")
+    out.flush()
+    sleep(1.0)
+    interval = 3.0 / (samples - 1) if samples > 1 else 3.0
+    ratios = []
+    for index in range(samples):
+        ratios.append(vane.read_ratio()[0])
+        if index + 1 < samples:
+            sleep(interval)
+    out.write(f"  Recorded {samples} samples over 3 seconds.\n")
+    return ratios
+
+
 def _confirm_setup_calibration(
     args: argparse.Namespace,
     adc,
     table: DirectionTable,
     out,
     input_fn: Callable[[str], str],
+    sleep: Callable[[float], None] = time.sleep,
 ) -> bool:
     vane = _make_vane(args, adc, table)
     headings = (
@@ -511,7 +538,7 @@ def _confirm_setup_calibration(
             f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
             "then press Enter: "
         )
-        ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
+        ratios = _sample_ratios(vane, args.samples, out, sleep)
         bad_samples = sum(
             table.match(ratio)[0] != heading for ratio in ratios
         )
@@ -593,6 +620,7 @@ def cmd_calibrate(
     adc,
     out,
     input_fn: Callable[[str], str],
+    sleep: Callable[[float], None] = time.sleep,
     confirm_install: Optional[Callable[[DirectionTable], bool]] = None,
 ) -> int:
     # Ratios are captured against the real hardware, so the pull-up value only
@@ -614,7 +642,7 @@ def cmd_calibrate(
     for heading in headings:
         input_fn(f"Simulate a gust of wind from the {_direction_name(heading)} ({heading:g} deg). "
             "Keep it steady and press Enter: ")
-        ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
+        ratios = _sample_ratios(vane, args.samples, out, sleep)
         mid = median(ratios)
         expected, fault = vane.table.match(mid)
         note = "" if expected == heading else f"  (nominal table says {'fault' if fault else expected})"
@@ -846,11 +874,11 @@ def main(
         ):
             return 1
         confirm_install = (
-            (lambda table: _confirm_setup_calibration(args, adc, table, out, input_fn))
+            (lambda table: _confirm_setup_calibration(args, adc, table, out, input_fn, sleep))
             if args.command == "setup"
             else None
         )
-        result = cmd_calibrate(args, adc, out, input_fn, confirm_install)
+        result = cmd_calibrate(args, adc, out, input_fn, sleep, confirm_install)
         if result == 0 and args.command == "setup":
             out.write(f"Installed calibration for the driver at {args.output}\n")
         return result

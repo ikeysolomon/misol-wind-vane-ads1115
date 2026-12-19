@@ -136,6 +136,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
         adc_factory=lambda args: adc,
         address_scanner=lambda bus: [0x52],
         input_fn=answer,
+        sleep=lambda _: None,
         out=out,
         err=io.StringIO(),
     )
@@ -218,6 +219,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
+        sleep=lambda _: None,
         out=out,
         err=io.StringIO(),
     )
@@ -256,6 +258,7 @@ def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
+        sleep=lambda _: None,
         out=out,
         err=io.StringIO(),
     )
@@ -298,6 +301,7 @@ def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(t
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
+        sleep=lambda _: None,
         out=out,
         err=io.StringIO(),
     )
@@ -321,9 +325,21 @@ def test_setup_verification_uses_median_of_multiple_readings():
         prompts.append(prompt)
         return "yes" if "Install the calibration?" in prompt else ""
 
-    assert cli._confirm_setup_calibration(args, adc, table, out, answer)
+    assert cli._confirm_setup_calibration(args, adc, table, out, answer, lambda _: None)
     assert len(prompts) == len(cli.VERIFICATION_HEADINGS) + 1
     assert out.getvalue().count("(3 readings)") == len(cli.VERIFICATION_HEADINGS)
+
+
+def test_sample_ratios_counts_down_and_records_for_three_seconds():
+    vane = WindVane(FakeADC({0: 1.0}))
+    sleeps = []
+    out = io.StringIO()
+    ratios = cli._sample_ratios(vane, 16, out, sleeps.append)
+    assert len(ratios) == 16
+    assert sleeps[:3] == [1.0, 1.0, 1.0]
+    assert sleeps[3:] == pytest.approx([0.2] * 15)
+    assert sum(sleeps[3:]) == pytest.approx(3.0)
+    assert "Recorded 16 samples over 3 seconds" in out.getvalue()
 
 
 def test_setup_verification_rejects_two_bad_readings_out_of_five():
@@ -339,6 +355,7 @@ def test_setup_verification_rejects_two_bad_readings_out_of_five():
         DirectionTable.from_resistances(),
         out,
         lambda prompt: "",
+        lambda _: None,
     )
     assert "2 of 5 readings did not decode" in out.getvalue()
     assert out.getvalue().lower().count("calibration was not installed") == 1
@@ -362,6 +379,7 @@ def test_setup_verification_accepts_persistent_small_noise():
         table,
         out,
         lambda prompt: "yes" if "Install the calibration?" in prompt else "",
+        lambda _: None,
     )
     assert out.getvalue().count("(3 readings)") == len(cli.VERIFICATION_HEADINGS)
 
@@ -808,7 +826,7 @@ def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
     output = tmp_path / "vane.json"
     out = io.StringIO()
     code = cli.main(["calibrate", "--output", str(output), "--samples", "2", "--all-positions"],
-                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane)
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane, sleep=lambda _: None)
     assert code == 1
     assert not output.exists()
     assert "ENE (67.5) and E (90) are only 0.0006 apart" in out.getvalue()
@@ -827,7 +845,8 @@ def test_cli_calibrate_labels_fault_readings(tmp_path, voltage):
     output = tmp_path / "vane.json"
     out = io.StringIO()
     assert cli.main(["calibrate", "--output", str(output), "--samples", "2"],
-                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane) == 130
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane,
+                    sleep=lambda _: None) == 130
     assert "(nominal table says fault)" in out.getvalue()
     assert "nominal table says None" not in out.getvalue()
     assert not output.exists()
@@ -838,7 +857,8 @@ def test_cli_calibrate_reports_an_open_circuit_instead_of_crashing(tmp_path):
     output = tmp_path / "vane.json"
     out = io.StringIO()
     code = cli.main(["calibrate", "--output", str(output), "--samples", "2"],
-                    adc_factory=lambda args: FakeADC({0: lambda: 3.3}), out=out, input_fn=lambda p: "")
+                    adc_factory=lambda args: FakeADC({0: lambda: 3.3}), out=out,
+                    input_fn=lambda p: "", sleep=lambda _: None)
     assert code == 1
     assert not output.exists()
     assert "ratios must be between 0 and 1" in out.getvalue()
@@ -1188,7 +1208,8 @@ def test_cli_calibrate_warns_when_a_measured_mark_is_far_from_published(tmp_path
 
     out = io.StringIO()
     code = cli.main(["calibrate", "--output", str(tmp_path / "v.json"), "--samples", "2"] + extra,
-                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane)
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane,
+                    sleep=lambda _: None)
     assert code == 0
     text = out.getvalue()
     assert ("WARNING: E (90) differ" in text) is warned
@@ -1215,6 +1236,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
         adc_factory=lambda args: adc,
         out=cal_out,
         input_fn=turn_vane,
+        sleep=lambda _: None,
     )
     assert len(asked) == prompts
     assert [p.name for p in tmp_path.iterdir()] == ["vane.json"]     # no temp file left behind
