@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- Made installer diagnostics use the selected I²C bus and reject running the
+  whole installer as root or with `sudo`.
+- Raised guided setup's minimum sample count to three so median verification
+  never averages only two readings.
+
 ## 0.2.1
 
 - Made setup verification median-filter multiple ADC readings, while rejecting

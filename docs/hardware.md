@@ -376,10 +376,12 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   passed, and missed 3 of the 122 that misdecoded a heading; a 10 % threshold
   missed 22 of 133. If your vane differs more, use `--all-positions` to
   measure all 16 marks.
-- `--samples` below 2 is rejected, because one reading has no spread and would
-  pass the noise and fault-margin checks below whatever the real noise. Two is
-  only the technical minimum: two readings say very little about noise, so
-  **16 is the recommended setting**, not merely a convenient default.
+- `calibrate --samples` below 2 is rejected, because one reading has no spread
+  and would pass the noise and fault-margin checks below whatever the real
+  noise. Guided `setup` requires at least 3 readings because its verification
+  uses a median and tolerates at most one transient sample. Two is only the
+  low-level calibration minimum: **16 is the recommended setting**, not merely
+  a convenient default.
   `--min-separation` must be
   a finite number greater than 0, since 0 or less would switch that check off.
 - Before it writes the file, it checks that the table can be used:

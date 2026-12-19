@@ -76,6 +76,16 @@ def _calibration_samples(value: str) -> int:
     return count
 
 
+def _setup_samples(value: str) -> int:
+    count = _calibration_samples(value)
+    if count < 3:
+        raise argparse.ArgumentTypeError(
+            f"{count} is too few for setup verification; use at least 3 readings "
+            f"per position ({DEFAULT_CALIBRATION_SAMPLES} recommended)"
+        )
+    return count
+
+
 def _positive_ratio(value: str) -> float:
     number = float(value)
     if not (math.isfinite(number) and number > 0):
@@ -191,8 +201,9 @@ def build_parser() -> argparse.ArgumentParser:
                        help="input tied to the divider supply, measured on every read")
     setup.add_argument("--output", type=Path, default=default_calibration_path(),
                        help=f"installed calibration file (default {default_calibration_path()})")
-    setup.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
-                       help=f"readings per position (default {DEFAULT_CALIBRATION_SAMPLES})")
+    setup.add_argument("--samples", type=_setup_samples, default=DEFAULT_CALIBRATION_SAMPLES,
+                       help=f"readings per position; at least 3 "
+                            f"(default {DEFAULT_CALIBRATION_SAMPLES})")
     setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                        help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
     setup.add_argument(

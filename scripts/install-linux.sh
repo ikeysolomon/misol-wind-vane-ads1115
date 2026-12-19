@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPOSITORY_URL="${MISOL_VANE_REPOSITORY_URL:-https://github.com/ikeysolomon/misol-wind-vane-ads1115.git}"
-REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.1}"
+REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.2}"
 SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
 VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
@@ -25,7 +25,7 @@ Options:
 
 Environment overrides:
   MISOL_VANE_SOURCE_DIR  Source checkout destination
-  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.1)
+  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.2)
   MISOL_VANE_VENV_DIR    Virtual environment destination
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
   MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
@@ -64,6 +64,11 @@ done
 
 if [[ "$(uname -s)" != "Linux" ]]; then
     echo "This installer supports Linux only." >&2
+    exit 1
+fi
+
+if [[ "$(id -u)" -eq 0 ]]; then
+    echo "Do not run this installer as root or with sudo; it elevates system commands itself." >&2
     exit 1
 fi
 
@@ -156,7 +161,7 @@ cat <<EOF
 Installed misol-vane at $BIN_DIR/misol-vane.
 Ensure $BIN_DIR is on PATH, then verify I2C after a reboot:
 
-  i2cdetect -y 1
+  i2cdetect -y $I2C_BUS
   misol-vane setup --bus $I2C_BUS
   misol-vane read --json --count 20
 EOF

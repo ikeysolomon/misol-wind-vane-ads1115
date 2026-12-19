@@ -12,7 +12,7 @@ The easiest installation path is the reviewed Linux bootstrap script:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.1/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.2/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -21,6 +21,9 @@ The easiest installation path is the reviewed Linux bootstrap script:
    ```sh
    bash /tmp/misol-vane-install.sh --setup
    ```
+
+   Run it as your normal user, not with `sudo`; the script elevates only the
+   system commands that need privileges.
 
    The installer installs the system prerequisites, enables I²C, installs the
    package in an isolated virtual environment and starts calibration. Its
@@ -135,7 +138,7 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-The installer used above installs the `v0.2.1` tag by default; set
+The installer used above installs the `v0.2.2` tag by default; set
 `MISOL_VANE_REPOSITORY_REF` to choose another reviewed tag or branch, for
 example:
 

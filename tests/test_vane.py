@@ -131,7 +131,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     adc = FakeADC({0: lambda: vane_voltage(heading, pullup=10_000), 1: 3.3})
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--samples", "2", "--supply-channel", "1",
+        ["setup", "--samples", "3", "--supply-channel", "1",
          "--full-scale", "6.144", "--supply-voltage", "3.25"],
         adc_factory=lambda args: adc,
         address_scanner=lambda bus: [0x52],
@@ -158,7 +158,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert metadata["supply_sensing_channel"] == 1
     assert metadata["full_scale"] == 6.144
     assert metadata["supply_voltage"] == 3.25
-    assert metadata["samples_per_position"] == 2
+    assert metadata["samples_per_position"] == 3
     assert metadata["positions_measured"] == 8
     assert metadata["positions_inferred"] == 8
     assert metadata["calibration_date"]
@@ -214,7 +214,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
     output = tmp_path / "calibration.json"
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--output", str(output), "--samples", "2"],
+        ["setup", "--output", str(output), "--samples", "3"],
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
@@ -252,7 +252,7 @@ def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
     output = tmp_path / "calibration.json"
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--output", str(output), "--samples", "2"],
+        ["setup", "--output", str(output), "--samples", "3"],
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
@@ -294,7 +294,7 @@ def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(t
     output.write_text("existing calibration")
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--output", str(output), "--samples", "2", "--all-positions"],
+        ["setup", "--output", str(output), "--samples", "3", "--all-positions"],
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
@@ -382,7 +382,7 @@ def test_cli_setup_checks_live_vane_connection_before_calibration(tmp_path, volt
     err = io.StringIO()
     output = tmp_path / "calibration.json"
     code = cli.main(
-        ["setup", "--output", str(output), "--samples", "2"],
+        ["setup", "--output", str(output), "--samples", "3"],
         adc_factory=lambda args: FakeADC({0: voltage, 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
@@ -1029,6 +1029,13 @@ def test_cli_calibrate_rejects_options_that_disable_a_check(tmp_path, capsys, op
     assert exited.value.code == 2
     assert reason in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_cli_setup_requires_three_verification_samples(capsys):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["setup", "--samples", "2"], adc_factory=lambda args: pytest.fail("ADC opened"))
+    assert exited.value.code == 2
+    assert "too few for setup verification; use at least 3" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [
