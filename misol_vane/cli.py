@@ -500,16 +500,23 @@ def _confirm_setup_calibration(
             f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
             "then press Enter: "
         )
-        reading = vane.read()
-        if reading.fault:
-            out.write(f"Verification reading: FAULT {reading.fault}, ratio {reading.ratio:.4f}\n")
+        ratios = [vane.read_ratio()[0] for _ in range(args.samples)]
+        ratio = median(ratios)
+        raw_heading, fault = table.match(ratio)
+        if fault:
+            out.write(
+                f"Verification median: FAULT {fault}, ratio {ratio:.4f} "
+                f"({args.samples} readings)\n"
+            )
             out.write("Calibration was not installed because the verification failed.\n")
             return False
+        assert raw_heading is not None
         out.write(
-            f"Verification reading: {reading.heading_deg:.1f} deg "
-            f"{reading.compass}, ratio {reading.ratio:.4f}\n"
+            f"Verification median: {raw_heading:.1f} deg "
+            f"{compass_point(raw_heading)}, ratio {ratio:.4f} "
+            f"({args.samples} readings)\n"
         )
-        if reading.heading_deg != heading:
+        if raw_heading != heading:
             out.write(
                 f"Expected {_direction_name(heading)} ({heading:g} deg), so calibration was "
                 "not installed.\n"

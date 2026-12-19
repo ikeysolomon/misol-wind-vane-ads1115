@@ -138,8 +138,9 @@ temporarily ignore it.
 Setup measures the eight primary marks (N, S, E, W, NE, NW, SE and SW) and
 infers the eight intermediate positions from the resistor network. Before
 writing the installed file, it asks you to check those same eight measured
-marks. Each live heading is compared in code with the requested heading; any
-fault or mismatch aborts installation. The eight correct checks are shown
+marks. At each mark, the configured number of readings is collected and the
+median ratio is compared in code with the requested heading; a fault or
+mismatch aborts installation. The eight correct checks are shown
 before an explicit install confirmation.
 Declining leaves any existing calibration untouched.
 Use `misol-vane setup --all-positions` to measure and verify all 16 marks

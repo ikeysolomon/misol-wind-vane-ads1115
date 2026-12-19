@@ -144,7 +144,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
-    assert out.getvalue().count("Verification reading:") == 8
+    assert out.getvalue().count("Verification median:") == 8
     installed_data = json.loads(installed.read_text())
     installed_table = DirectionTable.from_json(json.dumps(installed_data))
     assert dict(installed_table.entries)[22.5] == pytest.approx(
@@ -222,7 +222,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
         err=io.StringIO(),
     )
     assert code == 1
-    assert "Verification reading: 0.0 deg N" in out.getvalue()
+    assert "Verification median: 0.0 deg N" in out.getvalue()
     assert "Calibration was not installed" in out.getvalue()
     assert not output.exists()
 
@@ -304,6 +304,26 @@ def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(t
     assert code == 1
     assert "Expected north-north-east (22.5 deg)" in out.getvalue()
     assert output.read_text() == "existing calibration"
+
+
+def test_setup_verification_uses_median_of_multiple_readings():
+    args = cli.build_parser().parse_args(["setup", "--samples", "3"])
+    table = DirectionTable.from_resistances()
+    samples = []
+    for heading in cli.VERIFICATION_HEADINGS:
+        samples.extend([3.3, vane_voltage(heading), vane_voltage(heading)])
+    values = iter(samples)
+    adc = FakeADC({0: lambda: next(values)})
+    prompts = []
+    out = io.StringIO()
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return "yes" if "Install the calibration?" in prompt else ""
+
+    assert cli._confirm_setup_calibration(args, adc, table, out, answer)
+    assert len(prompts) == len(cli.VERIFICATION_HEADINGS) + 1
+    assert out.getvalue().count("(3 readings)") == len(cli.VERIFICATION_HEADINGS)
 
 
 @pytest.mark.parametrize("voltage, fault", [(0.0, "short"), (3.3, "open")])
