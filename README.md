@@ -241,7 +241,10 @@ receive both the table and the best-fit electrical offset in degrees.
 The file records the UTC calibration date, I²C bus and address, vane and
 supply-sensing channels, pull-up value, sample count and measured/inferred
 position counts, ADC full-scale range and assumed supply voltage. Plain `read`
-commands use those saved hardware settings.
+commands use those saved hardware settings. Its
+`metadata.nominal_electrical_offset_deg` records the best-fit electrical
+offset for eight-mark calibration; it is `null` when all 16 positions were
+measured. Older calibration files without this field remain usable.
 
 The DFR0553 has a physical **ADDR** switch: `0x48` is the default, and
 `0x49` is optional (for example, to avoid an address conflict). To change it,
@@ -339,8 +342,8 @@ python tools/make_diagrams.py   # after changing the vane table or the diagram c
 ```
 
 CI runs the tests on Python 3.11 and 3.13 and checks that the committed
-SVGs match the generator. Ruff supplements Pyflakes with checks for mutable
-function defaults and useless expressions. The tests use
+SVGs match the generator. Ruff checks Pyflakes rules, critical syntax errors,
+mutable function defaults and useless expressions. The tests use
 a simulated I²C bus and simulated voltages: they check the register protocol and
 the decoding maths, not the real board's analogue behaviour. See
 [Hardware validation](docs/hardware.md#hardware-validation).

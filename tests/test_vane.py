@@ -1,6 +1,7 @@
 import io
 import json
 import math
+import random
 import shlex
 import subprocess
 import sys
@@ -164,6 +165,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert metadata["samples_per_position"] == 3
     assert metadata["positions_measured"] == 8
     assert metadata["positions_inferred"] == 8
+    assert metadata["nominal_electrical_offset_deg"] == 0
     assert metadata["calibration_date"]
 
     read_out = io.StringIO()
@@ -229,6 +231,8 @@ def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, all_pos
     total = 16 if all_positions else 8
     assert result == 0
     assert output.exists()
+    offset = json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"]
+    assert offset == (None if all_positions else 0)
     assert [line for line in text.splitlines() if line.startswith("== Step ")] == [
         "== Step 1 of 5: Connect and configure ==",
         "== Step 2 of 5: Check connection ==",
@@ -324,6 +328,7 @@ def test_setup_calibrates_rotated_housing_and_reports_nominal_offset(tmp_path):
     assert result == 0
     assert "Best-fit nominal electrical pattern offset: 90 deg" in out.getvalue()
     assert "differ from the published values" not in out.getvalue()
+    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 90
     table = DirectionTable.from_json(output.read_text())
     assert table.match(vane_voltage(22.5 + rotation) / 3.3)[0] == 22.5
 
@@ -681,7 +686,7 @@ def test_cli_setup_can_skip_supply_sensing(tmp_path):
     )
     assert args.supply_channel is None
     assert "Supply sensing disabled; assuming 3.3 V" in out.getvalue()
-    data = json.loads(setup_workflow._serialize_calibration(args, DirectionTable.from_resistances()))
+    data = json.loads(setup_workflow._serialize_calibration(args, DirectionTable.from_resistances(), None))
     assert data["metadata"]["supply_sensing_channel"] is None
 
 
@@ -1035,6 +1040,28 @@ def test_cardinal_calibration_public_result_includes_electrical_offset():
     table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
     assert offset == 90
     assert table.entries == calibrated_table_from_cardinals(measurements).entries
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_cardinal_calibration_identifies_noisy_90_degree_rotation_with_resistor_tolerance(seed):
+    from misol_vane import calibrated_table_from_cardinals_with_rotation
+
+    rng = random.Random(seed)
+    nominal = dict(NOMINAL_RESISTANCES)
+    resistances = {
+        heading: nominal[heading] * rng.uniform(0.95, 1.05)
+        for heading in CARDINAL_HEADINGS
+    }
+    measurements = []
+    for heading in CARDINAL_HEADINGS:
+        electrical_heading = (heading + 90) % 360
+        ratio = divider_ratio(resistances[electrical_heading], DEFAULT_PULLUP_OHMS)
+        readings = [ratio + rng.uniform(-0.0001, 0.0001) for _ in range(7)]
+        measurements.append((heading, readings))
+
+    table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
+    assert offset == 90
+    assert all(table.match(median(readings))[0] == heading for heading, readings in measurements)
 
 
 @pytest.mark.parametrize("rotation", [22.5 + 45 * index for index in range(8)])

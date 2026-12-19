@@ -46,7 +46,7 @@ misol_vane = ["py.typed"]
 testpaths = ["tests"]
 
 [tool.ruff.lint]
-select = ["B006", "B018"]
+select = ["B006", "B018", "F", "E9"]
 
 [tool.mypy]
 python_version = "3.11"

@@ -333,9 +333,11 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 - Calibration files include UTC date, I²C bus and address, vane and
   supply-sensing channels, pull-up resistance, samples per position, and the
   numbers of measured and inferred positions, ADC full-scale range and assumed
-  supply voltage. `read` uses saved hardware
-  settings unless the corresponding command-line option is supplied. Readers
-  still accept older JSON files without this metadata.
+  supply voltage. `metadata.nominal_electrical_offset_deg` records the fitted
+  nominal electrical pattern offset in degrees, not a measured physical mounting
+  angle; it is `null` when all 16 positions are measured without a fit. `read`
+  uses saved hardware settings unless the corresponding command-line option is
+  supplied. Readers still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
   to simulate a gust of wind from each direction (for example "Simulate a

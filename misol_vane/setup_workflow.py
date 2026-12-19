@@ -72,7 +72,7 @@ def _write_replacing(path: Path, text: str) -> None:
         raise
 
 
-def _calibration_metadata(args: argparse.Namespace) -> dict:
+def _calibration_metadata(args: argparse.Namespace, nominal_electrical_offset_deg: Optional[float]) -> dict:
     all_positions = args.all_positions
     return {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -86,11 +86,14 @@ def _calibration_metadata(args: argparse.Namespace) -> dict:
         "samples_per_position": args.samples,
         "positions_measured": 16 if all_positions else 8,
         "positions_inferred": 0 if all_positions else 8,
+        "nominal_electrical_offset_deg": nominal_electrical_offset_deg,
     }
 
 
-def _serialize_calibration(args: argparse.Namespace, table: DirectionTable) -> str:
-    metadata = _calibration_metadata(args)
+def _serialize_calibration(
+    args: argparse.Namespace, table: DirectionTable, nominal_electrical_offset_deg: Optional[float]
+) -> str:
+    metadata = _calibration_metadata(args, nominal_electrical_offset_deg)
     data = json.loads(table.to_json())
     data["metadata"] = metadata
     return json.dumps(data, indent=2) + "\n"
@@ -372,7 +375,8 @@ def cmd_calibrate(
         return 1
     if interactive_setup:
         setup_display.heading(out, 5, "Install calibration")
-    _write_replacing(args.output, _serialize_calibration(args, table))
+    fitted_offset = None if args.all_positions else rotation
+    _write_replacing(args.output, _serialize_calibration(args, table, fitted_offset))
     far = _write_results(out, table, set(headings), pullup_ohms(args), rotation)
     if far and not args.all_positions:
         marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)
