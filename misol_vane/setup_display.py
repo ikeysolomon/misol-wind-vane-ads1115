@@ -15,8 +15,9 @@ def progress(out, label: str, completed: int, total: int) -> None:
     if _is_terminal(out):
         width = 16
         filled = width * completed // total
+        percent = 100 * completed // total
         bar = "#" * filled + "-" * (width - filled)
-        out.write(f"  {label} [{bar}] {completed}/{total}\n")
+        out.write(f"  {label} [{bar}] {completed}/{total} ({percent}%)\n")
         out.flush()
 
 

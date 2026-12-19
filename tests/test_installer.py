@@ -41,6 +41,8 @@ def _run_installer(
     root_run=False,
     repeat_run=False,
     break_entry_before_repeat=False,
+    unsupported_python=False,
+    python_breaks_after_apt=False,
 ):
     mock_bin = tmp_path / "mock-bin"
     mock_bin.mkdir()
@@ -66,7 +68,8 @@ case "${1:-}" in
 esac
 ''',
         "sudo": '#!/usr/bin/env bash\nexec "$@"\n',
-        "apt-get": '#!/usr/bin/env bash\nprintf "apt-get %s\\n" "$*" >> "$MOCK_CALLS"\n',
+        "apt-get": '#!/usr/bin/env bash\nprintf "apt-get %s\\n" "$*" >> "$MOCK_CALLS"\n'
+                   'if [[ "${1:-}" == "install" ]]; then touch "$MOCK_APT_INSTALLED"; fi\n',
         "raspi-config": '#!/usr/bin/env bash\nprintf "raspi-config %s\\n" "$*" >> "$MOCK_CALLS"\n',
         "getent": r'''#!/usr/bin/env bash
 if [[ "${MOCK_I2C_GROUP_EXISTS:-0}" == "1" && "${1:-}" == "group" && "${2:-}" == "i2c" ]]; then
@@ -98,7 +101,14 @@ else
 fi
 ''',
         "python3": r'''#!/usr/bin/env bash
-if [[ "${1:-}" == "-m" && "${2:-}" == "venv" ]]; then
+if [[ "${1:-}" == "--version" ]]; then
+    printf "Python 3.9.2\n"
+elif [[ "${1:-}" == "-c" ]]; then
+    if [[ "${MOCK_UNSUPPORTED_PYTHON:-0}" == "1" ]] ||
+       [[ "${MOCK_PYTHON_BREAKS_AFTER_APT:-0}" == "1" && -e "$MOCK_APT_INSTALLED" ]]; then
+        exit 1
+    fi
+elif [[ "${1:-}" == "-m" && "${2:-}" == "venv" ]]; then
     mkdir -p "$3/bin"
     cat > "$3/bin/python" <<'PYTHON'
 #!/usr/bin/env bash
@@ -169,6 +179,9 @@ exec "$MOCK_SYSTEM_LN" "$@"
             "MOCK_IN_I2C_GROUP": "1" if in_i2c_group else "0",
             "MOCK_CURRENT_IN_I2C_GROUP": "1" if current_in_i2c_group else "0",
             "MOCK_INVALID_WORKTREE": "1" if invalid_worktree else "0",
+            "MOCK_UNSUPPORTED_PYTHON": "1" if unsupported_python else "0",
+            "MOCK_PYTHON_BREAKS_AFTER_APT": "1" if python_breaks_after_apt else "0",
+            "MOCK_APT_INSTALLED": str(tmp_path / "apt-installed"),
             "MISOL_VANE_SOURCE_DIR": str(source),
             "MISOL_VANE_VENV_DIR": str(venv),
             "MISOL_VANE_BIN_DIR": str(bindir),
@@ -221,6 +234,22 @@ def test_installer_fresh_install_verifies_command(tmp_path):
     expected = detected or "/usr/sbin/i2cdetect"
     assert f"{expected} -y 987" in result.stdout
     assert "pip install --upgrade pip" not in log
+
+
+def test_installer_rejects_old_python_before_system_changes(tmp_path):
+    result, log, _ = _run_installer(tmp_path, unsupported_python=True)
+    assert result.returncode == 1
+    assert "Python 3.11 or newer is required; found Python 3.9.2" in result.stderr
+    assert "apt-get" not in log
+    assert "clone" not in log
+
+
+def test_installer_rechecks_python_after_installing_packages(tmp_path):
+    result, log, _ = _run_installer(tmp_path, python_breaks_after_apt=True)
+    assert result.returncode == 1
+    assert "Python 3.11 or newer is required" in result.stderr
+    assert "apt-get install" in log
+    assert "clone" not in log
 
 
 def test_installer_refuses_to_run_as_root(tmp_path):

@@ -352,15 +352,23 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   is writable before prompting for positions.
 - Both modes print a results table with all 16 headings, whether each ratio was
   measured or inferred, the published ratio, the calibrated ratio and the
-  deviation. A measured mark more than 7 % from its published ratio produces a
-  warning recommending `--all-positions`.
+  deviation. Eight-mark mode compares against the best-fit nominal rotation;
+  a measured mark more than 7 % from that published ratio produces a warning
+  recommending `--all-positions`.
 - **Inferred positions.** Between two marks the magnet closes both switches,
   so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
   NNE). With `ratio = gain × R / (R + pull-up)` that gives
   `1/ratio = 1/ratio_a + 1/ratio_b − 1/gain`, whatever the pull-up value.
   `gain` is 1 when the supply is exact. It is estimated by a least-squares fit
   of the 8 medians to the nominal resistances, with the pull-up scale left
-  free. A 3 % supply error is enough to misplace an in-between position
+  free. The fit tries all eight 45° rotations and selects the smallest
+  residual; the reported offset maps each measured heading to its nominal
+  electrical heading and is not a measured physical mounting angle. It assumes
+  the sampled marks are the individual-switch positions. The fit is rejected
+  when its root-mean-square ratio error exceeds 0.05; this conservative
+  heuristic can reject an unusual vane and cannot prove that a fit is correct.
+  If it fails, or if the measured marks correspond to intermediate switch
+  positions, use `--all-positions`. A 3 % supply error is enough to misplace an in-between position
   without this step. The inferred position's noise bounds come from its
   neighbours' lowest and highest samples, and all 16 positions then go through
   the checks below. The inference assumes the vane's resistors are within a
@@ -413,7 +421,9 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   known marks and confirm that `misol-vane read --table vane.json` prints
   the expected headings.
 - Calibrate with the housing fixed in its installed orientation, using a
-  compass to find each heading. No particular mounting direction is required.
+  compass to find each heading. Measuring all 16 positions works without
+  assuming a particular mounting direction. The eight-mark mode additionally
+  relies on the individual-switch and nominal-pattern assumptions above.
   The resulting table accounts for that orientation; if the housing is
   rotated afterwards, recalibrate or correct the measured rotation with
   `--offset`.

@@ -29,24 +29,35 @@ To install the current setup wizard from the moving `main` branch:
    package in an isolated virtual environment. If prompted, log out and back
    in to activate group membership, and reboot if `/dev/i2c-1` is unavailable.
 
-3. Start the guided setup:
+3. The installer links `misol-vane` in `~/.local/bin`. Add that directory to
+   `PATH` for this shell:
 
    ```sh
-   "$HOME/.local/share/misol-wind-vane-venv/bin/misol-vane" setup --bus 1
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+   For future sessions, add the same line to your shell startup file, such as
+   `~/.profile`, then open a new shell.
+
+4. Start the guided setup:
+
+   ```sh
+   misol-vane setup --bus 1
    ```
 
    By default, setup measures the eight primary marks and infers eight
    intermediate positions.
    In an interactive terminal (including SSH), setup shows section headings
-   and progress indicators. Redirected output remains plain and unchanged.
+   and progress indicators with percentages. Redirected output remains plain
+   and unchanged.
 
-4. Optionally replace that table with a full 16-position calibration:
+5. Optionally replace that table with a full 16-position calibration:
 
    ```sh
    misol-vane setup --bus 1 --all-positions
    ```
 
-5. Verify live readings:
+6. Verify live readings:
 
    ```sh
    misol-vane read --json --count 20
@@ -64,8 +75,7 @@ Requirements:
 
 Read the complete [hardware and wiring instructions](docs/hardware.md) before
 connecting anything. If the installer adds your user to the `i2c` group, log
-out and back in before running setup. If `~/.local/bin` is not on `PATH`, run
-`export PATH="$HOME/.local/bin:$PATH"`.
+out and back in before running setup.
 
 > **Status: installed-package I²C detection and live A0 conversions confirmed on
 > a Raspberry Pi 3B+.** Heading-to-compass mapping and the full calibration
@@ -186,7 +196,9 @@ After a real Pi run, follow [Hardware validation](docs/hardware.md#hardware-vali
 and report the Pi model/OS, ADS1115 board revision, I²C address, pull-up value,
 supply-sensing setup, calibration mode, observed voltages and any wrong
 headings. Include the `misol-vane read --json --count 20` output and any
-deviations in a [hardware issue](#contributing).
+deviations in a [hardware issue](https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues/new?template=hardware-report.yml).
+Use `misol-vane --version` to report the installed version.
+If installed from `main`, also include the source commit when known.
 
 The guided setup first asks whether the vane is connected through the ADS1115,
 then performs a live ADC reading and rejects an open or short fault. It scans
@@ -216,6 +228,11 @@ before an explicit install confirmation.
 Declining leaves any existing calibration untouched.
 Use `misol-vane setup --all-positions` to measure and verify all 16 marks
 without relying on inferred intermediate positions.
+The eight-mark fit tries each 45° rotation of the nominal electrical pattern
+and reports the best-fit offset, not a measured physical mounting angle. It
+assumes each measured mark is an individual-switch position. If the fit is
+poor, setup rejects it and recommends `--all-positions`. A good fit does not
+prove that inferred positions are correct; measure all 16 if uncertain.
 
 The file records the UTC calibration date, I²C bus and address, vane and
 supply-sensing channels, pull-up value, sample count and measured/inferred
@@ -230,11 +247,11 @@ power off the board, move the switch, then power it back on and rerun
 
 The housing can be installed in any orientation. When using the nominal table,
 `--offset` corrects the decoded heading for the installed orientation (in
-degrees, added to the reading). Alternatively, record a table with the housing
-in its installed orientation and use it:
+degrees, added to the reading). For a directly measured table at any
+orientation, use `--all-positions` with the housing in its installed orientation:
 
 ```sh
-misol-vane calibrate --output vane.json   # prompts you to turn the vane to N, NE, E, ... NW
+misol-vane calibrate --output vane.json --all-positions
 misol-vane read --table vane.json
 ```
 
@@ -245,6 +262,18 @@ in-between positions; use `--all-positions` to measure all 16. Calibration
 checks separation, noise and fault margins, but cannot detect a mislabelled
 position. See [Calibration and mounting](docs/hardware.md#calibration-and-mounting)
 for the modes, method, checks and mounting procedure.
+
+For a circular average of eight samples per result:
+
+```sh
+misol-vane read --average 8 --sample-interval 0.1 --interval 1 --json --count 20
+```
+
+`--sample-interval` is the delay between samples; `--interval` is the delay
+between results, and `--count` counts results. Averaged JSON contains
+`heading_deg`, `compass`, `good_samples` and `total_samples`. Fault samples are
+excluded; `heading_deg` and `compass` are null if all samples fault or the
+good headings cancel out. Without `--average`, the existing output is unchanged.
 
 From Python:
 
@@ -269,7 +298,8 @@ wrong is different: a NaN or infinite voltage, or a supply channel at 0.1 V or
 below, raises `RuntimeError`. It is never decoded as a direction.
 
 The package needs Python 3.11 or newer and `smbus2`, which is installed
-automatically on Linux. Both are pure Python (smbus2 ships only a
+automatically on Linux. The installer checks an existing Python version before
+running apt, and checks again after installing prerequisites. Both are pure Python (smbus2 ships only a
 `py2.py3-none-any` wheel), so nothing is compiled and there is no NumPy. It
 should therefore install on 32-bit and 64-bit Raspberry Pi OS alike; CI runs it
 on x86-64 only. The installed package has been verified on a Pi 3B+ for I²C

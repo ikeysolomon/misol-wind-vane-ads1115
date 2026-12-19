@@ -54,6 +54,17 @@ canonical_git_url() {
     printf '%s\n' "$url"
 }
 
+check_python_version() {
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "Python 3.11 or newer is required, but python3 was not found." >&2
+        return 1
+    fi
+    if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+        echo "Python 3.11 or newer is required; found $(python3 --version 2>&1 || true). Upgrade Python or use a newer OS." >&2
+        return 1
+    fi
+}
+
 while (($#)); do
     case "$1" in
         --setup) RUN_SETUP=1 ;;
@@ -137,6 +148,10 @@ if ((RUN_SETUP)) &&
     fi
 fi
 
+if command -v python3 >/dev/null 2>&1; then
+    check_python_version
+fi
+
 if ! command -v apt-get >/dev/null 2>&1; then
     echo "apt-get is required. Install git, python3, python3-venv, python3-pip and i2c-tools manually." >&2
     exit 1
@@ -153,6 +168,7 @@ fi
 
 "${SUDO[@]}" apt-get update
 "${SUDO[@]}" apt-get install -y git curl python3 python3-venv python3-pip i2c-tools
+check_python_version
 
 INSTALL_USER="${SUDO_USER:-$(id -un)}"
 SESSION_USER="$(id -un)"

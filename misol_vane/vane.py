@@ -436,6 +436,9 @@ def _check_positions(positions: List[_Position], table: DirectionTable, min_sepa
 
 
 CARDINAL_HEADINGS: Tuple[float, ...] = tuple(45.0 * i for i in range(8))
+# Eight-mark inference assumes the readings are individual-switch positions.
+# Reject a poor nominal fit rather than treating intermediate positions as marks.
+MAX_CARDINAL_FIT_RMS = 0.05
 
 
 def between_ratio(ratio_a: float, ratio_b: float, gain: float = 1.0) -> float:
@@ -465,8 +468,16 @@ def fit_gain(
     nominal table. ``scale`` absorbs pull-up tolerance; ``gain`` captures an
     assumed supply voltage that differs from the real one.
     """
+    return _fit_gain_with_residual(measured, pullup_ohms, 0.0)[1]
+
+
+def _fit_gain_with_residual(
+    measured: Sequence[Tuple[float, float]],
+    pullup_ohms: float,
+    rotation: float,
+) -> Tuple[float, float]:
     nominal = dict(NOMINAL_RESISTANCES)
-    q = [pullup_ohms / nominal[h % 360.0] for h, _ in measured]
+    q = [pullup_ohms / nominal[(h + rotation) % 360.0] for h, _ in measured]
     r = [ratio for _, ratio in measured]
 
     def best(log_scale: float) -> Tuple[float, float]:
@@ -482,7 +493,7 @@ def fit_gain(
         if nearest == s:
             step /= 2.0
         s = nearest
-    return best(s)[1]
+    return best(s)
 
 
 def calibrated_table_from_cardinals(
@@ -492,12 +503,22 @@ def calibrated_table_from_cardinals(
 ) -> DirectionTable:
     """Build a 16-position table from samples at N, NE, E, SE, S, SW, W and NW.
 
-    Each in-between position is inferred with :func:`between_ratio`, using
-    the gain from :func:`fit_gain`. Its noise bounds come from its neighbours'
+    Each in-between position is inferred with :func:`between_ratio`, using a
+    gain fitted to the best of eight nominal rotations. Its noise bounds come from its neighbours'
     lowest and highest samples. Then every check in :func:`calibrated_table`
     runs on all 16 positions. The inference assumes a vane wired like the
     nominal one, with resistors within a few percent of their nominal values.
     """
+    return _calibrated_table_from_cardinals_with_rotation(
+        measurements, min_separation, pullup_ohms
+    )[0]
+
+
+def _calibrated_table_from_cardinals_with_rotation(
+    measurements: Sequence[Tuple[float, Sequence[float]]],
+    min_separation: float = DEFAULT_MIN_SEPARATION,
+    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> Tuple[DirectionTable, float]:
     min_separation = finite_number(min_separation, "min_separation", positive=True)
     pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
     measured = _summarise(measurements)
@@ -507,7 +528,20 @@ def calibrated_table_from_cardinals(
     for heading, mid, _, _ in measured:
         if not 0.0 < mid < 1.0:
             raise ValueError(f"ratios must be between 0 and 1, not {mid:.4f} at {heading:g} degrees")
-    gain = fit_gain([(h, m) for h, m, _, _ in measured], pullup_ohms)
+    median_measurements = [(h, m) for h, m, _, _ in measured]
+    rotation, (residual, gain) = min(
+        (
+            (rotation, _fit_gain_with_residual(median_measurements, pullup_ohms, rotation))
+            for rotation in CARDINAL_HEADINGS
+        ),
+        key=lambda candidate: candidate[1][0],
+    )
+    fit_rms = math.sqrt(residual / len(median_measurements))
+    if fit_rms > MAX_CARDINAL_FIT_RMS:
+        raise CalibrationError([
+            f"Eight-mark readings do not fit the nominal switch pattern "
+            f"(ratio RMS error {fit_rms:.4f}); rerun with --all-positions"
+        ])
     by_heading = {h % 360.0: p for h, *p in measured}
     positions: List[_Position] = list(measured)
     for heading in CARDINAL_HEADINGS:
@@ -519,4 +553,4 @@ def calibrated_table_from_cardinals(
         positions.append((heading + 22.5, mid, low, high))
     table = DirectionTable((h, m) for h, m, _, _ in positions)
     _check_positions(positions, table, min_separation)
-    return table
+    return table, rotation
