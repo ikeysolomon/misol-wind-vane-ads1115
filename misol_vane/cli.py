@@ -18,12 +18,12 @@ from typing import Callable, List, Optional, Sequence
 
 from . import setup_display, setup_workflow
 from .ads1115 import ADS1115Error, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS, scan_i2c_addresses
-from .cli_config import _make_adc, _make_vane, _pullup, build_parser, default_calibration_path
+from .cli_config import build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
 from .setup_workflow import (
-    _check_setup_connection,
-    _confirm_setup_calibration,
+    check_setup_connection,
     cmd_calibrate,
     cmd_setup,
+    confirm_setup_calibration,
 )
 from .vane import NOMINAL_RESISTANCES, DirectionTable, compass_point, divider_ratio
 
@@ -32,10 +32,15 @@ VERIFICATION_HEADINGS = setup_workflow.VERIFICATION_HEADINGS
 _sample_ratios = setup_workflow._sample_ratios
 _serialize_calibration = setup_workflow._serialize_calibration
 _write_replacing = setup_workflow._write_replacing
+_check_setup_connection = check_setup_connection
+_confirm_setup_calibration = confirm_setup_calibration
+_make_adc = make_adc
+_make_vane = make_vane
+_pullup = pullup_ohms
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:
-    pullup = _pullup(args)
+    pullup = pullup_ohms(args)
     out.write(f"Pull-up {pullup:g} ohm, supply {args.supply_voltage:g} V\n\n")
     out.write("|   Heading | Point | Vane resistance |  Ratio | Voltage |\n")
     out.write("|----------:|:-----:|----------------:|-------:|--------:|\n")
@@ -126,7 +131,7 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
 
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     table = args._loaded_table
-    vane = _make_vane(args, adc, table)
+    vane = make_vane(args, adc, table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance
         err.write(
@@ -175,7 +180,7 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
 
 def main(
     argv: Optional[Sequence[str]] = None,
-    adc_factory: Callable[[argparse.Namespace], object] = _make_adc,
+    adc_factory: Callable[[argparse.Namespace], object] = make_adc,
     out=None,
     input_fn: Callable[[str], str] = input,
     sleep: Callable[[float], None] = time.sleep,
@@ -236,14 +241,14 @@ def main(
             return cmd_read(args, adc, out, sleep, err)
         if args.command == "setup":
             setup_display.heading(out, 2, "Check connection")
-        if args.command == "setup" and not _check_setup_connection(
+        if args.command == "setup" and not check_setup_connection(
             args, adc, out, err, input_fn
         ):
             return 1
         if args.command == "setup":
             setup_display.status(out, "Vane connection checked")
         confirm_install = (
-            (lambda table: _confirm_setup_calibration(args, adc, table, out, input_fn, sleep))
+            (lambda table: confirm_setup_calibration(args, adc, table, out, input_fn, sleep))
             if args.command == "setup"
             else None
         )

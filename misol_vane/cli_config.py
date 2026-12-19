@@ -28,7 +28,8 @@ and install the calibration used by this driver's ``read`` command.
 PULLUP_CHOICES_OHMS = (2_200.0, 4_700.0, 10_000.0, 22_000.0)
 
 
-def _address(value: str) -> int:
+def parse_address(value: str) -> int:
+    """Parse a normal 7-bit I2C address, including i2cdetect-style hex."""
     text = value.strip().lower()
     # i2cdetect displays two-hex-digit addresses without a 0x prefix.
     base = 16 if len(text) == 2 and not text.startswith("0x") else 0
@@ -113,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     hw.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
     hw.add_argument(
         "--address",
-        type=_address,
+        type=parse_address,
         default=0x48,
         help=f"7-bit I2C address (0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x}; default 0x48)",
     )
@@ -199,23 +200,32 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _make_adc(args: argparse.Namespace) -> ADS1115:
+def make_adc(args: argparse.Namespace) -> ADS1115:
+    """Create an ADC from parsed hardware options."""
     return ADS1115(bus=args.bus, address=args.address, full_scale=args.full_scale)
 
 
-def _pullup(args: argparse.Namespace) -> float:
+def pullup_ohms(args: argparse.Namespace) -> float:
+    """Return the selected pull-up resistance, or the default in ohms."""
     # --pullup defaults to None so cmd_read can tell whether it was given.
     return DEFAULT_PULLUP_OHMS if args.pullup is None else args.pullup
 
 
-def _make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = None) -> WindVane:
+def make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = None) -> WindVane:
+    """Create a vane reader using the parsed hardware and calibration options."""
     return WindVane(
         adc,
         channel=args.channel,
         supply_voltage=args.supply_voltage,
         supply_channel=args.supply_channel,
-        table=table or DirectionTable.from_resistances(pullup_ohms=_pullup(args)),
+        table=table or DirectionTable.from_resistances(pullup_ohms=pullup_ohms(args)),
         offset_deg=getattr(args, "offset", 0.0),
     )
+
+
+_address = parse_address
+_make_adc = make_adc
+_pullup = pullup_ohms
+_make_vane = make_vane
 
 

@@ -1024,6 +1024,21 @@ def test_cardinal_calibration_handles_rotated_housing(rotation, gain, pullup_err
     ]
 
 
+def test_cardinal_calibration_public_result_includes_electrical_offset():
+    from misol_vane import calibrated_table_from_cardinals_with_rotation
+    from misol_vane.vane import _calibrated_table_from_cardinals_with_rotation
+
+    nominal = dict(NOMINAL_RESISTANCES)
+    measurements = [
+        (heading, [divider_ratio(nominal[(heading + 90) % 360], DEFAULT_PULLUP_OHMS)] * 3)
+        for heading in CARDINAL_HEADINGS
+    ]
+    table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
+    assert offset == 90
+    assert table.entries == calibrated_table_from_cardinals(measurements).entries
+    assert _calibrated_table_from_cardinals_with_rotation is calibrated_table_from_cardinals_with_rotation
+
+
 @pytest.mark.parametrize("rotation", [22.5 + 45 * index for index in range(8)])
 def test_cardinal_calibration_rejects_intermediate_switch_positions(rotation):
     nominal = dict(NOMINAL_RESISTANCES)

@@ -21,7 +21,9 @@ from .ads1115 import (
     CONFIG_SANITY_VALUE,
     config_sanity_matches,
 )
-from .cli_config import PULLUP_CHOICES_OHMS, _address, _make_vane, _pullup, build_parser
+from .cli_config import (
+    PULLUP_CHOICES_OHMS, build_parser, make_vane, parse_address, pullup_ohms,
+)
 from .vane import (
     CARDINAL_HEADINGS,
     DEFAULT_PULLUP_OHMS,
@@ -29,8 +31,8 @@ from .vane import (
     CalibrationError,
     DirectionTable,
     WindVane,
-    _calibrated_table_from_cardinals_with_rotation,
     calibrated_table,
+    calibrated_table_from_cardinals_with_rotation,
     compass_point,
     divider_ratio,
     median,
@@ -77,7 +79,7 @@ def _calibration_metadata(args: argparse.Namespace) -> dict:
         "bus": args.bus,
         "i2c_address": args.address,
         "vane_channel": args.channel,
-        "pullup_resistor_ohms": _pullup(args),
+        "pullup_resistor_ohms": pullup_ohms(args),
         "supply_sensing_channel": args.supply_channel,
         "full_scale": args.full_scale,
         "supply_voltage": args.supply_voltage,
@@ -205,7 +207,7 @@ def _sample_ratios(
     return ratios
 
 
-def _confirm_setup_calibration(
+def confirm_setup_calibration(
     args: argparse.Namespace,
     adc,
     table: DirectionTable,
@@ -213,7 +215,8 @@ def _confirm_setup_calibration(
     input_fn: Callable[[str], str],
     sleep: Callable[[float], None] = time.sleep,
 ) -> bool:
-    vane = _make_vane(args, adc, table)
+    """Verify live readings at the requested headings before installing a table."""
+    vane = make_vane(args, adc, table)
     headings = (
         [heading for heading, _ in NOMINAL_RESISTANCES]
         if args.all_positions
@@ -275,9 +278,10 @@ def _confirm_setup_calibration(
     return False
 
 
-def _check_setup_connection(
+def check_setup_connection(
     args: argparse.Namespace, adc, out, err, input_fn: Callable[[str], str]
 ) -> bool:
+    """Check the selected device and vane input before calibration."""
     config = adc.read_config_register()
     if not config_sanity_matches(config):
         err.write(
@@ -291,7 +295,7 @@ def _check_setup_connection(
         if answer not in ("y", "yes"):
             err.write("Setup stopped before writing the selected device.\n")
             return False
-    reading = _make_vane(args, adc).read()
+    reading = make_vane(args, adc).read()
     if reading.fault:
         err.write(
             f"Connection check failed: ADS1115 A{args.channel} reports a {reading.fault} "
@@ -313,7 +317,7 @@ def cmd_calibrate(
     sleep: Callable[[float], None] = time.sleep,
     confirm_install: Optional[Callable[[DirectionTable], bool]] = None,
 ) -> int:
-    vane = _make_vane(args, adc)
+    vane = make_vane(args, adc)
     if args.all_positions:
         headings = [heading for heading, _ in NOMINAL_RESISTANCES]
         intro = dict(positions="all 16 positions", inferred="")
@@ -349,8 +353,8 @@ def cmd_calibrate(
         if args.all_positions:
             table = calibrated_table(measurements, min_separation=args.min_separation)
         else:
-            table, rotation = _calibrated_table_from_cardinals_with_rotation(
-                measurements, min_separation=args.min_separation, pullup_ohms=_pullup(args))
+            table, rotation = calibrated_table_from_cardinals_with_rotation(
+                measurements, min_separation=args.min_separation, pullup_ohms=pullup_ohms(args))
     except ValueError as error:
         problems = error.problems if isinstance(error, CalibrationError) else [str(error)]
         out.write(f"Calibration rejected; {args.output} not written:\n")
@@ -369,7 +373,7 @@ def cmd_calibrate(
     if interactive_setup:
         setup_display.heading(out, 5, "Install calibration")
     _write_replacing(args.output, _serialize_calibration(args, table))
-    far = _write_results(out, table, set(headings), _pullup(args), rotation)
+    far = _write_results(out, table, set(headings), pullup_ohms(args), rotation)
     if far and not args.all_positions:
         marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)
         out.write(
@@ -425,7 +429,7 @@ def cmd_setup(
     if not selected_text and suggested_address is not None:
         selected_text = f"0x{suggested_address:02x}"
     try:
-        selected = _address(selected_text)
+        selected = parse_address(selected_text)
     except (ValueError, argparse.ArgumentTypeError) as error:
         err.write(f"Invalid I2C address: {error}\n")
         return False
@@ -525,5 +529,9 @@ def _select_setup_supply_channel(
             out.write(f"Using A{channel} to measure the divider supply.\n")
             break
         out.write(f"Choose one of {', '.join(f'A{value}' for value in available)}.\n")
+
+
+_confirm_setup_calibration = confirm_setup_calibration
+_check_setup_connection = check_setup_connection
 
 

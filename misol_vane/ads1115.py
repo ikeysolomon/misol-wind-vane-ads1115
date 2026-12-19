@@ -70,10 +70,11 @@ class I2CBus(Protocol):
 
 
 class ADS1115Error(RuntimeError):
-    pass
+    """The ADC reader is unavailable, times out or detects a clipped input."""
 
 
 def open_bus(bus_number: int) -> I2CBus:
+    """Open an SMBus using smbus2 or the Raspberry Pi OS smbus package."""
     try:
         from smbus2 import SMBus
     except ImportError:
@@ -113,6 +114,7 @@ def config_sanity_matches(config: int) -> bool:
 
 
 def code_to_signed(msb: int, lsb: int) -> int:
+    """Decode two ADS1115 conversion bytes as a signed 16-bit value."""
     value = (msb << 8) | lsb
     return value - 0x10000 if value & 0x8000 else value
 
@@ -172,6 +174,7 @@ class ADS1115:
         self._monotonic = monotonic
 
     def config_word(self, channel: int) -> int:
+        """Build the single-shot config register value for an input channel."""
         if channel not in (0, 1, 2, 3):
             raise ValueError("channel must be 0-3")
         return (
@@ -223,6 +226,7 @@ class ADS1115:
         return code * self.full_scale / 32768.0
 
     def close(self) -> None:
+        """Close an owned bus and mark this reader closed; injected buses remain open."""
         if self._bus is not None and self._owns_bus:
             close = getattr(self._bus, "close", None)
             if close is not None:

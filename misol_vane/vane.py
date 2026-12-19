@@ -93,6 +93,7 @@ def divider_ratio(resistance_ohms: float, pullup_ohms: float) -> float:
 
 
 def compass_point(heading_deg: float) -> str:
+    """Return the nearest of 16 compass points for a heading in degrees."""
     return COMPASS_POINTS[int(((heading_deg % 360.0) + 11.25) // 22.5) % 16]
 
 
@@ -112,6 +113,8 @@ def circular_mean(headings_deg: Iterable[float]) -> Optional[float]:
 
 @dataclass(frozen=True)
 class VaneReading:
+    """One decoded reading, with raw and offset headings and any detected fault."""
+
     ratio: float
     heading_deg: Optional[float]
     compass: Optional[str]
@@ -121,6 +124,7 @@ class VaneReading:
     supply_voltage: Optional[float] = None
 
     def as_dict(self) -> dict:
+        """Return a JSON-ready mapping with ratios and voltages rounded to five places."""
         return {
             "heading_deg": self.heading_deg,
             "compass": self.compass,
@@ -134,6 +138,8 @@ class VaneReading:
 
 @dataclass(frozen=True)
 class VaneAverage:
+    """Circular mean and the counts of valid and total samples."""
+
     heading_deg: Optional[float]
     good_samples: int
     total_samples: int
@@ -167,6 +173,7 @@ class DirectionTable:
         resistances: Iterable[Tuple[float, float]] = NOMINAL_RESISTANCES,
         pullup_ohms: float = DEFAULT_PULLUP_OHMS,
     ) -> "DirectionTable":
+        """Build a table from heading/resistance pairs and a fitted pull-up."""
         pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
         return cls(
             (h, divider_ratio(finite_number(r, "resistance", positive=True), pullup_ohms))
@@ -187,10 +194,12 @@ class DirectionTable:
 
     @property
     def open_threshold(self) -> float:
+        """Ratio at or above which an open circuit is reported."""
         return (self.entries[-1][1] + 1.0) / 2.0
 
     @property
     def short_threshold(self) -> float:
+        """Ratio at or below which a short circuit is reported."""
         return self.entries[0][1] / 2.0
 
     def match(self, ratio: float) -> Tuple[Optional[float], Optional[str]]:
@@ -204,6 +213,7 @@ class DirectionTable:
         return heading, None
 
     def to_json(self) -> str:
+        """Serialize heading/ratio entries as JSON, rounding ratios to six places."""
         entries = sorted(self.entries)
         return json.dumps(
             {"entries": [{"heading_deg": h, "ratio": round(r, 6)} for h, r in entries]},
@@ -212,6 +222,7 @@ class DirectionTable:
 
     @classmethod
     def from_json(cls, text: str) -> "DirectionTable":
+        """Load and validate heading/ratio entries from JSON."""
         data = json.loads(text)
         return cls((e["heading_deg"], e["ratio"]) for e in data["entries"])
 
@@ -264,6 +275,7 @@ class WindVane:
             raise RuntimeError(f"{what} {channel} returned {value!r}, not a finite voltage") from None
 
     def read_ratio(self) -> Tuple[float, float, float]:
+        """Return the divider ratio, vane voltage and measured or assumed supply voltage."""
         voltage = self._read_channel(self.channel, "vane channel")
         supply = self.supply_voltage
         if self.supply_channel is not None:
@@ -273,6 +285,7 @@ class WindVane:
         return voltage / supply, voltage, supply
 
     def read(self) -> VaneReading:
+        """Read and decode one direction, applying the configured heading offset."""
         ratio, voltage, supply = self.read_ratio()
         raw, fault = self.table.match(ratio)
         heading = None if raw is None else (raw + self.offset_deg) % 360.0
@@ -340,6 +353,8 @@ DEFAULT_CALIBRATION_SAMPLES = 24
 
 
 class CalibrationError(ValueError):
+    """Calibration rejection containing one or more explanatory problems."""
+
     def __init__(self, problems: Sequence[str]) -> None:
         super().__init__("; ".join(problems))
         self.problems = list(problems)
@@ -507,16 +522,22 @@ def calibrated_table_from_cardinals(
     runs on all 16 positions. The inference assumes a vane wired like the
     nominal one, with resistors within a few percent of their nominal values.
     """
-    return _calibrated_table_from_cardinals_with_rotation(
+    return calibrated_table_from_cardinals_with_rotation(
         measurements, min_separation, pullup_ohms
     )[0]
 
 
-def _calibrated_table_from_cardinals_with_rotation(
+def calibrated_table_from_cardinals_with_rotation(
     measurements: Sequence[Tuple[float, Sequence[float]]],
     min_separation: float = DEFAULT_MIN_SEPARATION,
     pullup_ohms: float = DEFAULT_PULLUP_OHMS,
 ) -> Tuple[DirectionTable, float]:
+    """Return the inferred table and best-fit nominal electrical offset in degrees.
+
+    Add the offset to a measured heading to obtain its nominal electrical
+    heading. The offset is a fit, not a measured physical mounting angle.
+    The assumptions and validation match :func:`calibrated_table_from_cardinals`.
+    """
     min_separation = finite_number(min_separation, "min_separation", positive=True)
     pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
     measured = _summarise(measurements)
@@ -552,3 +573,6 @@ def _calibrated_table_from_cardinals_with_rotation(
     table = DirectionTable((h, m) for h, m, _, _ in positions)
     _check_positions(positions, table, min_separation)
     return table, rotation
+
+
+_calibrated_table_from_cardinals_with_rotation = calibrated_table_from_cardinals_with_rotation

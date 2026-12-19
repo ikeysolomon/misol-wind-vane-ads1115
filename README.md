@@ -233,6 +233,8 @@ and reports the best-fit offset, not a measured physical mounting angle. It
 assumes each measured mark is an individual-switch position. If the fit is
 poor, setup rejects it and recommends `--all-positions`. A good fit does not
 prove that inferred positions are correct; measure all 16 if uncertain.
+Python callers can use `calibrated_table_from_cardinals_with_rotation` to
+receive both the table and the best-fit electrical offset in degrees.
 
 The file records the UTC calibration date, I²C bus and address, vane and
 supply-sensing channels, pull-up value, sample count and measured/inferred
@@ -330,11 +332,13 @@ fail on real hardware.
 ```sh
 pip install -e .[test]
 python -m pytest
+python -m ruff check misol_vane tests tools
 python tools/make_diagrams.py   # after changing the vane table or the diagram code
 ```
 
 CI runs the tests on Python 3.11 and 3.13 and checks that the committed
-SVGs match the generator. The tests use
+SVGs match the generator. Ruff supplements Pyflakes with checks for mutable
+function defaults and useless expressions. The tests use
 a simulated I²C bus and simulated voltages: they check the register protocol and
 the decoding maths, not the real board's analogue behaviour. See
 [Hardware validation](docs/hardware.md#hardware-validation).

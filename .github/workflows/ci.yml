@@ -32,6 +32,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install .[test] pyflakes
       - run: python -m pyflakes misol_vane tests tools
+      - run: python -m ruff check misol_vane tests tools
       - name: mypy (see pyproject.toml)
         if: matrix.python-version == '3.13'
         run: pip install mypy smbus2 && python -m mypy
