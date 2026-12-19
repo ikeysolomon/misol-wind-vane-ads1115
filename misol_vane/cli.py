@@ -215,21 +215,23 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
 def _read_with_retries(vane, args, sleep: Callable[[float], None], err):
     supply_attempts = 0
     io_attempts = 0
+    supply_retries = args.retries if args.supply_fault_retries is None else args.supply_fault_retries
+    io_retries = args.retries if args.io_fault_retries is None else args.io_fault_retries
     while True:
         try:
             if args.average is not None:
                 return vane.read_average_with_counts(args.average, sleep=sleep, interval=args.sample_interval)
             return vane.read()
         except SupplyFaultError as error:
-            if supply_attempts >= args.supply_fault_retries:
+            if supply_attempts >= supply_retries:
                 raise
             supply_attempts += 1
-            err.write(f"Warning: {error} Retry {supply_attempts}/{args.supply_fault_retries}.\n")
+            err.write(f"Warning: {error} Retry {supply_attempts}/{supply_retries}.\n")
         except (OSError, ADS1115TimeoutError) as error:
-            if io_attempts >= args.io_fault_retries:
+            if io_attempts >= io_retries:
                 raise
             io_attempts += 1
-            err.write(f"Warning: {error} Retry {io_attempts}/{args.io_fault_retries}.\n")
+            err.write(f"Warning: {error} Retry {io_attempts}/{io_retries}.\n")
         sleep(READ_RETRY_DELAY_SECONDS)
 
 

@@ -7,13 +7,13 @@ electrical verification and appropriate calibration.
 
 ## Quick install (Raspberry Pi OS / Debian)
 
-To install the `v0.2.4` release and run the setup wizard:
+To install the `v0.1.0` release and run the setup wizard:
 
 1. Download and review the installer:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.4/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.0/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -204,8 +204,12 @@ Before you start:
   it, choose `N` at the supply-sense prompt and configure the assumed supply.
 - Power the assembly and enable I²C; the installer performs the enable step.
 
-The installer defaults to the `v0.2.4` tag. Set
+The installer defaults to the `v0.1.0` tag. Set
 `MISOL_VANE_REPOSITORY_REF` to select another tag or branch.
+The `v0.1.0` tag was updated to include the latest fixes. If you previously
+installed `v0.1.0`, download the installer again and run it without `--setup`
+first to fetch the updated tag; the `--setup` fast path can otherwise reuse
+the older installation. Then run `misol-vane setup` if needed.
 
 To start setup through the installer, use `--setup`. If `/dev/i2c-1` is not
 available yet, the installer leaves the completed installation intact, does
@@ -326,12 +330,15 @@ between results, and `--count` counts results. Averaged JSON contains
 excluded; `heading_deg` and `compass` are null if all samples fault or the
 good headings cancel out. Without `--average`, the existing output is unchanged.
 
-For long-running reads, `--supply-fault-retries 2 --io-fault-retries 2` allows
-up to two retries per result for supply faults and, separately, I²C errors or
-conversion timeouts. Both default to zero. Retries wait 0.1 seconds and warn
-on stderr; each repeats the whole reading or discards and restarts an incomplete
-average batch. Exhausted retries and other ADC errors terminate the command.
-For systemd services, also configure `Restart=on-failure`.
+For long-running reads, `--retries 3` allows up to three retries per result
+for supply faults and, separately, I²C errors or conversion timeouts. The
+default is zero. `--supply-fault-retries` and `--io-fault-retries` override
+the shortcut for their respective fault types, regardless of option order.
+Retries wait 0.1 seconds and warn on stderr; each repeats the whole reading
+or discards and restarts an incomplete average batch. The same I²C connection
+is reused, so retries may not recover a wedged bus. Exhausted retries and
+other ADC errors terminate the command. For systemd services, also configure
+`Restart=on-failure`.
 
 During calibration and setup verification, a supply fault automatically
 restarts the current position's countdown and sampling window up to twice;

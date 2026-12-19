@@ -343,6 +343,51 @@ def test_read_supply_and_io_retry_budgets_are_independent(monkeypatch, tmp_path)
     assert err.getvalue().lower().count("retry") == 2
 
 
+def test_read_retries_shortcut_covers_both_fault_types(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    supplies = iter([OSError("I2C unavailable"), 2.0, 3.3])
+
+    def supply_reading():
+        value = next(supplies)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", "--retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: supply_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0 and json.loads(out.getvalue())["heading_deg"] == 0
+    assert err.getvalue().lower().count("retry") == 2
+
+
+@pytest.mark.parametrize("specific", ["--supply-fault-retries", "--io-fault-retries"])
+@pytest.mark.parametrize("shortcut_first", [True, False])
+def test_specific_retry_flag_overrides_shortcut_even_when_zero(
+    monkeypatch, tmp_path, specific, shortcut_first
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    options = ["--retries", "3", specific, "0"] if shortcut_first else [specific, "0", "--retries", "3"]
+    calls = []
+
+    def failing_supply():
+        calls.append(1)
+        if specific == "--io-fault-retries":
+            raise OSError("I2C unavailable")
+        return 2.0
+
+    err = io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", *options],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: failing_supply}),
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1 and calls == [1]
+    assert "retry" not in err.getvalue().lower()
+
+
 def test_average_retry_discards_samples_from_failed_batch(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     readings = iter([vane_voltage(90), vane_voltage(90), vane_voltage(0), vane_voltage(0)])
@@ -1944,6 +1989,7 @@ def test_cli_setup_requires_three_verification_samples(capsys):
     ["read", "--count", "-1"],
     ["read", "--supply-fault-retries", "-1"],
     ["read", "--io-fault-retries", "-1"],
+    ["read", "--retries", "-1"],
     ["read", "--count", "-" + "9" * 400],
     ["read", "--offset", "nan"],
     ["read", "--offset", "inf"],

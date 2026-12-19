@@ -151,12 +151,15 @@ def build_parser() -> argparse.ArgumentParser:
                       help="output a circular average of this many readings per result")
     read.add_argument("--sample-interval", type=_non_negative_float, default=0.1,
                       help="seconds between samples when averaging (default 0.1)")
+    read.add_argument("--retries",
+                      type=_finite(int, 0, True, "a non-negative whole number"), default=0, metavar="N",
+                      help="retry each supply and I2C fault up to N times per result (default 0)")
     read.add_argument("--supply-fault-retries",
-                      type=_finite(int, 0, True, "a non-negative whole number"), default=0, metavar="N",
-                      help="retry a reading up to N times after a supply voltage fault (default 0)")
+                      type=_finite(int, 0, True, "a non-negative whole number"), metavar="N",
+                      help="override --retries for supply voltage faults")
     read.add_argument("--io-fault-retries",
-                      type=_finite(int, 0, True, "a non-negative whole number"), default=0, metavar="N",
-                      help="retry a reading up to N times after an I2C error or conversion timeout (default 0)")
+                      type=_finite(int, 0, True, "a non-negative whole number"), metavar="N",
+                      help="override --retries for I2C errors or conversion timeouts")
 
     sub.add_parser(
         "table",
