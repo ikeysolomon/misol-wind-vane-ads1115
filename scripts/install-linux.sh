@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPOSITORY_URL="${MISOL_VANE_REPOSITORY_URL:-https://github.com/ikeysolomon/misol-wind-vane-ads1115.git}"
+SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
+VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
+BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
+RUN_SETUP=0
+
+usage() {
+    cat <<'EOF'
+Install the MISOL wind-vane ADS1115 tool on Raspberry Pi OS or Debian.
+
+Usage:
+  bash install-linux.sh [--setup]
+
+Options:
+  --setup  Start the interactive `misol-vane setup` immediately after install.
+  -h       Show this help.
+
+Environment overrides:
+  MISOL_VANE_SOURCE_DIR  Source checkout destination
+  MISOL_VANE_VENV_DIR    Virtual environment destination
+  MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
+EOF
+}
+
+while (($#)); do
+    case "$1" in
+        --setup) RUN_SETUP=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+if [[ "$(uname -s)" != "Linux" ]]; then
+    echo "This installer supports Linux only." >&2
+    exit 1
+fi
+
+if ! command -v apt-get >/dev/null 2>&1; then
+    echo "apt-get is required. Install git, python3, python3-venv, python3-pip and i2c-tools manually." >&2
+    exit 1
+fi
+
+SUDO=()
+if [[ "$(id -u)" -ne 0 ]]; then
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "sudo is required to install apt packages and enable I2C." >&2
+        exit 1
+    fi
+    SUDO=(sudo)
+fi
+
+"${SUDO[@]}" apt-get update
+"${SUDO[@]}" apt-get install -y git curl python3 python3-venv python3-pip i2c-tools
+
+if command -v raspi-config >/dev/null 2>&1; then
+    "${SUDO[@]}" raspi-config nonint do_i2c 0
+else
+    echo "raspi-config is unavailable; enable I2C using this host's normal method."
+fi
+
+if [[ -d "$SOURCE_DIR/.git" ]]; then
+    git -C "$SOURCE_DIR" pull --ff-only
+elif [[ -e "$SOURCE_DIR" ]]; then
+    echo "Source destination exists but is not a Git checkout: $SOURCE_DIR" >&2
+    exit 1
+else
+    mkdir -p "$(dirname "$SOURCE_DIR")"
+    git clone "$REPOSITORY_URL" "$SOURCE_DIR"
+fi
+
+python3 -m venv "$VENV_DIR"
+"$VENV_DIR/bin/python" -m pip install --upgrade pip
+"$VENV_DIR/bin/python" -m pip install "$SOURCE_DIR"
+
+mkdir -p "$BIN_DIR"
+ln -sfn "$VENV_DIR/bin/misol-vane" "$BIN_DIR/misol-vane"
+
+cat <<EOF
+
+Installed misol-vane at $BIN_DIR/misol-vane.
+Ensure $BIN_DIR is on PATH, then verify I2C after a reboot:
+
+  i2cdetect -y 1
+  misol-vane setup
+  misol-vane read --json --count 20
+EOF
+
+if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
+    echo "Add it for this shell with: export PATH=\"$BIN_DIR:\$PATH\""
+fi
+
+if ((RUN_SETUP)); then
+    echo
+    "$VENV_DIR/bin/misol-vane" setup
+fi
