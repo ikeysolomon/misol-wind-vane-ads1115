@@ -445,6 +445,7 @@ def cmd_setup(
         err.write("No I2C devices answered; check power, wiring, and that I2C is enabled.\n")
         return False
     out.write(
+        "DFR0553 address switch: 0x48 (default) or 0x49.\n"
         "ADS1115 addresses are 0x48-0x4B; other addresses require an "
         "ADS1115-compatible register device. An I2C scan does not identify devices.\n"
     )

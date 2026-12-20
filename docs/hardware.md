@@ -400,10 +400,13 @@ then need coordinating.
 
 ## Address and cascading
 
-The ADS1115 chip's four possible I²C addresses are `0x48`–`0x4B`. The
-DFR0553 board's ADDR switch selects `0x48` (default) or `0x49`, so two such
-boards can share a bus, giving up to eight inputs. Pass `--address 0x49` or
-`ADS1115(address=0x49)` for the second board.
+The **DFRobot DFR0553 board's ADDR switch selects `0x48` (default) or `0x49`
+only**. Set it to match the address used by the driver. Two such boards can
+share a bus, giving up to eight inputs: set one to each address and pass
+`--address 0x49` or `ADS1115(address=0x49)` for the second board.
+
+The ADS1115 chip itself has four possible I²C addresses, `0x48`–`0x4B`;
+the DFR0553's switch does not provide `0x4A` or `0x4B`.
 
 The driver and setup also accept other normal 7-bit addresses (`0x03`–`0x77`)
 for ADS1115-compatible register devices. Confirm compatibility and electrical

@@ -132,7 +132,8 @@ def code_to_signed(msb: int, lsb: int) -> int:
 class ADS1115:
     """Single-ended reader for an ADS1115 or register-compatible device.
 
-    The ADS1115 supports addresses 0x48-0x4B. Other normal 7-bit I2C
+    The DFR0553 switch selects 0x48 or 0x49; the ADS1115 chip supports
+    addresses 0x48-0x4B. Other normal 7-bit I2C
     addresses are accepted for ADS1115-compatible register devices; accepting
     an address does not verify the device's identity or compatibility.
 

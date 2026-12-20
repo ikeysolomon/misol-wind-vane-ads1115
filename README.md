@@ -2,8 +2,9 @@
 
 Read an analogue wind vane with an ADS1115 ADC. The reference build uses a
 standalone **MISOL MS-WH-SP-WD** vane and a **DFRobot Gravity DFR0553** board.
-The ADS1115 uses I²C addresses `0x48`–`0x4B`; other addresses are supported
-only for ADS1115-compatible register devices
+The DFR0553 address switch selects **`0x48` (default) or `0x49`**. The ADS1115
+chip supports `0x48`–`0x4B`; other addresses are supported only for
+ADS1115-compatible register devices
 ([address and compatibility notes](docs/hardware.md#address-and-cascading)).
 
 > **Hardware status:** I²C detection and live readings have been checked on a

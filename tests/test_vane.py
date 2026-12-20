@@ -733,6 +733,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     installed = tmp_path / "config" / "misol-vane" / "calibration.json"
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
+    assert "DFR0553 address switch: 0x48 (default) or 0x49." in out.getvalue()
     assert "ADS1115 addresses are 0x48-0x4B" in out.getvalue()
     assert "An I2C scan does not identify devices." in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
@@ -1839,6 +1840,15 @@ def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, mess
 def test_cli_accepts_detected_wide_range_i2c_addresses(value, expected):
     args = cli.build_parser().parse_args(["read", "--address", value, "--count", "1"])
     assert args.address == expected
+
+
+def test_cli_address_help_distinguishes_board_and_chip(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.build_parser().parse_args(["read", "--help"])
+    assert exc.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "DFR0553 switch: 0x48 or 0x49" in help_text
+    assert "ADS1115 chip: 0x48-0x4B" in help_text
 
 
 def test_cli_reports_hardware_errors_in_one_line(tmp_path):
