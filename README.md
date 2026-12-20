@@ -105,9 +105,10 @@ with ADS1115(bus=1, address=0x48) as adc:
 ```
 
 Omit `supply_channel` without the A1 jumper, or omit `table` to use the
-nominal (uncalibrated) table. Channels are integers 0–3 and the supply channel
-must differ from the vane channel, including with a custom ADC. Faults are excluded from averages; ADC
-errors raise an exception.
+nominal (uncalibrated) table.
+Channels are integers 0–3. The supply channel must differ from the vane
+channel, including with a custom ADC. Faults are excluded from averages;
+ADC errors raise an exception.
 
 ## Documentation
 
