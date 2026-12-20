@@ -77,7 +77,7 @@ class ADS1115Error(RuntimeError):
 
 
 class ADS1115TimeoutError(ADS1115Error):
-    """An ADS1115 conversion did not finish before its deadline."""
+    """Conversion readiness was not observed before the polling deadline."""
 
 
 def open_bus(bus_number: int) -> I2CBus:
@@ -130,7 +130,11 @@ def code_to_signed(msb: int, lsb: int) -> int:
 
 
 class ADS1115:
-    """Single-ended reader for one ADS1115.
+    """Single-ended reader for an ADS1115 or register-compatible device.
+
+    The ADS1115 supports addresses 0x48-0x4B. Other normal 7-bit I2C
+    addresses are accepted for ADS1115-compatible register devices; accepting
+    an address does not verify the device's identity or compatibility.
 
     ``full_scale`` must exceed the highest voltage expected on any input. Whatever
     range is chosen, no input may exceed the board supply by more than 0.3 V.
@@ -222,7 +226,7 @@ class ADS1115:
         return (data[0] << 8) | data[1]
 
     def read_raw(self, channel: int) -> int:
-        """Read a conversion with a timeout that includes the initial conversion wait."""
+        """Read a conversion; readiness must be observed before the polling deadline."""
         bus = self._require_bus()
         config = self.config_word(channel)
         bus.write_i2c_block_data(self.address, REG_CONFIG, [config >> 8, config & 0xFF])
@@ -233,7 +237,10 @@ class ADS1115:
         while True:
             status = bus.read_i2c_block_data(self.address, REG_CONFIG, 2)
             if self._monotonic() >= deadline:
-                raise ADS1115TimeoutError(f"ADS1115 at 0x{self.address:02x} did not finish a conversion")
+                raise ADS1115TimeoutError(
+                    f"ADS1115 at 0x{self.address:02x} was not observed ready before the timeout; "
+                    "check the I2C connection or increase the timeout"
+                )
             if status[0] & 0x80:
                 break
             self._sleep(0.001)

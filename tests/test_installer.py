@@ -1,3 +1,8 @@
+"""Exercise installer control flow with mocked system, Git, and package commands.
+
+These tests do not replace an installation on Raspberry Pi OS or hardware checks.
+"""
+
 import os
 import shutil
 import socket
@@ -45,6 +50,10 @@ def _run_installer(
     unsupported_python=False,
     python_breaks_after_apt=False,
     defaults_fail=False,
+    apt_fail=None,
+    pip_fail=False,
+    invalid_destination=False,
+    upgrade_ref=None,
 ):
     mock_bin = tmp_path / "mock-bin"
     mock_bin.mkdir()
@@ -69,8 +78,15 @@ case "${1:-}" in
         ;;
 esac
 ''',
-        "sudo": '#!/usr/bin/env bash\nexec "$@"\n',
+        "sudo": r'''#!/usr/bin/env bash
+case "${1:-}" in
+    apt-get|raspi-config|usermod) exec "$@" ;;
+    *) printf "unexpected privileged command: %s\n" "$*" >&2; exit 2 ;;
+esac
+''',
         "apt-get": '#!/usr/bin/env bash\nprintf "apt-get %s\\n" "$*" >> "$MOCK_CALLS"\n'
+                   'if [[ "${1:-}" == "${MOCK_APT_FAIL:-}" ]]; then '
+                   'echo "simulated apt failure" >&2; exit 42; fi\n'
                    'if [[ "${1:-}" == "install" ]]; then touch "$MOCK_APT_INSTALLED"; fi\n',
         "raspi-config": '#!/usr/bin/env bash\nprintf "raspi-config %s\\n" "$*" >> "$MOCK_CALLS"\n',
         "getent": r'''#!/usr/bin/env bash
@@ -91,7 +107,7 @@ elif [[ "${1:-}" == "-C" && "${3:-}" == "rev-parse" ]]; then
     if [[ "${MOCK_INVALID_WORKTREE:-0}" == "1" ]]; then
         exit 1
     fi
-    printf "current-commit\n"
+    printf '%s\n' "${MOCK_GIT_COMMIT:-current-commit}"
     exit 0
 elif [[ "${1:-}" == "-C" && "${3:-}" == "fetch" ]]; then
     printf "fetch %s\n" "$*" >> "$MOCK_CALLS"
@@ -115,6 +131,10 @@ elif [[ "${1:-}" == "-m" && "${2:-}" == "venv" ]]; then
     cat > "$3/bin/python" <<'PYTHON'
 #!/usr/bin/env bash
 printf "python %s\n" "$*" >> "$MOCK_CALLS"
+if [[ "${MOCK_PIP_FAIL:-0}" == "1" ]]; then
+    echo "simulated pip failure" >&2
+    exit 43
+fi
 exit 0
 PYTHON
     chmod +x "$3/bin/python"
@@ -152,7 +172,10 @@ exec "$MOCK_SYSTEM_LN" "$@"
     }.items():
         _executable(mock_bin / name, body)
 
-    if existing and worktree:
+    if invalid_destination:
+        source.mkdir()
+        (source / "keep.txt").write_text("do not modify")
+    elif existing and worktree:
         source.mkdir(parents=True)
         (source / ".git").write_text("gitdir: /tmp/worktree-metadata\n")
     elif existing:
@@ -170,7 +193,11 @@ exec "$MOCK_SYSTEM_LN" "$@"
         terminal_socket = socket.socket(socket.AF_UNIX)
         terminal_socket.bind(str(tty_device))
 
-    env = os.environ.copy()
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("MISOL_VANE_", "MOCK_")) and key != "SUDO_USER"
+    }
     env.update(
         {
             "PATH": f"{mock_bin}:{env['PATH']}",
@@ -188,6 +215,8 @@ exec "$MOCK_SYSTEM_LN" "$@"
             "MOCK_UNSUPPORTED_PYTHON": "1" if unsupported_python else "0",
             "MOCK_PYTHON_BREAKS_AFTER_APT": "1" if python_breaks_after_apt else "0",
             "MOCK_DEFAULTS_FAIL": "1" if defaults_fail else "0",
+            "MOCK_APT_FAIL": apt_fail or "",
+            "MOCK_PIP_FAIL": "1" if pip_fail else "0",
             "MOCK_APT_INSTALLED": str(tmp_path / "apt-installed"),
             "MISOL_VANE_SOURCE_DIR": str(source),
             "MISOL_VANE_VENV_DIR": str(venv),
@@ -207,6 +236,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
             text=True,
             capture_output=True,
             check=False,
+            timeout=30,
         )
         if repeat_run:
             assert result.returncode == 0, result.stderr
@@ -214,6 +244,9 @@ exec "$MOCK_SYSTEM_LN" "$@"
                 _executable(venv / "bin" / "misol-vane", "#!/usr/bin/env bash\nexit 1\n")
             if previous_ref_before_repeat is not None:
                 (venv / ".misol-vane-source-ref").write_text(previous_ref_before_repeat)
+            if upgrade_ref is not None:
+                env["MISOL_VANE_REPOSITORY_REF"] = upgrade_ref
+                env["MOCK_GIT_COMMIT"] = "upgraded-commit"
             calls.write_text("")
             result = subprocess.run(
                 command,
@@ -223,6 +256,7 @@ exec "$MOCK_SYSTEM_LN" "$@"
                 text=True,
                 capture_output=True,
                 check=False,
+                timeout=30,
             )
     finally:
         if terminal_socket is not None:
@@ -243,6 +277,9 @@ def test_installer_fresh_install_verifies_command(tmp_path):
     expected = detected or "/usr/sbin/i2cdetect"
     assert f"{expected} -y 987" in result.stdout
     assert "pip install --upgrade pip" not in log
+    assert f"python -m pip install {tmp_path / 'source'}" in log
+    assert (tmp_path / "venv" / ".misol-vane-source-commit").read_text() == "current-commit\n"
+    assert (tmp_path / "venv" / ".misol-vane-source-ref").read_text() == "v0.1.3\n"
 
 
 def test_installer_rejects_old_python_before_system_changes(tmp_path):
@@ -275,12 +312,61 @@ def test_installer_updates_existing_correct_checkout(tmp_path):
     assert "checkout --detach FETCH_HEAD" in log
 
 
+def test_installer_upgrades_an_existing_installation(tmp_path):
+    result, log, command = _run_installer(tmp_path, repeat_run=True, upgrade_ref="upgrade-ref")
+    assert result.returncode == 0, result.stderr
+    assert "clone " not in log
+    assert "fetch --force origin upgrade-ref" in log
+    assert "checkout --detach FETCH_HEAD" in log
+    assert f"python -m pip install {tmp_path / 'source'}" in log
+    assert command.is_symlink() and os.access(command, os.X_OK)
+    assert (tmp_path / "venv" / ".misol-vane-source-commit").read_text() == "upgraded-commit\n"
+    assert (tmp_path / "venv" / ".misol-vane-source-ref").read_text() == "upgrade-ref\n"
+
+
+def test_installer_rejects_non_checkout_destination_before_system_changes(tmp_path):
+    result, log, command = _run_installer(tmp_path, invalid_destination=True)
+    assert result.returncode == 1
+    assert "Source destination exists but is not a Git checkout" in result.stderr
+    assert log == ""
+    assert (tmp_path / "source" / "keep.txt").read_text() == "do not modify"
+    assert not command.exists()
+
+
+@pytest.mark.parametrize("stage", ["update", "install"])
+def test_installer_stops_when_apt_fails(tmp_path, stage):
+    result, log, command = _run_installer(tmp_path, apt_fail=stage)
+    assert result.returncode == 42
+    assert "simulated apt failure" in result.stderr
+    assert f"apt-get {stage}" in log
+    if stage == "update":
+        assert "apt-get install" not in log
+    assert "raspi-config" not in log
+    assert "clone " not in log
+    assert "python -m pip" not in log
+    assert "Installed misol-vane at" not in result.stdout
+    assert not command.exists()
+
+
+def test_installer_stops_when_pip_fails(tmp_path):
+    result, log, command = _run_installer(tmp_path, pip_fail=True)
+    assert result.returncode == 43
+    assert "simulated pip failure" in result.stderr
+    assert "python -m pip install" in log
+    assert "misol-vane --help" not in log
+    assert "Installed misol-vane at" not in result.stdout
+    assert not (tmp_path / "venv" / ".misol-vane-source-commit").exists()
+    assert not (tmp_path / "venv" / ".misol-vane-source-ref").exists()
+    assert not command.exists()
+
+
 def test_driver_only_installs_nominal_defaults_without_running_setup(tmp_path):
-    result, log, _ = _run_installer(tmp_path, args=("--driver-only",))
+    result, log, command = _run_installer(tmp_path, args=("--driver-only",))
     assert result.returncode == 0, result.stderr
     assert "misol-vane install-defaults --bus 987" in log
     assert "misol-vane setup --bus" not in log
     assert "uncalibrated" in result.stdout.lower()
+    assert command.is_symlink() and os.access(command, os.X_OK)
 
 
 def test_driver_only_reports_default_table_failure(tmp_path):
@@ -336,7 +422,7 @@ def test_installer_refuses_unrelated_existing_checkout(tmp_path):
 def test_installer_does_not_launch_setup_without_i2c_device(
     tmp_path, regular_i2c_file
 ):
-    result, log, _ = _run_installer(
+    result, log, command = _run_installer(
         tmp_path,
         args=("--setup",),
         regular_i2c_file=regular_i2c_file,
@@ -345,6 +431,7 @@ def test_installer_does_not_launch_setup_without_i2c_device(
     assert "setup --bus 987" not in log
     assert "i2c-device is not available yet" in result.stdout
     assert "Reboot to activate I2C" in result.stdout
+    assert command.is_symlink() and os.access(command, os.X_OK)
 
 
 def test_installer_launches_setup_when_i2c_device_exists(tmp_path):
@@ -423,7 +510,7 @@ def test_piped_installer_gives_setup_the_terminal_stdin(tmp_path):
 
 
 def test_installer_explains_when_no_interactive_terminal_exists(tmp_path):
-    result, log, _ = _run_installer(
+    result, log, command = _run_installer(
         tmp_path,
         args=("--setup",),
         i2c_available=True,
@@ -431,6 +518,7 @@ def test_installer_explains_when_no_interactive_terminal_exists(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "setup --bus 987" not in log
     assert "An interactive terminal is not available" in result.stdout
+    assert command.is_symlink() and os.access(command, os.X_OK)
 
 
 def test_installer_handles_readable_but_unopenable_terminal(tmp_path):

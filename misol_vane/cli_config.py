@@ -120,7 +120,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--address",
         type=parse_address,
         default=0x48,
-        help=f"7-bit I2C address (0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x}; default 0x48)",
+        help=f"7-bit I2C address (0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x}; default 0x48); "
+             "ADS1115: 0x48-0x4B; other addresses require a register-compatible device",
     )
     hw.add_argument("--channel", type=int, default=0, choices=range(4), help="vane input (default A0)")
     hw.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),

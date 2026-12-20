@@ -444,6 +444,10 @@ def cmd_setup(
     if not addresses:
         err.write("No I2C devices answered; check power, wiring, and that I2C is enabled.\n")
         return False
+    out.write(
+        "ADS1115 addresses are 0x48-0x4B; other addresses require an "
+        "ADS1115-compatible register device. An I2C scan does not identify devices.\n"
+    )
     setup_display.status(out, "I2C scan complete")
 
     suggested_address = addresses[0] if len(addresses) == 1 else None

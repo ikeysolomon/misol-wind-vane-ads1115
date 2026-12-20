@@ -243,16 +243,24 @@ reading was recorded, so the heading map remains provisional.
 
 ## The DFR0553 board
 
-The software supports compatible ADS1115 register implementations at
-configurable I²C addresses. The DFRobot DFR0553 is the only board physically
+The software also accepts other normal 7-bit I²C addresses for devices with
+ADS1115-compatible registers; this does not imply the ADS1115 itself uses
+those addresses. The DFRobot DFR0553 is the only board physically
 tested here, and that testing is limited to I²C detection and live A0 reads;
 the heading map and complete setup workflow remain unvalidated.
 
-The electrical wiring, voltage limits and power analysis below are
-**DFR0553-specific**, based on the DFRobot V1.0 reference schematic. Other
-boards require their own electrical verification: check their schematic and
-limits before applying this wiring, including VDD routing, analogue-port
-positive-pin connections, regulators and series resistors.
+**Register compatibility does not make boards electrically interchangeable.**
+The wiring, voltage limits, input-loading and power estimates below are
+**DFR0553-specific**, based on the DFRobot V1.0 reference schematic. Before
+using another board, check its schematic and datasheets for:
+
+- Supply routing, regulators, analogue connector pins and ADC input limits;
+  verify the divider and any supply-sense input remain within those limits.
+- I²C pull-up resistors and their supply rail; verify SDA and SCL levels are
+  safe for the Pi's 3.3 V GPIO.
+- Analogue series resistors, onboard pull-ups and filters, and ADC input
+  loading; these can alter the divider voltage and decoded headings. Verify
+  the fitted divider resistance, then calibrate and check known headings.
 
 From the [DFR0553 schematic V1.0](https://dfimg.dfrobot.com/wiki/19356/DFR0553_gravity-ads1115-16-big-adc-module_schematics_V1.0.pdf)
 (linked from the [DFRobot wiki](https://wiki.dfrobot.com/dfr0553/)):
@@ -392,9 +400,16 @@ then need coordinating.
 
 ## Address and cascading
 
-The board's ADDR switch selects 0x48 (default) or 0x49. Two boards can share
-one bus, giving up to eight inputs. Pass `--address 0x49` or
+The ADS1115 chip's four possible I²C addresses are `0x48`–`0x4B`. The
+DFR0553 board's ADDR switch selects `0x48` (default) or `0x49`, so two such
+boards can share a bus, giving up to eight inputs. Pass `--address 0x49` or
 `ADS1115(address=0x49)` for the second board.
+
+The driver and setup also accept other normal 7-bit addresses (`0x03`–`0x77`)
+for ADS1115-compatible register devices. Confirm compatibility and electrical
+limits against that device's documentation before use. An I²C response or a
+passing config-register sanity check does not establish device identity or
+compatibility.
 
 ## Calibration and mounting
 
@@ -403,9 +418,10 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   positions from the resistor network. `--all-positions` can instead measure
   and verify every position. It
   asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
-  displays all detected I²C addresses, and requires the selected ADS1115 address
-  to be a detected normal 7-bit address (`0x03`–`0x77`), including nonstandard
-  addresses used by compatible manufacturers. It then asks the operator to select
+  displays all detected I²C addresses, and requires the selected address
+  to be a detected normal 7-bit address (`0x03`–`0x77`). Addresses outside
+  `0x48`–`0x4B` are for ADS1115-compatible register devices, not the ADS1115
+  itself; a scan does not identify a device. It then asks the operator to select
   the fitted pull-up from 2.2, 4.7, 10 or 22 kΩ, or a custom value, and the
   A0–A3 channel carrying the supply-sense jumper. It runs the calibration
   with that channel, or the operator can choose `N` to skip supply sensing and
@@ -677,10 +693,14 @@ The package requires Python 3.11 or newer and installs the pure-Python `smbus2`
 dependency on Linux. CI runs on x86-64; an installed package has also been
 tested for I²C detection and live reads on a Pi 3B+ (see above).
 
-The driver's default 0.5-second timeout includes the initial conversion wait
-and polling. A conversion ready at or after the deadline raises
-`ADS1115TimeoutError`. The timeout must include at least one conversion period
-(`1 / data_rate`) plus a 5 ms margin for sleep overshoot and I²C status reads.
+The driver's default 0.5-second polling timeout includes the initial conversion
+wait. A ready status must be read **before** the deadline; a status read that
+is checked at or after it raises `ADS1115TimeoutError`, even if it reports ready.
+The clock is checked after the I²C read returns; this does not prove when the
+conversion finished. The timeout cannot interrupt a blocked I²C operation and
+does not bound the subsequent conversion-register read. It must include at least
+one conversion period (`1 / data_rate`) plus a 5 ms margin for sleep overshoot
+and I²C status reads.
 
 [DFRobot/DFRobot_ADS1115 at `6d3df78d29693bf9e245a223afe0443406bd2980`](https://github.com/DFRobot/DFRobot_ADS1115/tree/6d3df78d29693bf9e245a223afe0443406bd2980)
 is the pinned upstream reference. This repo reimplements the driver

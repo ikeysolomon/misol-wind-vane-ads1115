@@ -2,6 +2,9 @@
 
 Read an analogue wind vane with an ADS1115 ADC. The reference build uses a
 standalone **MISOL MS-WH-SP-WD** vane and a **DFRobot Gravity DFR0553** board.
+The ADS1115 uses I²C addresses `0x48`–`0x4B`; other addresses are supported
+only for ADS1115-compatible register devices
+([address and compatibility notes](docs/hardware.md#address-and-cascading)).
 
 > **Hardware status:** I²C detection and live readings have been checked on a
 > Raspberry Pi 3B+. Heading accuracy and the complete guided setup remain
@@ -32,7 +35,9 @@ not assume its RJ11 pinout or wire colours. See
    sensing during setup and configure the assumed supply voltage.
 
 **Never connect the pull-up to the Pi's 5 V pins.** Match pins by their labels,
-not cable colours. Check a different ADC board's schematic before wiring it.
+not cable colours. **Register compatibility does not mean boards are electrically
+interchangeable:** check another board's supply, pull-ups, series resistors and
+input loading before wiring it ([board compatibility](docs/hardware.md#the-dfr0553-board)).
 The software must use the fitted pull-up value; recalibrate if it changes.
 
 ![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg)

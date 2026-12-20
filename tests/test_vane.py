@@ -733,6 +733,8 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     installed = tmp_path / "config" / "misol-vane" / "calibration.json"
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
+    assert "ADS1115 addresses are 0x48-0x4B" in out.getvalue()
+    assert "An I2C scan does not identify devices." in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
     assert ("Retrying position" in out.getvalue()) == (supply_fault_at is not None)
     assert out.getvalue().count("Verification median:") == 8

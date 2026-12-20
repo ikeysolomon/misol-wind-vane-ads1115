@@ -36,4 +36,7 @@ jobs:
       - name: mypy (see pyproject.toml)
         if: matrix.python-version == '3.13'
         run: pip install mypy smbus2 && python -m mypy
-      - run: python -m pytest -q
+      - name: Mocked installer integration tests
+        run: python -m pytest -q tests/test_installer.py
+      - name: Python tests
+        run: python -m pytest -q --ignore=tests/test_installer.py

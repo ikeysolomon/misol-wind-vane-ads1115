@@ -139,7 +139,7 @@ def test_waits_for_conversion_to_finish():
 
 def test_times_out_when_conversion_never_finishes():
     adc = make_adc(FakeBus(busy_polls=10**9), timeout=0.05)
-    with pytest.raises(ADS1115TimeoutError, match="did not finish"):
+    with pytest.raises(ADS1115TimeoutError, match="not observed ready"):
         adc.read_raw(0)
 
 
@@ -147,8 +147,48 @@ def test_ready_conversion_does_not_bypass_timeout():
     # Ready on the poll at 6 ms after the initial wait, past the 5 ms margin.
     adc = make_adc(FakeBus(code=100, busy_polls=6), timeout=1 / 128 + TIMEOUT_MARGIN)
 
-    with pytest.raises(ADS1115Error, match="did not finish"):
+    with pytest.raises(ADS1115TimeoutError, match="not observed ready"):
         adc.read_raw(0)
+
+
+@pytest.mark.parametrize(
+    "observation_time, busy, succeeds",
+    [(0.249, False, True), (0.25, False, False), (0.251, False, False),
+     (0.25, True, False)],
+)
+def test_conversion_deadline_is_checked_after_status_read(observation_time, busy, succeeds):
+    clock = {"now": 0.0}
+
+    class TimedBus(FakeBus):
+        def __init__(self):
+            super().__init__(code=100, busy_polls=int(busy))
+            self.conversion_reads = 0
+            self.status_read_started = None
+
+        def read_i2c_block_data(self, address, register, length):
+            if register == ads1115.REG_CONFIG:
+                self.status_read_started = clock["now"]
+                clock["now"] = observation_time
+            else:
+                self.conversion_reads += 1
+            return super().read_i2c_block_data(address, register, length)
+
+    def sleep(seconds):
+        clock["now"] += seconds
+
+    bus = TimedBus()
+    adc = ADS1115(bus=bus, data_rate=8, timeout=0.25,
+                  sleep=sleep, monotonic=lambda: clock["now"])
+
+    if succeeds:
+        assert adc.read_raw(0) == 100
+        assert bus.conversion_reads == 1
+    else:
+        with pytest.raises(ADS1115TimeoutError, match="not observed ready"):
+            adc.read_raw(0)
+        assert bus.conversion_reads == 0
+    assert bus.status_read_started == 0.125
+    assert bus.config_reads == 1
 
 
 @pytest.mark.parametrize(
@@ -177,7 +217,7 @@ def test_timeout_includes_initial_conversion_wait(data_rate):
         monotonic=lambda: elapsed,
     )
 
-    with pytest.raises(ADS1115Error, match="did not finish"):
+    with pytest.raises(ADS1115TimeoutError, match="not observed ready"):
         adc.read_raw(0)
 
     assert 0.5 <= elapsed < 0.501
