@@ -134,21 +134,6 @@ physical heading accuracy.
 When running tests directly from an uninstalled checkout, the installed-package
 version check is skipped; install the package to run that check.
 
-## Releases
-
-The project is continuing on the **0.1.x** line. Version 0.1.3 is the latest
-published GitHub release; the next release will be 0.1.4. Earlier 0.2.x labels
-were superseded by the 0.1.x release line, but some work from that period is
-included in 0.1.x. A lower version number therefore does not imply fewer features.
-Package managers consider 0.2.x newer than 0.1.x: someone with an older 0.2.x
-installation must explicitly select a 0.1.x version rather than rely on an upgrade.
-
-For each release, increment the 0.1.x patch number, update `__version__` in
-`misol_vane/__init__.py` (package metadata derives from it), run the tests, and
-create a matching `v`-prefixed tag and GitHub release with notes describing the
-changes and any compatibility impact. Do not move or reuse published tags; fix
-release mistakes in a new version.
-
 ## Contributing
 
 [Open an issue](https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues)
