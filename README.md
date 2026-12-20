@@ -13,6 +13,15 @@ ADS1115-compatible register devices; see the
 > unverified. A bench sweep suggests the reference vane may be rotated relative
 > to the nominal table. See [evidence status](docs/hardware.md#evidence-status).
 
+## Documentation
+
+- [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
+- [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
+  compatibility and evidence.
+- [Bill of materials](BOM.md) — parts and tools.
+- [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
+- [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
+
 ## What you need
 
 - Raspberry Pi running Raspberry Pi OS or Debian with Python 3.11 or newer.
@@ -112,15 +121,6 @@ nominal (uncalibrated) table.
 Channels are integers 0–3. The supply channel must differ from the vane
 channel, including with a custom ADC. Faults are excluded from averages;
 ADC errors raise an exception.
-
-## Documentation
-
-- [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
-- [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
-  compatibility and evidence.
-- [Bill of materials](BOM.md) — parts and tools.
-- [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
-- [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
 
 ## Development
 
