@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- Reject Boolean, non-integer and out-of-range vane and supply channels at the
+  public API boundary; validate saved supply-channel settings before opening the ADC.
+- Reject invalid ADC configuration and bus types before opening the bus.
+- Clarify configuration errors and separate reading formatting from hardware access.
+- Streamline the first-use guide and add troubleshooting and release guidance.
+
 ## 0.1.1
 
 - Add `read --retries` as a shortcut for the independent supply and I²C retry

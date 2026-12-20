@@ -39,11 +39,11 @@ The software must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.1** release:
+1. Download and review the installer for the current **v0.1.2** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.1/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.2/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -128,8 +128,8 @@ physical heading accuracy.
 
 ## Releases
 
-The project is continuing on the **0.1.x** line. Version 0.1.1 is the latest
-published GitHub release; the next release will be 0.1.2. Earlier 0.2.x labels
+The project is continuing on the **0.1.x** line. Version 0.1.2 is the latest
+published GitHub release; the next release will be 0.1.3. Earlier 0.2.x labels
 were superseded by the 0.1.x release line, but some work from that period is
 included in 0.1.x. A lower version number therefore does not imply fewer features.
 Package managers consider 0.2.x newer than 0.1.x: someone with an older 0.2.x
