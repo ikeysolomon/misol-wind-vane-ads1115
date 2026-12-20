@@ -20,7 +20,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from .ads1115 import _validate_channel
+from .validation import validate_channel
 
 DEFAULT_PULLUP_OHMS = 4_700.0
 
@@ -251,9 +251,9 @@ class WindVane:
         offset_deg: float = 0.0,
         pullup_ohms: float | None = None,
     ) -> None:
-        channel = _validate_channel(channel)
+        channel = validate_channel(channel)
         if supply_channel is not None:
-            supply_channel = _validate_channel(supply_channel, "supply_channel")
+            supply_channel = validate_channel(supply_channel, "supply_channel")
             if supply_channel == channel:
                 raise ValueError(
                     "supply_channel must differ from channel; choose another "

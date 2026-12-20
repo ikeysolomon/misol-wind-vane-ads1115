@@ -20,7 +20,7 @@ from pathlib import Path
 from . import setup_display
 from .ads1115 import (
     ADS1115Error, ADS1115TimeoutError, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS,
-    _validate_channel, scan_i2c_addresses,
+    scan_i2c_addresses,
 )
 from .cli_config import SupplyFaultError, build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
 from .setup_workflow import (
@@ -33,6 +33,7 @@ from .vane import (
     DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, VaneReading,
     compass_point, divider_ratio, finite_number,
 )
+from .validation import validate_channel
 
 REFERENCE_SUPPLY_MIN_VOLTS = 2.9
 REFERENCE_SUPPLY_MAX_VOLTS = 3.6
@@ -193,9 +194,9 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         )
         return False
     try:
-        _validate_channel(args.channel, "vane_channel")
+        validate_channel(args.channel, "vane_channel")
         if args.supply_channel is not None:
-            _validate_channel(args.supply_channel, "supply_sensing_channel")
+            validate_channel(args.supply_channel, "supply_sensing_channel")
     except ValueError as error:
         err.write(f"Can't use table {table_path}: {error}\n")
         return False

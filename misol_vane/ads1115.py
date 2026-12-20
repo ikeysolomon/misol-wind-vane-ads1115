@@ -1,4 +1,4 @@
-"""ADS1115 driver for the DFRobot Gravity I2C ADS1115 (DFR0553).
+"""ADS1115 ADC driver; the DFRobot Gravity DFR0553 is the reference breakout.
 
 The register map and constants follow DFRobot's Raspberry Pi driver at
 commit ``6d3df78d29693bf9e245a223afe0443406bd2980``. Differences from that
@@ -17,6 +17,8 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from typing import Protocol
+
+from .validation import validate_channel
 
 ADDRESS_0x48 = 0x48
 ADDRESS_0x49 = 0x49
@@ -127,12 +129,6 @@ def code_to_signed(msb: int, lsb: int) -> int:
     return value - 0x10000 if value & 0x8000 else value
 
 
-def _validate_channel(channel: int, name: str = "channel") -> int:
-    if isinstance(channel, bool) or not isinstance(channel, int) or channel not in range(4):
-        raise ValueError(f"{name} must be an ADS1115 input number from 0 to 3")
-    return channel
-
-
 class ADS1115:
     """Single-ended reader for one ADS1115.
 
@@ -207,7 +203,7 @@ class ADS1115:
 
     def config_word(self, channel: int) -> int:
         """Build the single-shot config register value for an input channel."""
-        _validate_channel(channel)
+        validate_channel(channel)
         return (
             OS_SINGLE
             | MUX_SINGLE[channel]
