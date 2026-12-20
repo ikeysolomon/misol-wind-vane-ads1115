@@ -3,9 +3,8 @@
 Read an analogue wind vane with an ADS1115 ADC. The reference build uses a
 standalone **MISOL MS-WH-SP-WD** vane and a **DFRobot Gravity DFR0553** board.
 The DFR0553 address switch selects **`0x48` (default) or `0x49`**. The ADS1115
-chip supports `0x48`–`0x4B`; other addresses are supported only for
-ADS1115-compatible register devices
-([address and compatibility notes](docs/hardware.md#address-and-cascading)).
+chip uses `0x48`–`0x4B`; see the
+[address and compatibility notes](docs/hardware.md#address-and-cascading).
 
 > **Hardware status:** I²C detection and live readings have been checked on a
 > Raspberry Pi 3B+. Heading accuracy and the complete guided setup remain
@@ -36,10 +35,9 @@ not assume its RJ11 pinout or wire colours. See
    sensing during setup and configure the assumed supply voltage.
 
 **Never connect the pull-up to the Pi's 5 V pins.** Match pins by their labels,
-not cable colours. **Register compatibility does not mean boards are electrically
-interchangeable:** check another board's supply, pull-ups, series resistors and
-input loading before wiring it ([board compatibility](docs/hardware.md#the-dfr0553-board)).
-The software must use the fitted pull-up value; recalibrate if it changes.
+not cable colours. Another ADS1115 board may differ electrically; check it
+first ([board compatibility](docs/hardware.md#the-dfr0553-board)). Setup must
+use the fitted pull-up value; recalibrate if it changes.
 
 ![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg)
 
@@ -71,11 +69,10 @@ The software must use the fitted pull-up value; recalibrate if it changes.
    misol-vane setup --bus 1 --all-positions
    ```
 
-   Follow the prompts to select the detected ADC, fitted pull-up and supply
-   channel. Use the compass and blow steadily **from** each requested direction.
-   This command measures all 16 positions; without `--all-positions`, setup
-   measures eight and infers the rest. Setup verifies the recorded headings
-   before asking permission to install the calibration.
+   Follow the prompts to select the ADC, pull-up and supply channel, then
+   blow steadily **from** each requested compass direction. This measures all
+   16 positions; without `--all-positions`, setup measures eight and infers the
+   rest. Setup verifies the headings before asking to install the calibration.
 
 4. Confirm the readings:
 
@@ -107,9 +104,9 @@ with ADS1115(bus=1, address=0x48) as adc:
 ```
 
 Omit `supply_channel` without the A1 jumper, or omit `table` to use the
-uncalibrated nominal table. Channels must be integers 0–3 and the supply
-channel must differ from the vane channel, including with a custom ADC.
-Faults are excluded from averages; ADC errors raise an exception.
+nominal (uncalibrated) table. Channels are integers 0–3 and the supply channel
+must differ from the vane channel. Faults are excluded from averages; ADC
+errors raise an exception.
 
 ## Documentation
 

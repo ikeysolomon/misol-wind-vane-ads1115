@@ -677,7 +677,7 @@ def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
     )
     assert code == 1
     assert "Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver installer" in out.getvalue()
-    assert "scans the Raspberry Pi bus" in out.getvalue()
+    assert "scans the I2C bus" in out.getvalue()
     assert "Setup stopped" in err.getvalue()
 
 
@@ -734,7 +734,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert code == 0
     assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
     assert "DFR0553 address switch: 0x48 (default) or 0x49." in out.getvalue()
-    assert "ADS1115 addresses are 0x48-0x4B" in out.getvalue()
+    assert "ADS1115 chips use 0x48-0x4B" in out.getvalue()
     assert "An I2C scan does not identify devices." in out.getvalue()
     assert "Installed calibration for the driver" in out.getvalue()
     assert ("Retrying position" in out.getvalue()) == (supply_fault_at is not None)
@@ -997,7 +997,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
     )
     assert code == 1
     assert "Verification median: 0.0 deg N" in out.getvalue()
-    assert "Calibration was not installed" in out.getvalue()
+    assert "Calibration not installed" in out.getvalue()
     assert not output.exists()
 
 
@@ -1035,7 +1035,7 @@ def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
         err=io.StringIO(),
     )
     assert code == 1
-    assert "Expected north (0 deg), so calibration was not installed" in out.getvalue()
+    assert "did not decode as north (0 deg)" in out.getvalue()
     assert not output.exists()
 
 
@@ -1078,7 +1078,7 @@ def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(t
         err=io.StringIO(),
     )
     assert code == 1
-    assert "Expected north-north-east (22.5 deg)" in out.getvalue()
+    assert "did not decode as north-north-east (22.5 deg)" in out.getvalue()
     assert output.read_text() == "existing calibration"
 
 
@@ -1244,7 +1244,7 @@ def test_setup_requires_confirmation_for_nonstandard_config_register(answer, con
     if continued:
         assert "Connection check passed" in out.getvalue()
     else:
-        assert "stopped before writing" in err.getvalue()
+        assert "was not written to" in err.getvalue()
 
 
 @pytest.mark.parametrize("config", [0xC383, 0xD383])

@@ -1,15 +1,8 @@
 """ADS1115 ADC driver; the DFRobot Gravity DFR0553 is the reference breakout.
 
-The register map and constants follow DFRobot's Raspberry Pi driver at
-commit ``6d3df78d29693bf9e245a223afe0443406bd2980``. Differences from that
-driver:
-
-- the I2C bus is opened by the instance, not at import time, and can be injected;
-- state is per instance instead of module globals, so two boards (0x48 and 0x49)
-  can be used together;
-- conversions use single-shot mode and poll the OS bit instead of sleeping 100 ms;
-- negative codes use the correct two's complement (65536, not 65535);
-- voltages are returned in volts as floats instead of truncated millivolts.
+The register map follows DFRobot's Raspberry Pi driver; see
+``docs/hardware.md#why-the-python-driver-is-not-imported-directly`` for the
+pinned commit and the differences.
 """
 
 from __future__ import annotations
@@ -132,10 +125,9 @@ def code_to_signed(msb: int, lsb: int) -> int:
 class ADS1115:
     """Single-ended reader for an ADS1115 or register-compatible device.
 
-    The DFR0553 switch selects 0x48 or 0x49; the ADS1115 chip supports
-    addresses 0x48-0x4B. Other normal 7-bit I2C
-    addresses are accepted for ADS1115-compatible register devices; accepting
-    an address does not verify the device's identity or compatibility.
+    The ADS1115 chip uses 0x48-0x4B (the DFR0553 switch selects 0x48 or 0x49).
+    Other 7-bit addresses are accepted for register-compatible devices, but
+    the device's identity is not verified.
 
     ``full_scale`` must exceed the highest voltage expected on any input. Whatever
     range is chosen, no input may exceed the board supply by more than 0.3 V.

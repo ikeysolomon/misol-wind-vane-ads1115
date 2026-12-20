@@ -63,10 +63,8 @@ class VoltageSource(Protocol):
 def finite_number(value: float, name: str, positive: bool = False) -> float:
     """Return ``value`` as a float, or raise ValueError if it isn't finite (or positive).
 
-    Converting first turns an int too large for a float into a ValueError, not
-    an OverflowError, and makes NaN fail explicitly instead of relying on how a
-    later comparison happens to treat it. ``bool`` is rejected even though it is
-    an ``int`` subclass: True is not a meaningful resistance, heading or voltage.
+    ``bool`` is rejected even though it is an ``int`` subclass, and an int too
+    large for a float raises ValueError rather than OverflowError.
     """
     if isinstance(value, bool):
         raise ValueError(f"{name} must be a number, not {value!r}")
@@ -327,9 +325,9 @@ class WindVane:
         no readings were good or the good headings cancel out; ``good_samples``
         distinguishes those cases. ADC errors propagate as they do in ``read``.
         ``samples`` must be a whole number of at least 1 and ``interval`` a finite
-        number of seconds, 0 or more; anything else raises ValueError.
-        Sleep for ``interval`` between samples (never after the last), using
-        ``time.sleep`` unless a ``sleep`` function is supplied.
+        number of seconds, 0 or more; otherwise ValueError is raised. Sleeps
+        for ``interval`` between samples (not after the last) using ``time.sleep``
+        unless ``sleep`` is supplied.
         """
         if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1:
             raise ValueError(f"samples must be a whole number of at least 1, not {samples!r}")
@@ -529,8 +527,8 @@ def calibrated_table_from_cardinals(
     """Build a 16-position table from samples at N, NE, E, SE, S, SW, W and NW.
 
     Each in-between position is inferred with :func:`between_ratio`, using a
-    gain fitted to the best of eight nominal rotations. Its noise bounds come from its neighbours'
-    lowest and highest samples. Then every check in :func:`calibrated_table`
+    gain fitted to the best of eight nominal rotations. Its noise bounds come
+    from its neighbours' lowest and highest samples. Every check in :func:`calibrated_table`
     runs on all 16 positions. The inference assumes a vane wired like the
     nominal one, with resistors within a few percent of their nominal values.
     """

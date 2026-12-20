@@ -102,25 +102,22 @@ def _serialize_calibration(
 CALIBRATION_INSTRUCTIONS = """\
 Calibrating {positions}, {samples} readings at each.{inferred}
 
-For each point I will ask you to simulate a gust of wind from that direction.
-Use a compass to find the direction, then blow air (a fan, or a hair dryer on
-cold) at the vane from that side. Keep the air steady, then press Enter: I
-read the vane. After a three-second countdown, it records {samples} samples
-evenly across a three-second window and saves the median for that point.
+For each point, simulate a gust of wind from that direction: find it with a
+compass, then blow steady air (a fan, or a hair dryer on cold) at the vane from
+that side and press Enter. After a three-second countdown, {samples} samples
+are taken over three seconds and the median is saved.
 
-Keep the housing fixed in its installed orientation throughout calibration.
-Work round in order: the checks can't detect a position recorded at the
-wrong mark. If the table is rejected as too noisy, use a steadier, gentler
-airflow and calibrate again.
+Keep the housing in its installed orientation and work round in order; the
+checks can't detect a position recorded at the wrong mark. If the table is
+rejected as too noisy, use steadier, gentler airflow and run setup again.
 
 """
 
 SETUP_SPLASH = """\
 Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver installer
 
-This tool checks the vane's I2C connection, scans the Raspberry Pi bus,
-uses your selected ADS1115 address to calibrate each wind direction, and
-installs the resulting calibration for the bespoke Python driver.
+This tool checks the vane connection, scans the I2C bus, calibrates each wind
+direction through the ADS1115 you select, and installs the calibration.
 """
 
 
@@ -261,10 +258,9 @@ def confirm_setup_calibration(
         )
         if bad_samples > 1:
             out.write(
-                f"Verification failed: Expected {_direction_name(heading)} "
-                f"({heading:g} deg), so calibration was not installed; "
-                f"{bad_samples} of {args.samples} readings did not decode as "
-                "that heading.\n"
+                f"Verification failed: {bad_samples} of {args.samples} readings did not "
+                f"decode as {_direction_name(heading)} ({heading:g} deg). "
+                "The calibration was not installed.\n"
             )
             return False
         ratio = median(ratios)
@@ -300,7 +296,7 @@ def confirm_setup_calibration(
     if answer in ("y", "yes"):
         setup_display.status(out, "Verification complete")
         return True
-    out.write("Calibration was not installed. Recheck the vane marks and run setup again.\n")
+    out.write("Calibration not installed. Check the vane marks and run setup again.\n")
     return False
 
 
@@ -316,10 +312,10 @@ def check_setup_connection(
             f"under mask 0x{CONFIG_SANITY_MASK:04x}.\n"
         )
         answer = input_fn(
-            "Continue with this register-compatible device anyway? [y/N]: "
+            "Continue with this device anyway? [y/N]: "
         ).strip().lower()
         if answer not in ("y", "yes"):
-            err.write("Setup stopped before writing the selected device.\n")
+            err.write("Setup stopped; the device was not written to.\n")
             return False
     reading = make_vane(args, adc).read()
     if reading.fault:
@@ -387,7 +383,7 @@ def cmd_calibrate(
         for problem in problems:
             out.write(f"  - {problem}\n")
         if not args.all_positions:
-            out.write("Try again with --all-positions to measure every position directly.\n")
+            out.write("Run setup again with --all-positions to measure every position.\n")
         return 1
     if not args.all_positions:
         out.write(
@@ -412,7 +408,7 @@ def cmd_calibrate(
     out.write(
         f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"
         f"Read headings with it:\n  {_read_command(args)}\n"
-        "Turn the vane to a few known marks and check the headings it prints.\n"
+        "Turn the vane to a few known marks and check the headings.\n"
     )
     return 0
 
@@ -427,16 +423,16 @@ def cmd_setup(
     out.write(SETUP_SPLASH + "\n")
     setup_display.heading(out, 1, "Connect and configure")
     answer = input_fn(
-        "Have you connected the weather vane through the ADS1115 on the I2C bus? [y/N]: "
+        "Is the vane connected to the ADS1115 and powered? [y/N]: "
     ).strip().lower()
     if answer not in ("y", "yes"):
-        err.write("Setup stopped. Connect and power the ADS1115, then run this command again.\n")
+        err.write("Setup stopped. Wire and power the ADS1115, then run setup again.\n")
         return False
 
     try:
         addresses = address_scanner(args.bus)
     except (ADS1115Error, OSError) as error:
-        err.write(f"Can't scan I2C bus {args.bus}: {error}\n")
+        err.write(f"Can't scan I2C bus {args.bus}: {error}. Check that I2C is enabled.\n")
         return False
     out.write(f"Available I2C addresses on bus {args.bus}: ")
     out.write(", ".join(f"0x{address:02x}" for address in addresses) if addresses else "none")
@@ -445,17 +441,17 @@ def cmd_setup(
         err.write("No I2C devices answered; check power, wiring, and that I2C is enabled.\n")
         return False
     out.write(
-        "DFR0553 address switch: 0x48 (default) or 0x49.\n"
-        "ADS1115 addresses are 0x48-0x4B; other addresses require an "
-        "ADS1115-compatible register device. An I2C scan does not identify devices.\n"
+        "DFR0553 address switch: 0x48 (default) or 0x49. ADS1115 chips use "
+        "0x48-0x4B; other addresses need an ADS1115-compatible device. "
+        "An I2C scan does not identify devices.\n"
     )
     setup_display.status(out, "I2C scan complete")
 
     suggested_address = addresses[0] if len(addresses) == 1 else None
     prompt = (
-        f"What is the ADS1115 I2C address [0x{suggested_address:02x}]? "
+        f"ADS1115 I2C address [0x{suggested_address:02x}]: "
         if suggested_address is not None
-        else "What is the ADS1115 I2C address? "
+        else "ADS1115 I2C address: "
     )
     selected_text = input_fn(prompt).strip()
     if not selected_text and suggested_address is not None:
@@ -467,7 +463,7 @@ def cmd_setup(
         return False
     if selected not in addresses:
         err.write(
-            f"0x{selected:02x} did not answer on bus {args.bus}; choose one of the detected addresses.\n"
+            f"0x{selected:02x} did not answer on bus {args.bus}. Choose a detected address.\n"
         )
         return False
     args.address = selected
@@ -527,7 +523,7 @@ def _select_setup_pullup(args: argparse.Namespace, out, input_fn: Callable[[str]
 def _select_setup_supply_channel(
     args: argparse.Namespace, out, input_fn: Callable[[str], str]
 ) -> None:
-    out.write(f"\nWhich ADS1115 channel carries the supply-sense jumper? "
+    out.write(f"\nWhich ADS1115 channel has the supply-sense jumper? "
               f"(A{args.channel} is the vane input)\n")
     for channel in range(4):
         status = " (vane input; unavailable)" if channel == args.channel else ""
