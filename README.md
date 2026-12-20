@@ -2,9 +2,11 @@
 
 Read an analogue wind vane with an ADS1115 ADC. The reference build uses a
 standalone **MISOL MS-WH-SP-WD** vane and a **DFRobot Gravity DFR0553** board.
-The DFR0553 address switch selects **`0x48` (default) or `0x49`**. The ADS1115
-chip uses `0x48`–`0x4B`; other addresses work only with ADS1115-compatible
-register devices ([address and compatibility notes](docs/hardware.md#address-and-cascading)).
+The DFR0553 address switch selects **`0x48` (default) or `0x49`**.
+
+The ADS1115 chip itself uses `0x48`–`0x4B`. Other addresses work only with
+ADS1115-compatible register devices; see the
+[address and compatibility notes](docs/hardware.md#address-and-cascading).
 
 > **Hardware status:** I²C detection and live readings have been checked on a
 > Raspberry Pi 3B+. Heading accuracy and the complete guided setup remain
@@ -130,8 +132,9 @@ python tools/make_diagrams.py  # after changing the vane table or diagram code
 
 CI tests Python 3.11 and 3.13 on x86-64. Simulated tests do not establish
 physical heading accuracy.
+
 When running tests directly from an uninstalled checkout, the installed-package
-version check is skipped; install the package to run that check.
+version check is skipped. Install the package to run that check.
 
 ## Contributing
 
