@@ -125,6 +125,8 @@ python tools/make_diagrams.py  # after changing the vane table or diagram code
 
 CI tests Python 3.11 and 3.13 on x86-64. Simulated tests do not establish
 physical heading accuracy.
+When running tests directly from an uninstalled checkout, the installed-package
+version check is skipped; install the package to run that check.
 
 ## Releases
 
