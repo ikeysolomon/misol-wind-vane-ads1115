@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- Move channel validation into a shared module, decoupling the vane decoder
+  from the ADS1115 driver.
+- Clarify that DFR0553 is the reference breakout for the ADS1115 driver.
+- Skip the installed-package version test when running from an uninstalled
+  checkout, while retaining the version comparison when metadata is present.
+
 ## 0.1.2
 
 - Reject Boolean, non-integer and out-of-range vane and supply channels at the
