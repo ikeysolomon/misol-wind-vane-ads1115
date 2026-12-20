@@ -15,7 +15,8 @@ from that driver:
 from __future__ import annotations
 
 import time
-from typing import Callable, Optional, Protocol, Union
+from collections.abc import Callable
+from typing import Protocol
 
 ADDRESS_0x48 = 0x48
 ADDRESS_0x49 = 0x49
@@ -71,13 +72,22 @@ def open_bus(bus_number: int) -> I2CBus:
         try:
             from smbus import SMBus  # type: ignore[no-redef]
         except ImportError as exc:
-            raise ADS1115Error("Install smbus2 (pip install smbus2) or python3-smbus") from exc
+            raise ADS1115Error(
+                "I2C support is unavailable; install smbus2 (`pip install smbus2`) "
+                "or python3-smbus"
+            ) from exc
     return SMBus(bus_number)
 
 
 def code_to_signed(msb: int, lsb: int) -> int:
     value = (msb << 8) | lsb
     return value - 0x10000 if value & 0x8000 else value
+
+
+def _validate_channel(channel: int, name: str = "channel") -> int:
+    if isinstance(channel, bool) or not isinstance(channel, int) or channel not in range(4):
+        raise ValueError(f"{name} must be an ADS1115 input number from 0 to 3")
+    return channel
 
 
 class ADS1115:
@@ -89,7 +99,7 @@ class ADS1115:
 
     def __init__(
         self,
-        bus: Union[int, I2CBus] = 1,
+        bus: int | I2CBus = 1,
         address: int = ADDRESS_0x48,
         full_scale: float = 4.096,
         data_rate: int = 128,
@@ -97,12 +107,30 @@ class ADS1115:
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        if full_scale not in GAINS:
-            raise ValueError(f"full_scale must be one of {sorted(GAINS)}")
-        if data_rate not in DATA_RATES:
-            raise ValueError(f"data_rate must be one of {sorted(DATA_RATES)}")
-        if address not in (0x48, 0x49, 0x4A, 0x4B):
-            raise ValueError("address must be 0x48-0x4B")
+        if (isinstance(full_scale, bool) or not isinstance(full_scale, (int, float))
+                or full_scale not in GAINS):
+            raise ValueError(
+                f"full_scale must be one of {sorted(GAINS)}; choose an ADC range that "
+                "exceeds the highest expected input voltage"
+            )
+        if isinstance(data_rate, bool) or not isinstance(data_rate, int) or data_rate not in DATA_RATES:
+            raise ValueError(
+                f"data_rate must be one of {sorted(DATA_RATES)}; choose a supported "
+                "ADS1115 sample rate"
+            )
+        if (isinstance(address, bool) or not isinstance(address, int)
+                or address not in (0x48, 0x49, 0x4A, 0x4B)):
+            raise ValueError("address must be 0x48-0x4B; set it to match the ADDR pins")
+
+        if isinstance(bus, bool) or (
+            isinstance(bus, int) and bus < 0
+        ) or (
+            not isinstance(bus, int)
+            and not all(callable(getattr(bus, method, None)) for method in (
+                "write_i2c_block_data", "read_i2c_block_data"
+            ))
+        ):
+            raise ValueError("bus must be a non-negative bus number or an I2C bus object")
 
         try:
             finite = (isinstance(timeout, (int, float)) and not isinstance(timeout, bool)
@@ -115,11 +143,12 @@ class ADS1115:
         if timeout < min_timeout:
             raise ValueError(
                 f"timeout must be at least {min_timeout:g} s at {data_rate} SPS: one "
-                f"conversion period ({1.0 / data_rate:g} s) plus a {TIMEOUT_MARGIN:g} s margin"
+                f"conversion period ({1.0 / data_rate:g} s) plus a {TIMEOUT_MARGIN:g} s "
+                "margin; increase timeout to this value or choose a higher data rate"
             )
 
         self._owns_bus = isinstance(bus, int)
-        self._bus: Optional[I2CBus] = open_bus(bus) if isinstance(bus, int) else bus
+        self._bus: I2CBus | None = open_bus(bus) if isinstance(bus, int) else bus
         self.address = address
         self.full_scale = full_scale
         self.data_rate = data_rate
@@ -128,8 +157,7 @@ class ADS1115:
         self._monotonic = monotonic
 
     def config_word(self, channel: int) -> int:
-        if channel not in (0, 1, 2, 3):
-            raise ValueError("channel must be 0-3")
+        _validate_channel(channel)
         return (
             OS_SINGLE
             | MUX_SINGLE[channel]
@@ -166,7 +194,7 @@ class ADS1115:
             # A clipped code would be decoded as a real, wrong voltage.
             raise ADS1115Error(
                 f"channel {channel} is at full scale ({self.full_scale:g} V); "
-                "the input is clipped, so use a larger full_scale"
+                "the input is clipped; use a larger full_scale or lower the input voltage"
             )
         return code * self.full_scale / 32768.0
 

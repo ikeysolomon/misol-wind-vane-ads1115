@@ -1,5 +1,31 @@
 # Hardware notes
 
+For a first installation, start with the [README quick start](../README.md#raspberry-pi-quick-start).
+Use these notes when you need more detail:
+
+- [Troubleshooting](#troubleshooting) — symptoms, likely causes and fixes.
+- [The vane](#the-vane) and [finding the vane pair](#finding-the-vane-pair) —
+  resistance sources and cable identification.
+- [The DFR0553 board](#the-dfr0553-board) and [divider and input limits](#divider-and-input-limits) —
+  wiring, voltage limits and electrical calculations.
+- [Calibration and mounting](#calibration-and-mounting) — options, checks and offsets.
+- [Hardware validation](#hardware-validation) and [evidence status](#evidence-status) —
+  what remains unverified.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Corrective action |
+|---|---|---|
+| ADC not detected | I²C is disabled, wiring is wrong or loose, or the address differs | Enable I²C, check SDA/SCL/VCC/GND and run `i2cdetect -y 1`; use `--address 0x49` if the board switch selects 0x49 |
+| ADC cannot be opened | I²C is disabled or the user lacks permission | Check that `/dev/i2c-1` exists and the user has I²C access; enable I²C and reconnect after any group change |
+| ADC reports a full-scale error | Input exceeds the selected ADC range | Use `--full-scale 4.096` or a larger range, confirm 3V3 power and recheck the divider wiring; never exceed the input voltage limit |
+| Supply voltage is incorrect or headings shift | A1 is not sensing the supply or wiring is wrong | Connect A1 signal to A1 `+` and use `--supply-channel 1`; otherwise measure the rail and set `--supply-voltage` |
+| Headings are consistently rotated | Housing is not aligned north or an offset is missing | Align the N mark with north or add `--offset <degrees>` |
+| Direction jumps between positions | Poor calibration, electrical noise, loose joints or wrong pull-up value | Check the vane pair, resistor and joints; recalibrate with steady airflow and identify the noise before adding a filter |
+| Open-circuit fault | Vane wire, RJ11 connection or joint is disconnected | Disconnect power, identify the vane pair and check continuity with a multimeter; repair or reseat the wiring |
+| Short-circuit fault | Vane or wiring is shorted, or A0 is connected to GND | Disconnect power and check for unintended connections between A0 signal and GND |
+| Calibration warns of large deviations | Resistors differ from nominal or a position was mislabelled | Repeat the compass alignment, use `--all-positions`, and check that airflow sets the requested position |
+
 ## The vane
 
 The MS-WH-SP-WD is assumed to contain eight reed switches, each with its own
@@ -139,6 +165,9 @@ What follows from that:
 
 ## Divider and input limits
 
+The [divider schematic](wiring/vane-divider-schematic.svg) shows the connections;
+the [voltage chart](wiring/direction-voltages.svg) shows expected values.
+
 - The pull-up runs from the A0 port's `+` pin (the board's VDD) to A0, with the
   vane from A0 to GND. The chosen **4.7 kΩ pull-up** keeps every pair at least
   53.0 mV apart (ENE vs E at 3.3 V), which is 424 ADC counts on the ±4.096 V
@@ -157,6 +186,10 @@ What follows from that:
   pull-up; `--pullup` accepts other values in ohms. If you change the physical
   pull-up, regenerate any saved calibration table: its ratios depend on that
   resistor.
+- The pull-up in the nominal decoder must match the fitted resistor or headings
+  will be wrong without a fault. For example, use `--pullup 10000` or
+  `WindVane(adc, pullup_ohms=10_000)` for 10 kΩ. A calibrated table already
+  contains measured ratios, so `--pullup` is ignored when reading with `--table`.
 
 ### Supply tolerance
 
@@ -231,12 +264,21 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Calibration and mounting
 
+- For a first calibration, the [quick start](../README.md#raspberry-pi-quick-start)
+  uses `--all-positions` to measure all 16 positions. Without it, calibration
+  measures eight main marks and infers the other eight from the nominal table.
+  Keep the same supply and address options when reading the resulting table.
+- Without a calibration table, `misol-vane read --supply-channel 1` uses the
+  nominal table; omit `--supply-channel 1` if A1 is not jumpered. The nominal
+  table is unverified for MISOL, so check the results against known headings.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
   to point the vane at each of the 8 main marks (N, NE, E, SE, S, SW, W, NW)
   and takes `--samples` readings (default 16) at each. On
   success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
+- If `--output` is a symlink, calibration checks that its target directory is
+  writable before prompting and replaces the target after a successful calibration.
 - **Inferred positions.** Between two marks the magnet closes both switches,
   so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
   NNE). With `ratio = gain × R / (R + pull-up)` that gives
@@ -294,7 +336,7 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   known marks and confirm that `misol-vane read --table vane.json` prints
   the expected headings.
 - Mount the vane with its N mark facing true north. If that isn't possible, use
-  `--offset` to correct the heading.
+  `--offset` to add a correction in degrees to the reported heading.
 - Readings outside the table are reported as faults: `open` above the midpoint
   between the highest ratio and 1 (for example a broken cable or switch), and
   `short` below half the lowest ratio (for example a pinched cable).
@@ -329,7 +371,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 3. **The vane.** Unplugged, measure the vane pair at all 16 positions and
    compare with the table. This is what would confirm or refute the MISOL
    assumption.
-4. **Installed.** Run `misol-vane calibrate` and keep the summary line with the
+4. **Installed.** Run `misol-vane calibrate --output vane.json` and keep the summary line with the
    closest-pair gap. Record the results (board revision, supply, measured
    values) in an issue so the docs can cite a measurement.
 
@@ -356,6 +398,15 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | 100 nF capacitor helps on long cables | — | Untested; cutoff about 330 Hz, so it does not filter 50/60 Hz |
 
 ## Why the Python driver is not imported directly
+
+The package requires Python 3.9 or newer and installs the pure-Python `smbus2`
+dependency on Linux. It is expected to work on 32-bit and 64-bit Raspberry Pi
+OS, but CI runs on x86-64 and the package has not been tested on a Pi.
+
+The driver's default 0.5-second timeout includes the initial conversion wait
+and polling. A conversion ready at or after the deadline raises `ADS1115Error`.
+The timeout must include at least one conversion period (`1 / data_rate`) plus
+a 5 ms margin for sleep overshoot and I²C status reads.
 
 `vendor/DFRobot_ADS1115` keeps DFRobot's upstream code unchanged, for reference.
 This repo reimplements the driver

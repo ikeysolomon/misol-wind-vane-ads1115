@@ -143,9 +143,33 @@ def test_rejects_invalid_settings(kwargs):
         make_adc(FakeBus(), **kwargs)
 
 
-def test_rejects_invalid_channel():
-    with pytest.raises(ValueError):
-        make_adc(FakeBus()).read_raw(4)
+@pytest.mark.parametrize("field, value", [
+    ("full_scale", []), ("full_scale", True), ("full_scale", "4.096"),
+    ("data_rate", 128.0), ("data_rate", True), ("data_rate", []),
+    ("address", 72.0), ("address", True), ("address", []),
+])
+def test_rejects_invalid_configuration_types_before_opening_bus(monkeypatch, field, value):
+    monkeypatch.setattr("misol_vane.ads1115.open_bus", lambda number: pytest.fail("bus opened"))
+    with pytest.raises(ValueError, match=field):
+        ADS1115(bus=1, **{field: value})
+
+
+@pytest.mark.parametrize("bus", [True, False, -1, 1.0, None, object()])
+def test_rejects_invalid_bus_before_opening(bus, monkeypatch):
+    monkeypatch.setattr("misol_vane.ads1115.open_bus", lambda number: pytest.fail("bus opened"))
+    with pytest.raises(ValueError, match="bus"):
+        ADS1115(bus=bus)
+
+
+@pytest.mark.parametrize("channel", [-1, 4, True, False, 1.0, "1", [], None])
+def test_rejects_invalid_channel_before_writing(channel):
+    bus = FakeBus()
+    adc = make_adc(bus)
+    with pytest.raises(ValueError, match="channel"):
+        adc.config_word(channel)
+    with pytest.raises(ValueError, match="channel"):
+        adc.read_raw(channel)
+    assert bus.writes == []
 
 
 def test_close_leaves_injected_bus_open_and_blocks_reads():

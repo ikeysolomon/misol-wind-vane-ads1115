@@ -167,6 +167,29 @@ def test_supply_channel_must_differ_from_vane_channel():
         WindVane(FakeADC({}), channel=1, supply_channel=1)
 
 
+@pytest.mark.parametrize("name", ["channel", "supply_channel"])
+@pytest.mark.parametrize("value", [-1, 4, True, False, 1.0, "1", [], float("nan")])
+def test_constructor_rejects_invalid_channels_with_custom_adc(name, value):
+    class UncheckedADC:
+        def read_voltage(self, channel):
+            pytest.fail("constructor must reject invalid channels before reading")
+
+    with pytest.raises(ValueError, match=name):
+        WindVane(UncheckedADC(), **{name: value})
+
+
+def test_constructor_rejects_missing_vane_channel():
+    with pytest.raises(ValueError, match="channel"):
+        WindVane(FakeADC({}), channel=None)
+
+
+@pytest.mark.parametrize("channel", range(4))
+def test_constructor_accepts_each_valid_channel_with_custom_adc(channel):
+    supply_channel = (channel + 1) % 4
+    adc = FakeADC({channel: vane_voltage(90), supply_channel: 3.3})
+    assert WindVane(adc, channel=channel, supply_channel=supply_channel).read().heading_deg == 90
+
+
 @pytest.mark.parametrize(
     "raw, offset, expected, point",
     [(0.0, 0.0, 0.0, "N"), (337.5, 45.0, 22.5, "NNE"), (90.0, -90.0, 0.0, "N"), (180.0, 22.5, 202.5, "SSW")],

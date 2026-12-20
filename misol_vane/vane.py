@@ -17,7 +17,10 @@ import json
 import math
 import time
 from dataclasses import dataclass
-from typing import Iterable, List, Optional, Protocol, Sequence, Tuple
+from collections.abc import Iterable, Sequence
+from typing import Protocol
+
+from .ads1115 import _validate_channel
 
 DEFAULT_PULLUP_OHMS = 4_700.0
 
@@ -25,7 +28,7 @@ DEFAULT_PULLUP_OHMS = 4_700.0
 # Argent 80422 and SparkFun SEN-15901 vanes. The MISOL WH-SP-WD is assumed to be
 # the same Fine Offset part; that isn't confirmed by MISOL or by measurement.
 # Sources are in docs/hardware.md. Calibrate to replace it with measured ratios.
-NOMINAL_RESISTANCES: Tuple[Tuple[float, float], ...] = (
+NOMINAL_RESISTANCES: tuple[tuple[float, float], ...] = (
     (0.0, 33_000),
     (22.5, 6_570),
     (45.0, 8_200),
@@ -96,7 +99,7 @@ def compass_point(heading_deg: float) -> str:
     return COMPASS_POINTS[int(((heading_deg % 360.0) + 11.25) // 22.5) % 16]
 
 
-def circular_mean(headings_deg: Iterable[float]) -> Optional[float]:
+def circular_mean(headings_deg: Iterable[float]) -> float | None:
     """Return the mean direction, or None when the headings cancel out."""
     x = y = 0.0
     count = 0
@@ -113,12 +116,12 @@ def circular_mean(headings_deg: Iterable[float]) -> Optional[float]:
 @dataclass(frozen=True)
 class VaneReading:
     ratio: float
-    heading_deg: Optional[float]
-    compass: Optional[str]
-    raw_heading_deg: Optional[float]
-    fault: Optional[str] = None
-    voltage: Optional[float] = None
-    supply_voltage: Optional[float] = None
+    heading_deg: float | None
+    compass: str | None
+    raw_heading_deg: float | None
+    fault: str | None = None
+    voltage: float | None = None
+    supply_voltage: float | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -134,7 +137,7 @@ class VaneReading:
 
 @dataclass(frozen=True)
 class VaneAverage:
-    heading_deg: Optional[float]
+    heading_deg: float | None
     good_samples: int
     total_samples: int
 
@@ -142,7 +145,7 @@ class VaneAverage:
 class DirectionTable:
     """Maps divider ratios to vane headings by nearest match."""
 
-    def __init__(self, entries: Iterable[Tuple[float, float]]) -> None:
+    def __init__(self, entries: Iterable[tuple[float, float]]) -> None:
         """``entries`` are ``(heading_deg, ratio)`` pairs."""
         pairs = sorted(
             ((finite_number(h, "heading_deg") % 360.0, finite_number(r, "ratio")) for h, r in entries),
@@ -159,12 +162,12 @@ class DirectionTable:
         for (_, a), (_, b) in zip(pairs, pairs[1:]):
             if b - a <= 0:
                 raise ValueError("two headings have the same ratio and can't be told apart")
-        self.entries: List[Tuple[float, float]] = pairs
+        self.entries: list[tuple[float, float]] = pairs
 
     @classmethod
     def from_resistances(
         cls,
-        resistances: Iterable[Tuple[float, float]] = NOMINAL_RESISTANCES,
+        resistances: Iterable[tuple[float, float]] = NOMINAL_RESISTANCES,
         pullup_ohms: float = DEFAULT_PULLUP_OHMS,
     ) -> "DirectionTable":
         pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
@@ -191,7 +194,7 @@ class DirectionTable:
     def short_threshold(self) -> float:
         return self.entries[0][1] / 2.0
 
-    def match(self, ratio: float) -> Tuple[Optional[float], Optional[str]]:
+    def match(self, ratio: float) -> tuple[float | None, str | None]:
         """Return ``(heading, fault)`` for a ratio; a non-finite ratio raises ValueError."""
         ratio = finite_number(ratio, "ratio")
         if ratio >= self.open_threshold:
@@ -230,13 +233,19 @@ class WindVane:
         adc: VoltageSource,
         channel: int = 0,
         supply_voltage: float = 3.3,
-        supply_channel: Optional[int] = None,
-        table: Optional[DirectionTable] = None,
+        supply_channel: int | None = None,
+        table: DirectionTable | None = None,
         offset_deg: float = 0.0,
-        pullup_ohms: Optional[float] = None,
+        pullup_ohms: float | None = None,
     ) -> None:
-        if supply_channel is not None and supply_channel == channel:
-            raise ValueError("supply_channel must differ from the vane channel")
+        channel = _validate_channel(channel)
+        if supply_channel is not None:
+            supply_channel = _validate_channel(supply_channel, "supply_channel")
+            if supply_channel == channel:
+                raise ValueError(
+                    "supply_channel must differ from channel; choose another "
+                    "ADS1115 input for supply sensing"
+                )
         if table is not None and pullup_ohms is not None:
             raise ValueError("pass either table or pullup_ohms, not both")
         if table is None:
@@ -261,13 +270,16 @@ class WindVane:
         except ValueError:
             raise RuntimeError(f"{what} {channel} returned {value!r}, not a finite voltage") from None
 
-    def read_ratio(self) -> Tuple[float, float, float]:
+    def read_ratio(self) -> tuple[float, float, float]:
         voltage = self._read_channel(self.channel, "vane channel")
         supply = self.supply_voltage
         if self.supply_channel is not None:
             supply = self._read_channel(self.supply_channel, "supply channel")
             if supply <= 0.1:
-                raise RuntimeError(f"supply channel {self.supply_channel} reads {supply:.3f} V")
+                raise RuntimeError(
+                    f"supply channel {self.supply_channel} reads {supply:.3f} V; "
+                    "check the supply wiring and the A1 +/SIG jumper"
+                )
         return voltage / supply, voltage, supply
 
     def read(self) -> VaneReading:
@@ -284,7 +296,7 @@ class WindVane:
             supply_voltage=supply,
         )
 
-    def read_average(self, samples: int, sleep=None, interval: float = 0.0) -> Optional[float]:
+    def read_average(self, samples: int, sleep=None, interval: float = 0.0) -> float | None:
         """Return the circular mean, or None if no good readings or they cancel out.
 
         See ``read_average_with_counts`` for sample counts and argument validation.
@@ -355,7 +367,7 @@ def median(values: Sequence[float]) -> float:
 
 
 def calibrated_table(
-    measurements: Sequence[Tuple[float, Sequence[float]]],
+    measurements: Sequence[tuple[float, Sequence[float]]],
     min_separation: float = DEFAULT_MIN_SEPARATION,
 ) -> DirectionTable:
     """Build a table from ``(heading_deg, [ratios...])`` captured at each position.
@@ -378,10 +390,10 @@ def calibrated_table(
 
 
 # (heading, median, lowest sample, highest sample)
-_Position = Tuple[float, float, float, float]
+_Position = tuple[float, float, float, float]
 
 
-def _summarise(measurements: Sequence[Tuple[float, Sequence[float]]]) -> List[_Position]:
+def _summarise(measurements: Sequence[tuple[float, Sequence[float]]]) -> list[_Position]:
     positions = []
     for heading, ratios in measurements:
         heading = finite_number(heading, "heading_deg")
@@ -395,7 +407,7 @@ def _summarise(measurements: Sequence[Tuple[float, Sequence[float]]]) -> List[_P
     return positions
 
 
-def _check_positions(positions: List[_Position], table: DirectionTable, min_separation: float) -> None:
+def _check_positions(positions: list[_Position], table: DirectionTable, min_separation: float) -> None:
     positions = sorted(positions, key=lambda p: p[1])
     problems = []
     for (h_lo, m_lo, _, max_lo), (h_hi, m_hi, min_hi, _) in zip(positions, positions[1:]):
@@ -431,7 +443,7 @@ def _check_positions(positions: List[_Position], table: DirectionTable, min_sepa
         raise CalibrationError(problems)
 
 
-CARDINAL_HEADINGS: Tuple[float, ...] = tuple(45.0 * i for i in range(8))
+CARDINAL_HEADINGS: tuple[float, ...] = tuple(45.0 * i for i in range(8))
 
 
 def between_ratio(ratio_a: float, ratio_b: float, gain: float = 1.0) -> float:
@@ -452,7 +464,7 @@ def between_ratio(ratio_a: float, ratio_b: float, gain: float = 1.0) -> float:
 
 
 def fit_gain(
-    measured: Sequence[Tuple[float, float]],
+    measured: Sequence[tuple[float, float]],
     pullup_ohms: float = DEFAULT_PULLUP_OHMS,
 ) -> float:
     """Estimate the ratio's scale error from ``(heading, ratio)`` at the eight main marks.
@@ -465,7 +477,7 @@ def fit_gain(
     q = [pullup_ohms / nominal[h % 360.0] for h, _ in measured]
     r = [ratio for _, ratio in measured]
 
-    def best(log_scale: float) -> Tuple[float, float]:
+    def best(log_scale: float) -> tuple[float, float]:
         g = [1.0 / (1.0 + math.exp(log_scale) * x) for x in q]
         gain = sum(a * b for a, b in zip(r, g)) / sum(b * b for b in g)
         return sum((a - gain * b) ** 2 for a, b in zip(r, g)), gain
@@ -482,7 +494,7 @@ def fit_gain(
 
 
 def calibrated_table_from_cardinals(
-    measurements: Sequence[Tuple[float, Sequence[float]]],
+    measurements: Sequence[tuple[float, Sequence[float]]],
     min_separation: float = DEFAULT_MIN_SEPARATION,
     pullup_ohms: float = DEFAULT_PULLUP_OHMS,
 ) -> DirectionTable:
@@ -505,7 +517,7 @@ def calibrated_table_from_cardinals(
             raise ValueError(f"ratios must be between 0 and 1, not {mid:.4f} at {heading:g} degrees")
     gain = fit_gain([(h, m) for h, m, _, _ in measured], pullup_ohms)
     by_heading = {h % 360.0: p for h, *p in measured}
-    positions: List[_Position] = list(measured)
+    positions: list[_Position] = list(measured)
     for heading in CARDINAL_HEADINGS:
         a, b = by_heading[heading], by_heading[(heading + 45.0) % 360.0]
         try:

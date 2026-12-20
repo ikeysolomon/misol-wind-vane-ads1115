@@ -11,8 +11,8 @@ import stat
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence
 
 from .ads1115 import ADS1115, GAINS, ADS1115Error
 from .vane import (
@@ -24,6 +24,7 @@ from .vane import (
     NOMINAL_RESISTANCES,
     CalibrationError,
     DirectionTable,
+    VaneReading,
     WindVane,
     calibrated_table,
     calibrated_table_from_cardinals,
@@ -128,11 +129,12 @@ def _make_adc(args: argparse.Namespace) -> ADS1115:
 
 
 def _pullup(args: argparse.Namespace) -> float:
-    # --pullup defaults to None so cmd_read can tell whether it was given.
+    # Preserve None until read/table mode resolves the value so calibration
+    # and read can distinguish an explicit pull-up from the default.
     return DEFAULT_PULLUP_OHMS if args.pullup is None else args.pullup
 
 
-def _make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = None) -> WindVane:
+def _make_vane(args: argparse.Namespace, adc, table: DirectionTable | None = None) -> WindVane:
     return WindVane(
         adc,
         channel=args.channel,
@@ -165,11 +167,24 @@ def cmd_table(args: argparse.Namespace, out) -> int:
     return 0
 
 
+def _format_reading(reading: VaneReading) -> str:
+    if reading.fault:
+        return f"FAULT {reading.fault:5}  ratio {reading.ratio:.4f}  {reading.voltage:.3f} V"
+    return (
+        f"{reading.heading_deg:6.1f} deg {reading.compass:>3}  "
+        f"ratio {reading.ratio:.4f}  {reading.voltage:.3f} V"
+    )
+
+
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     try:
         table = DirectionTable.from_json(args.table.read_text()) if args.table else None
     except (OSError, ValueError, KeyError, TypeError) as error:
-        err.write(f"Can't use table {args.table}: {error!r}\n")
+        err.write(
+            f"Can't use table {args.table}: {error!r}\n"
+            "Check that it is valid JSON created by `misol-vane calibrate`, "
+            "then retry with --table.\n"
+        )
         return 2
     if table is not None and args.pullup is not None:
         err.write("Warning: --pullup is ignored with --table; the table already reflects the fitted resistor.\n")
@@ -186,13 +201,8 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
         reading = vane.read()
         if args.json:
             out.write(json.dumps(reading.as_dict()) + "\n")
-        elif reading.fault:
-            out.write(f"FAULT {reading.fault:5}  ratio {reading.ratio:.4f}  {reading.voltage:.3f} V\n")
         else:
-            out.write(
-                f"{reading.heading_deg:6.1f} deg {reading.compass:>3}  "
-                f"ratio {reading.ratio:.4f}  {reading.voltage:.3f} V\n"
-            )
+            out.write(_format_reading(reading) + "\n")
         out.flush()
         index += 1
         if args.count == 0 or index < args.count:
@@ -270,7 +280,7 @@ def _read_command(args: argparse.Namespace) -> str:
 DEVIATION_WARNING = 0.07
 
 
-def _write_results(out, table: DirectionTable, measured: set, pullup: float) -> List[float]:
+def _write_results(out, table: DirectionTable, measured: set[float], pullup: float) -> list[float]:
     """Compare each calibrated ratio with the published (nominal) one for this pull-up.
 
     Returns the measured headings that deviate by more than ``DEVIATION_WARNING``.
@@ -359,7 +369,7 @@ def cmd_calibrate(args, adc, out, input_fn: Callable[[str], str]) -> int:
 
 
 def main(
-    argv: Optional[Sequence[str]] = None,
+    argv: Sequence[str] | None = None,
     adc_factory: Callable[[argparse.Namespace], object] = _make_adc,
     out=None,
     input_fn: Callable[[str], str] = input,
