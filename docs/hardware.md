@@ -1,30 +1,108 @@
 # Hardware notes
 
 For a first installation, start with the [README quick start](../README.md#raspberry-pi-quick-start).
-Use these notes when you need more detail:
+For details, see:
 
 - [Troubleshooting](#troubleshooting) — symptoms, likely causes and fixes.
-- [The vane](#the-vane) and [finding the vane pair](#finding-the-vane-pair) —
-  resistance sources and cable identification.
-- [The DFR0553 board](#the-dfr0553-board) and [divider and input limits](#divider-and-input-limits) —
-  wiring, voltage limits and electrical calculations.
+- [Installation and command reference](#installation-and-command-reference).
+- [Finding the vane pair](#finding-the-vane-pair) and [the DFR0553 board](#the-dfr0553-board).
+- [Divider and input limits](#divider-and-input-limits) — electrical calculations.
 - [Calibration and mounting](#calibration-and-mounting) — options, checks and offsets.
-- [Hardware validation](#hardware-validation) and [evidence status](#evidence-status) —
-  what remains unverified.
+- [Hardware validation](#hardware-validation) and [evidence status](#evidence-status).
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Corrective action |
 |---|---|---|
-| ADC not detected | I²C is disabled, wiring is wrong or loose, or the address differs | Enable I²C, check SDA/SCL/VCC/GND and run `i2cdetect -y 1`; use `--address 0x49` if the board switch selects 0x49 |
-| ADC cannot be opened | I²C is disabled or the user lacks permission | Check that `/dev/i2c-1` exists and the user has I²C access; enable I²C and reconnect after any group change |
+| ADC not detected | I²C is disabled, wiring is wrong or loose, or the address differs | Enable I²C, check SDA/SCL/VCC/GND and run `i2cdetect -y 1`; use `0x49` if the DFR0553 address switch selects it |
+| ADC cannot be opened | I²C is disabled or the user lacks permission | Check `/dev/i2c-1` and I²C group access; enable I²C and reconnect after any group change |
 | ADC reports a full-scale error | Input exceeds the selected ADC range | Use `--full-scale 4.096` or a larger range, confirm 3V3 power and recheck the divider wiring; never exceed the input voltage limit |
-| Supply voltage is incorrect or headings shift | A1 is not sensing the supply or wiring is wrong | Connect A1 signal to A1 `+` and use `--supply-channel 1`; otherwise measure the rail and set `--supply-voltage` |
-| Headings are consistently rotated | Housing is not aligned north or an offset is missing | Align the N mark with north or add `--offset <degrees>` |
-| Direction jumps between positions | Poor calibration, electrical noise, loose joints or wrong pull-up value | Check the vane pair, resistor and joints; recalibrate with steady airflow and identify the noise before adding a filter |
+| Supply voltage is incorrect or headings shift | A1 is not sensing the supply or wiring is wrong | Connect A1 signal to A1 `+` and select A1 in setup; otherwise measure the rail and configure `--supply-voltage` |
+| Headings are consistently rotated | Housing is not aligned with the nominal table | Calibrate with the housing fixed in place, or use `--offset` to add a heading correction |
+| Direction jumps between positions | Poor calibration, electrical noise, loose joints or wrong pull-up value | Check the vane pair, resistor and joints; recalibrate with steady airflow and identify noise before adding a filter |
 | Open-circuit fault | Vane wire, RJ11 connection or joint is disconnected | Disconnect power, identify the vane pair and check continuity with a multimeter; repair or reseat the wiring |
 | Short-circuit fault | Vane or wiring is shorted, or A0 is connected to GND | Disconnect power and check for unintended connections between A0 signal and GND |
 | Calibration warns of large deviations | Resistors differ from nominal or a position was mislabelled | Repeat the compass alignment, use `--all-positions`, and check that airflow sets the requested position |
+
+## Installation and command reference
+
+The [quick start](../README.md#raspberry-pi-quick-start) installs the pinned
+release using `scripts/install-linux.sh`. The script requires Python 3.11 or
+newer, checks the version before and after installing prerequisites, and
+places the isolated environment and command under `~/.local`. Run it as a
+normal user. It can enable I²C and add the user to the I²C group, but does not
+reboot automatically. Add `~/.local/bin` to `PATH` and reconnect or reboot as
+instructed.
+
+The installer defaults to its release tag; `MISOL_VANE_REPOSITORY_REF` selects
+another ref and `MISOL_VANE_I2C_BUS` changes the bus used by the installer.
+Download the current installer again when upgrading, since an older script may
+select its old tag. It verifies an existing checkout's origin before updating.
+`--setup` starts the guided wizard after installation; if `/dev/i2c-1` is
+unavailable, it preserves the installation and prints the command to run after
+reboot.
+
+For driver-only installation, run the reviewed installer with `--driver-only`.
+If no calibration exists, it installs an **uncalibrated nominal** table for a
+4.7 kΩ pull-up, A0 vane input, A1 supply sensing and DFR0553 at `0x48` on bus 1.
+Fit the A1 jumper, verify headings against a compass, and run setup to
+calibrate. Installation does not read the ADC. Existing calibration is
+preserved; invalid or incomplete existing files are reported without being
+overwritten and must be inspected or restored before retrying.
+
+For manual installation instead:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git python3 python3-venv python3-pip i2c-tools
+sudo raspi-config nonint do_i2c 0
+sudo reboot
+```
+
+After reconnecting, check `i2cdetect -y 1`, then:
+
+```sh
+git clone https://github.com/ikeysolomon/misol-wind-vane-ads1115.git
+cd misol-wind-vane-ads1115
+python3 -m venv .venv && . .venv/bin/activate
+pip install .
+misol-vane setup --all-positions
+misol-vane read --json --count 20
+```
+
+Setup records hardware settings and an installed calibration; subsequent plain
+`read` commands use them. `--table PATH` selects another table, `--nominal`
+ignores the installed calibration, and `MISOL_VANE_CALIBRATION` changes its
+path. For a separate calibration file use `misol-vane calibrate --output
+vane.json --all-positions`, then `misol-vane read --table vane.json`. For
+another DFR0553 address, configure setup accordingly or pass `--address 0x49`
+to both standalone commands. The physical ADDR switch must match.
+
+For a circular average, use `misol-vane read --average 8 --sample-interval
+0.1 --interval 1 --json --count 20`. The sample interval is the delay between
+samples; the interval is the delay between results. Fault samples are excluded
+and the JSON includes good and total counts. A missing or cancelled direction
+is `null`.
+
+For long-running reads, `--retries 3` permits three retries per result for
+supply faults and, separately, I²C errors or conversion timeouts. Override
+either budget with `--supply-fault-retries` or `--io-fault-retries`. Retries
+warn, wait 0.1 seconds and restart the entire reading or average; a wedged bus
+may still require intervention. Calibration retries a position up to twice on a
+supply fault, discarding the partial window.
+
+When reporting a hardware issue, include the Pi model/OS, ADC revision, I²C
+address, pull-up, supply-sensing setup, calibration mode, voltages and any
+wrong headings. Include `misol-vane --version` and, for an installer
+installation, the commit from:
+
+```sh
+cat "${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}/.misol-vane-source-commit"
+```
+
+Manual installs can report the checkout commit instead. The `v0.1.0` tag was
+temporarily moved, so its version alone cannot distinguish every historical
+installation.
 
 ## The vane
 
@@ -101,6 +179,13 @@ positions is step 3 of [Hardware validation](#hardware-validation).
 This repo targets the vane **on its own, with its own RJ11 cable**, not a full
 weather-station kit.
 
+The standalone vane shown here has four conductors: **red, black, yellow and
+green**. The photo confirms the wire colours on this unit, not which pair
+carries the direction signal. In particular, do not assume red is power or
+black is ground.
+
+![Stripped MISOL wind vane cable showing four conductors](wiring/misol-vane-stripped-cable.png)
+
 The [Argent 80422 datasheet](https://www.argentdata.com/files/80422_datasheet.pdf)
 describes the full kit, in which "a short cable connects the two wind sensors"
 and "the anemometer switch is connected to the inner two conductors of the RJ11
@@ -109,16 +194,65 @@ numbers for the vane itself. That pinout belongs to the kit's shared cable. It
 says nothing about a standalone MISOL vane's cable, so don't rely on pin
 position:
 
-1. With the plug disconnected, measure resistance between each pair of
-   contacts that has a wire.
-2. The vane pair reads a value from the table above, between 0.7 kΩ and 120 kΩ,
-   and changes as you turn the vane.
-3. Any other pair should read open. If a pair flips between open and near 0 Ω,
-   something else (such as an anemometer) is attached: leave it unconnected.
+1. With the vane disconnected from all electronics, set the meter to
+   resistance (Ω). Probe the plug contacts, or the bare wire ends if the plug
+   has been removed. Keep the other bare ends apart.
+2. Test all six pairs: red–black, red–yellow, red–green, black–yellow,
+   black–green and yellow–green. Turn the vane slowly for each pair and pause
+   at several angles.
+3. Look for a single pair with repeatable resistance values that change as
+   the vane turns. About 0.7 kΩ to 120 kΩ is expected from the published table,
+   but has not been verified on this MISOL vane. A pair that stays open (`OL`)
+   or only toggles between open and near 0 Ω is not the expected direction
+   signal. If no pair or more than one pair matches, don't connect the ADC yet.
 
-The vane isn't polarised, so either wire can go to SIG.
+The vane pair isn't polarised, so either wire can go to SIG and the other to
+GND. Leave the two unused wires disconnected and insulate them separately.
+
+**First measurement on this unit:** black–green reads **8.15 kΩ**, within 1 %
+of the 8.2 kΩ nominal NE value. The other five pairs (red–black, red–yellow,
+red–green, black–yellow, yellow–green) showed no continuity, and the
+black–green reading changes as the vane turns (see the sweeps below), so
+**black and green are the vane pair** on this unit. Red and yellow are unused.
+
+| Probes on black and green | Meter reading |
+| --- | --- |
+| ![Meter probes clipped to the black and green wires](wiring/misol-vane-black-green-probes.png) | ![Multimeter showing 8.15 kΩ](wiring/misol-vane-black-green-meter.png) |
+
+### Bench resistance sweep
+
+Eight sweeps were made on one standalone MISOL vane; the best (run 4b) is
+shown. Resistance was measured across the black–green pair. The vane started
+at compass south and turned clockwise as viewed from above (S → SW → W).
+
+| Target vane bearing | Measured (kΩ) | Expected with −90° offset (kΩ) |
+| --- | ---: | ---: |
+| S | 120.100 | W: 120 |
+| SW | 64.600 | NW: 64.9 |
+| W | 32.870 | N: 33 |
+| NW | 8.150 | NE: 8.2 |
+| N | 1.002 | E: 1 |
+| NE | 2.203 | SE: 2.2 |
+| E | 3.924 | S: 3.9 |
+| SE | 14.080 | SW: 16 |
+
+The first seven readings are within 0.7 % of the expected values, supporting
+a 90° mounting offset (`--offset -90`). The last reading matches nominal
+WSW (14.12 kΩ), 22.5° clockwise from the expected SW (16 kΩ). No return-to-start
+reading was recorded, so the heading map remains provisional.
 
 ## The DFR0553 board
+
+The software supports compatible ADS1115 register implementations at
+configurable I²C addresses. The DFRobot DFR0553 is the only board physically
+tested here, and that testing is limited to I²C detection and live A0 reads;
+the heading map and complete setup workflow remain unvalidated.
+
+The electrical wiring, voltage limits and power analysis below are
+**DFR0553-specific**, based on the DFRobot V1.0 reference schematic. Other
+boards require their own electrical verification: check their schematic and
+limits before applying this wiring, including VDD routing, analogue-port
+positive-pin connections, regulators and series resistors.
 
 From the [DFR0553 schematic V1.0](https://dfimg.dfrobot.com/wiki/19356/DFR0553_gravity-ads1115-16-big-adc-module_schematics_V1.0.pdf)
 (linked from the [DFRobot wiki](https://wiki.dfrobot.com/dfr0553/)):
@@ -165,8 +299,8 @@ What follows from that:
 
 ## Divider and input limits
 
-The [divider schematic](wiring/vane-divider-schematic.svg) shows the connections;
-the [voltage chart](wiring/direction-voltages.svg) shows expected values.
+See the [divider schematic](wiring/vane-divider-schematic.svg) and
+[expected voltage chart](wiring/direction-voltages.svg).
 
 - The pull-up runs from the A0 port's `+` pin (the board's VDD) to A0, with the
   vane from A0 to GND. The chosen **4.7 kΩ pull-up** keeps every pair at least
@@ -186,18 +320,16 @@ the [voltage chart](wiring/direction-voltages.svg) shows expected values.
   pull-up; `--pullup` accepts other values in ohms. If you change the physical
   pull-up, regenerate any saved calibration table: its ratios depend on that
   resistor.
-- The pull-up in the nominal decoder must match the fitted resistor or headings
-  will be wrong without a fault. For example, use `--pullup 10000` or
-  `WindVane(adc, pullup_ohms=10_000)` for 10 kΩ. A calibrated table already
-  contains measured ratios, so `--pullup` is ignored when reading with `--table`.
 
 ### Supply tolerance
 
 The decoder works on the ratio `V(A0) / V(supply)`. Without supply sensing, the
 code assumes 3.3 V, and every ratio is off by the supply's relative error. The
-nominal table with 4.7 kΩ tolerates **1.35 %**, limited by SW (0.773) and
-WSW (0.750). A 3.26 V rail (1.21 % low) still decodes SW, but a 3.25 V rail
-(1.52 % low) reads SW as WSW (`test_supply_tolerance_example`). Jumpering the A1 port's signal pin
+nominal table with 4.7 kΩ tolerates **1.35 %**, limited by N (0.875) and
+WNW (0.900), whose ratio gap is 0.0243. A 3.26 V rail (1.21 % low) still
+decodes SW, but a 3.25 V rail (1.52 % low) reads SW as WSW
+(`test_supply_tolerance_example`). The SW/WSW pair alone has a 1.47 %
+tolerance; it is not the table's limiting pair. Jumpering the A1 port's signal pin
 to its `+` pin (recommended) lets the code measure the rail on every reading
 (`--supply-channel 1`), which removes this error. The two channels are
 converted one after the other (about 8 ms apart at 128 SPS), so ripple between
@@ -231,7 +363,9 @@ reproduce these figures.
 
 DFRobot's own [DFR0553 product page](https://www.dfrobot.com/product-1730.html)
 gives **"Operating Current: 2~3mA (Not include sensor module)"**, 160–240
-times the estimate above. The two haven't been reconciled. Possible reasons:
+times the estimate above. The discrepancy remains **unresolved pending an
+actual DFR0553 current measurement**. The two figures have not been reconciled.
+Possible reasons:
 
 - DFRobot's figure may describe continuous conversion, or the board as
   shipped with its default configuration, rather than single-shot standby.
@@ -264,28 +398,99 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
 
 ## Calibration and mounting
 
-- For a first calibration, the [quick start](../README.md#raspberry-pi-quick-start)
-  uses `--all-positions` to measure all 16 positions. Without it, calibration
-  measures eight main marks and infers the other eight from the nominal table.
-  Keep the same supply and address options when reading the resulting table.
-- Without a calibration table, `misol-vane read --supply-channel 1` uses the
-  nominal table; omit `--supply-channel 1` if A1 is not jumpered. The nominal
-  table is unverified for MISOL, so check the results against known headings.
+- `misol-vane setup --supply-channel 1` is the guided path for a new install.
+  It measures the eight primary marks and infers the eight intermediate
+  positions from the resistor network. `--all-positions` can instead measure
+  and verify every position. It
+  asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
+  displays all detected I²C addresses, and requires the selected ADS1115 address
+  to be a detected normal 7-bit address (`0x03`–`0x77`), including nonstandard
+  addresses used by compatible manufacturers. It then asks the operator to select
+  the fitted pull-up from 2.2, 4.7, 10 or 22 kΩ, or a custom value, and the
+  A0–A3 channel carrying the supply-sense jumper. It runs the calibration
+  with that channel, or the operator can choose `N` to skip supply sensing and
+  use the configured `--supply-voltage` (A1 remains the recommended default).
+  It installs a JSON table at `~/.config/misol-vane/calibration.json` (or under
+  `$XDG_CONFIG_HOME`). Before calibration starts, setup first reads the config
+  register without writing config or conversion data (SMBus still sends the
+  register-pointer byte). It checks only fields this driver leaves unchanged:
+  `(config & 0x011f) == 0x0103`, which accepts the reset value and A0/A1
+  config words written by prior reads. This six-bit check is only a sanity
+  check, not proof of device identity. Any other value produces a warning and
+  requires confirmation; another process may have left the chip in continuous
+  conversion mode. Confirming continues normally. It then reads the
+  selected vane input and rejects an open or short fault. `misol-vane read`
+  automatically uses this file and its saved bus, address and channel
+  settings. Use
+  `--nominal` for the published table, `--table PATH` for another file, or
+  `MISOL_VANE_CALIBRATION` to change the installed path.
+- When CLI `read`, `setup` or `calibrate` uses supply sensing, it checks the
+  selected channel against 2.9–3.6 V for a configured 3.3 V supply, scaling
+  the limits proportionally for other configured supply voltages. Setup checks
+  before calibration; calibration checks before prompting, and both check
+  every sample. This cannot prove a jumper is fitted: a floating input can
+  read within range. Direct library reads do not perform this range check.
+- Before installing, setup asks the operator to check north, south, east, west,
+  north-east, north-west, south-east and south-west and compares each decoded
+  heading in software with the requested heading. Any fault or mismatch aborts.
+  Each verification uses the median of the configured `--samples` readings so
+  a single transient conversion does not cause a false failure. At most one
+  sample may decode incorrectly; two or more prevent installation so persistent
+  intermittent wiring faults are not hidden by the median.
+  If all eight match, the
+  operator must explicitly confirm installation. A rejection leaves the existing
+  installed calibration untouched and makes setup exit without installing the
+  new table. This catches some obvious heading-label mistakes, though it cannot
+  detect every human calibration error. In `--all-positions` mode all 16
+  readings are verified before confirmation.
+- Calibration files include UTC date, I²C bus and address, vane and
+  supply-sensing channels, pull-up resistance, samples per position, and the
+  numbers of measured and inferred positions, ADC full-scale range and assumed
+  supply voltage. `metadata.nominal_electrical_offset_deg` records the fitted
+  nominal electrical pattern offset in degrees, not a measured physical mounting
+  angle; it is `null` when all 16 positions are measured without a fit. `read`
+  uses saved hardware settings unless the corresponding command-line option is
+  supplied. Readers still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
   compass and a means of blowing air to set each heading), then asks you
-  to point the vane at each of the 8 main marks (N, NE, E, SE, S, SW, W, NW)
-  and takes `--samples` readings (default 16) at each. On
-  success it prints the `misol-vane read --table` command to use. It stores
+  to simulate a gust of wind from each direction (for example "Simulate a
+  gust of wind from the south". After Enter it displays a three-second
+  countdown, then takes `--samples` readings (default 24) evenly over three
+  seconds and stores the median. Guided setup uses the same timing for each
+  verification mark. On a supply fault, the partial window is discarded and
+  the countdown and position are retried up to twice; a persistent fault
+  aborts without replacing the calibration. The initial supply check is not
+  retried. Either mode writes all 16 headings:
+  - **default:** measures the 8 main marks (N, NE, E, SE, S, SW, W, NW) and
+    infers the 8 in-between ones (NNE, ENE, ESE, SSE, SSW, WSW, WNW, NNW);
+  - **`--all-positions`:** measures all 16 marks and infers nothing.
+
+  On success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
-- If `--output` is a symlink, calibration checks that its target directory is
-  writable before prompting and replaces the target after a successful calibration.
+- Calibration needs a compass and a means of blowing air, such as a fan or a
+  hair dryer on cold. A vane points into the wind, so blow from the requested
+  heading.
+- If `--output` is a symlink, calibration verifies that the target directory
+  is writable before prompting for positions.
+- Both modes print a results table with all 16 headings, whether each ratio was
+  measured or inferred, the published ratio, the calibrated ratio and the
+  deviation. Eight-mark mode compares against the best-fit nominal rotation;
+  a measured mark more than 7 % from that published ratio produces a warning
+  recommending `--all-positions`.
 - **Inferred positions.** Between two marks the magnet closes both switches,
   so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
   NNE). With `ratio = gain × R / (R + pull-up)` that gives
   `1/ratio = 1/ratio_a + 1/ratio_b − 1/gain`, whatever the pull-up value.
   `gain` is 1 when the supply is exact. It is estimated by a least-squares fit
   of the 8 medians to the nominal resistances, with the pull-up scale left
-  free. A 3 % supply error is enough to misplace an in-between position
+  free. The fit tries all eight 45° rotations and selects the smallest
+  residual; the reported offset maps each measured heading to its nominal
+  electrical heading and is not a measured physical mounting angle. It assumes
+  the sampled marks are the individual-switch positions. The fit is rejected
+  when its root-mean-square ratio error exceeds 0.05; this conservative
+  heuristic can reject an unusual vane and cannot prove that a fit is correct.
+  If it fails, or if the measured marks correspond to intermediate switch
+  positions, use `--all-positions`. A 3 % supply error is enough to misplace an in-between position
   without this step. The inferred position's noise bounds come from its
   neighbours' lowest and highest samples, and all 16 positions then go through
   the checks below. The inference assumes the vane's resistors are within a
@@ -298,15 +503,18 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   published ratio, your ratio and the deviation, marked measured or inferred.
   If any measured mark is more than 7 % from its published ratio, it warns
   that the inferred positions may be wrong and suggests `--all-positions`.
-  In simulation, 7 % warned on about 1 % of builds within tolerance. For vanes
-  with up to ±25 % resistor error it warned on 94 % of the calibrations that
-  passed, and missed 3 of the 122 that misdecoded a heading; a 10 % threshold
-  missed 22 of 133. If your vane differs more, use `--all-positions` to
-  measure all 16 marks.
-- `--samples` below 2 is rejected, because one reading has no spread and would
-  pass the noise and fault-margin checks below whatever the real noise. Two is
-  only the technical minimum: two readings say very little about noise, so
-  **16 is the recommended setting**, not merely a convenient default.
+  Earlier simulations of the unrotated fit found that 7 % warned on about 1 %
+  of builds within tolerance. For vanes with up to ±25 % resistor error it
+  warned on 94 % of passing calibrations and missed 3 of 122 that misdecoded a
+  heading; a 10 % threshold missed 22 of 133. These figures have not been
+  revalidated for the rotation-aware fit. The warning can miss errors; use
+  `--all-positions` to measure all 16 marks if the inference is uncertain.
+- `calibrate --samples` below 2 is rejected, because one reading has no spread
+  and would pass the noise and fault-margin checks below whatever the real
+  noise. Guided `setup` requires at least 3 readings because its verification
+  uses a median and tolerates at most one transient sample. Two is only the
+  low-level calibration minimum: **24 is the recommended setting**, not merely
+  a convenient default.
   `--min-separation` must be
   a finite number greater than 0, since 0 or less would switch that check off.
 - Before it writes the file, it checks that the table can be used:
@@ -335,13 +543,67 @@ one bus, giving up to eight inputs. Pass `--address 0x49` or
   housing clearly, work round in order, and afterwards turn the vane to a few
   known marks and confirm that `misol-vane read --table vane.json` prints
   the expected headings.
-- Mount the vane with its N mark facing true north. If that isn't possible, use
-  `--offset` to add a correction in degrees to the reported heading.
+- Calibrate with the housing fixed in its installed orientation, using a
+  compass to find each heading. Measuring all 16 positions works without
+  assuming a particular mounting direction. The eight-mark mode additionally
+  relies on the individual-switch and nominal-pattern assumptions above.
+  The resulting table accounts for that orientation; if the housing is
+  rotated afterwards, recalibrate or correct the measured rotation with
+  `--offset`.
 - Readings outside the table are reported as faults: `open` above the midpoint
   between the highest ratio and 1 (for example a broken cable or switch), and
   `short` below half the lowest ratio (for example a pinched cable).
 
 ## Hardware validation
+
+On 16 December 2026, a Raspberry Pi 3 Model B polled A0 with the MISOL vane
+connected, using the DFR0553 at `0x48` on I²C bus 1. Direct single-ended A0
+reads at ±4.096 V full scale gave:
+
+| Test | Samples | Result |
+| --- | ---: | --- |
+| Stationary, position 1 | 10, 1 s apart | 3.0700–3.0738 V; 3.8 mV peak-to-peak |
+| Stationary, position 2 | 20, 0.2 s apart | 2.96175–2.96275 V; 1.0 mV peak-to-peak |
+| Manual rotation, two polls | 131 total (30 at 2 s; 101 over 20 s) | 0.42075–3.172625 V |
+
+The stationary spreads are potential noise contributions at two positions,
+not a bound for all headings. The larger spread is 7.2 % of the 53 mV minimum
+nominal gap, below the 13.3 mV quarter-gap calibration margin. The rotation
+polls show the ADC signal changes across a wide range, but were not tagged to
+known headings; the 20-second turn also did not return to its starting voltage.
+They do not validate the compass map. No poll was checked against a multimeter.
+The recorded evidence does not establish that the installed Python package
+was run on the Pi.
+
+On 19 December 2026, a Raspberry Pi 3B+ at address `0x48` was tested with the
+installed v0.1.0 console package in a non-login SSH session. `/dev/i2c-1` was
+present and the `astro` account was in group `i2c`. Both the system
+`/usr/sbin/i2cdetect -y 1` and the package's `scan_i2c_addresses(1)` reported
+only `0x48`. The installed `misol-vane table` command ran successfully, and
+`misol-vane read --address 0x48 --count 20 --interval 0.05 --json` completed
+with no faults. All 20 readings decoded to nominal NNE (22.5°), with measured
+A0 voltages from 1.91563 to 1.91800 V (ratio 0.58049–0.58121) while the
+non-supply-sense command assumed 3.3 V.
+
+This establishes the pinned package install, console entry point, real
+I²C/DFR0553 register path, and repeated live conversion path on the Pi. It does
+**not** establish that the vane was physically oriented at NNE, all 16 heading
+labels are correct, `--supply-channel` works, or the guided calibration can
+complete end to end.
+
+The streamlined v0.1.0 Linux installer was rerun later the same day as a
+normal, non-root `astro` user without `--setup`. It completed with exit 0,
+preserved the existing I²C-group membership, updated the pinned checkout,
+rebuilt and reinstalled v0.1.0, and left an executable
+`~/.local/bin/misol-vane` link. A post-install five-sample JSON read again
+completed with no faults at 1.91563–1.91600 V. This validates the installer and
+post-install CLI path; it still does not validate the interactive guided setup.
+
+An immediate second run of the tagged installer with `--setup` skipped apt,
+Git fetch and pip work and entered the custom installer prompt. The test
+answered `n` to the first question, so setup exited intentionally before any
+hardware calibration. This validates the installed-state fast path and prompt
+launch, but not the rest of guided setup.
 
 The code and the simulated tests can't settle three things; only physical
 testing can:
@@ -375,13 +637,25 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
    closest-pair gap. Record the results (board revision, supply, measured
    values) in an issue so the docs can cite a measurement.
 
+The installed-package I²C and 20-sample A0 read paths have now been validated
+on a real Pi 3B+ (see above). The highest-priority remaining validation is a
+full end-to-end guided `misol-vane setup`, followed by plain
+`misol-vane read --json --count 20` to verify that the installed file's
+hardware settings are used. The bench sweep also needs a return-to-start
+reading, and the SE sweep anomaly (14.08 kΩ where 16 kΩ was expected) should
+be repeated and recorded. Guided setup remains unvalidated on the Pi.
+
 ## Evidence status
 
 | Claim | Basis | Status |
 | --- | --- | --- |
 | Resistance table for Argent 80422 / SparkFun SEN-15901 | Datasheets; `test_nominal_table_matches_argent_published_voltages` | Published |
-| MISOL WH-SP-WD uses the same resistances | Other projects, housing photos | **Assumption, needs measurement** |
+| MISOL WH-SP-WD uses the same resistances | [Bench resistance sweep](#bench-resistance-sweep) | Best clockwise sweep: 7 of 8 readings within 0.7 % of expected values with a 90° offset; heading map provisional |
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
+| DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](#hardware-validation) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
+| Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
+| v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised |
+| v0.1.0 installed-state `--setup` fast path launches on Pi 3B+ | 19 Dec 2026 immediate second installer invocation; answered `n` at first setup question | **Prompt launch confirmed:** no apt/fetch/pip work before prompt; remaining calibration flow not exercised |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
@@ -392,26 +666,26 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Driver register protocol | TI datasheet; `tests/test_ads1115.py` (simulated bus) | Tested in simulation only |
 | Calibration median, separation, noise and fault-margin checks | `tests/test_vane.py` | Tested |
 | Calibration detects a mislabelled position | — | **Not possible with ratio checks; verify headings by hand** |
-| Python package on Python 3.9 / 3.11 / 3.13 | CI (x86-64 containers) | Tested, not on a Pi |
+| Python package on Python 3.11 / 3.13 | CI (x86-64 runners); [installed-package Pi run](#hardware-validation) | Versions tested in CI; v0.1.0 installed-package reads tested on a Pi, guided setup unverified |
 | Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
-| Standalone MISOL vane's RJ11 pinout | — | **Unknown, find with a meter** |
+| Standalone MISOL vane's RJ11 pinout | [Bench resistance sweep](#bench-resistance-sweep) | **Measured on one unit:** black–green varies with rotation; the other five pairs showed no continuity |
 | 100 nF capacitor helps on long cables | — | Untested; cutoff about 330 Hz, so it does not filter 50/60 Hz |
 
 ## Why the Python driver is not imported directly
 
-The package requires Python 3.9 or newer and installs the pure-Python `smbus2`
-dependency on Linux. It is expected to work on 32-bit and 64-bit Raspberry Pi
-OS, but CI runs on x86-64 and the package has not been tested on a Pi.
+The package requires Python 3.11 or newer and installs the pure-Python `smbus2`
+dependency on Linux. CI runs on x86-64; an installed package has also been
+tested for I²C detection and live reads on a Pi 3B+ (see above).
 
 The driver's default 0.5-second timeout includes the initial conversion wait
-and polling. A conversion ready at or after the deadline raises `ADS1115Error`.
-The timeout must include at least one conversion period (`1 / data_rate`) plus
-a 5 ms margin for sleep overshoot and I²C status reads.
+and polling. A conversion ready at or after the deadline raises
+`ADS1115TimeoutError`. The timeout must include at least one conversion period
+(`1 / data_rate`) plus a 5 ms margin for sleep overshoot and I²C status reads.
 
-`vendor/DFRobot_ADS1115` keeps DFRobot's upstream code unchanged, for reference.
-This repo reimplements the driver
+[DFRobot/DFRobot_ADS1115 at `6d3df78d29693bf9e245a223afe0443406bd2980`](https://github.com/DFRobot/DFRobot_ADS1115/tree/6d3df78d29693bf9e245a223afe0443406bd2980)
+is the pinned upstream reference. This repo reimplements the driver
 (`misol_vane/ads1115.py`), because the upstream `python/raspberrypi` module
-(`DFRobot_ADS1115.py`; line numbers are for the vendored copy):
+(`DFRobot_ADS1115.py`; line numbers refer to that commit):
 
 - opens `smbus.SMBus(1)` when imported (line 16), so importing it fails on a PC
   or in CI, and bus 1 is hard-coded;

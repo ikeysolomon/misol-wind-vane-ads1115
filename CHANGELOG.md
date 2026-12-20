@@ -1,0 +1,44 @@
+# Changelog
+
+## 0.1.1
+
+- Add `read --retries` as a shortcut for the independent supply and I²C retry
+  budgets; fault-specific options override it.
+- Add optional bounded CLI read retries for I²C errors and ADS1115 conversion
+  timeouts, separate from the supply-fault retry budget.
+- Retry a complete calibration or verification position up to twice after a
+  supply fault, discarding the partial sample window.
+- Add optional bounded retries for transient supply faults during CLI reads.
+- Check the selected supply channel before and throughout guided setup and
+  calibration, preventing out-of-range samples from entering a saved table.
+- Reject invalid existing calibration files during driver-only installation
+  without overwriting them, including files left by interrupted writes.
+- Check the configured supply channel on every CLI read, including calibrated
+  tables, with voltage limits scaled to the configured supply.
+- Check the driver-only A1 supply reading is 2.9–3.6 V on every sample and
+  report an error outside that range. A floating input can still appear valid.
+- Clarify nominal-table rotation and bench-sweep limitations.
+- Honor the umask and avoid hard-link requirements when creating a nominal
+  table, and report installer failures.
+- Add a Linux `--driver-only` install option with a provisional nominal table,
+  DFR0553 address `0x48`, vane input A0 and A1 supply sensing. Existing
+  calibration is preserved and the setup tool can replace the nominal table.
+- Fit rotated nominal electrical patterns during eight-mark calibration,
+  record the fitted offset and recommend all-position calibration for poor fits.
+- Add circular averaging to `read`, a `--version` flag and an installer check
+  for Python 3.11 or newer.
+- Improve the terminal setup workflow, installer health checks, documentation,
+  hardware reporting and automated checks.
+
+## 0.1.0
+
+- Initial packaged ADS1115 driver, MISOL wind-vane decoder, command-line
+  interface, wiring documentation and simulated tests.
+- Guided Raspberry Pi setup with I2C discovery, hardware metadata,
+  eight-primary or all-position calibration, timed 24-sample recording,
+  median verification and installed calibration loading.
+- Hardened Linux bootstrap installer with release pinning, safe existing-checkout
+  and worktree handling, preflight before host changes, I2C-group guidance,
+  terminal-safe interactive setup and executable checks.
+- CI, mypy, ShellCheck, packaging, typed-package support and installer workflow
+  coverage.

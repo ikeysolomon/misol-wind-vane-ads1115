@@ -1,0 +1,53 @@
+name: Hardware report
+description: Report a real installation or wind-vane measurement
+body:
+  - type: markdown
+    attributes:
+      value: Remove any personal or sensitive information from command output before posting.
+  - type: input
+    id: version
+    attributes:
+      label: Tool version
+      description: Output of `misol-vane --version`.
+    validations:
+      required: true
+  - type: input
+    id: source_commit
+    attributes:
+      label: Installed source commit, if known
+      description: "For installer installs: cat ~/.local/share/misol-wind-vane-venv/.misol-vane-source-commit (adjust for MISOL_VANE_VENV_DIR). For manual installs, use the checkout commit."
+  - type: input
+    id: system
+    attributes:
+      label: Raspberry Pi model, OS and Python version
+      placeholder: Raspberry Pi 3 Model B, Raspberry Pi OS Bookworm, Python 3.11
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: ADS1115 board and revision
+    validations:
+      required: true
+  - type: input
+    id: wiring
+    attributes:
+      label: I2C bus and address, pull-up value and supply sensing
+      placeholder: "Bus 1, 0x48, 4.7 kOhm, A1 supply sensing"
+    validations:
+      required: true
+  - type: textarea
+    id: calibration
+    attributes:
+      label: Calibration and observations
+      description: Include calibration mode, voltages, expected headings and any incorrect readings.
+    validations:
+      required: true
+  - type: textarea
+    id: readings
+    attributes:
+      label: JSON readings
+      description: Output of `misol-vane read --json --count 20`
+      render: json
+    validations:
+      required: true

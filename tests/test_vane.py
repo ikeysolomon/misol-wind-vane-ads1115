@@ -1,6 +1,8 @@
 import io
 import json
 import math
+import os
+import random
 import shlex
 import subprocess
 import sys
@@ -8,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from misol_vane import cli
+from misol_vane import cli, setup_workflow
 from misol_vane.vane import (
     CARDINAL_HEADINGS,
     DEFAULT_PULLUP_OHMS,
@@ -28,9 +30,13 @@ from misol_vane.vane import (
 
 
 class FakeADC:
-    def __init__(self, voltages):
+    def __init__(self, voltages, config_word=0x8583):
         self.voltages = dict(voltages)
+        self.config_word = config_word
         self.closed = False
+
+    def read_config_register(self):
+        return self.config_word
 
     def read_voltage(self, channel):
         value = self.voltages[channel]
@@ -78,6 +84,1231 @@ def test_nominal_table_matches_argent_published_voltages():
     assert set(dict(NOMINAL_RESISTANCES)) == set(ARGENT_PUBLISHED_VOLTS)
     for heading, published in ARGENT_PUBLISHED_VOLTS.items():
         assert vane_voltage(heading, supply=5.0, pullup=10_000) == pytest.approx(published, abs=0.006), heading
+
+
+def test_install_defaults_creates_unverified_table_with_a1_supply_sensing(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(os, "link", lambda *args: pytest.fail("hard link required"))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["install-defaults", "--bus", "2"], out=out, err=err) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    assert data["metadata"]["table_source"] == "nominal"
+    assert data["metadata"]["bus"] == 2
+    assert data["metadata"]["i2c_address"] == 0x48
+    assert data["metadata"]["vane_channel"] == 0
+    assert data["metadata"]["supply_sensing_channel"] == 1
+    assert data["metadata"]["pullup_resistor_ohms"] == 4700
+    table = DirectionTable.from_json(json.dumps(data))
+    for heading, resistance in NOMINAL_RESISTANCES:
+        assert table.match(divider_ratio(resistance, DEFAULT_PULLUP_OHMS))[0] == heading
+
+    def adc_factory(args):
+        assert (args.bus, args.address, args.channel, args.supply_channel) == (2, 0x48, 0, 1)
+        return FakeADC({0: vane_voltage(0), 1: 3.3})
+
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--count", "1", "--json"], adc_factory=adc_factory, out=out, err=err) == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert "uncalibrated" in err.getvalue().lower()
+    assert "assuming a 3.3 V supply" not in err.getvalue()
+    assert "rotat" in err.getvalue().lower()
+
+
+@pytest.mark.parametrize("supply", [0.0, 1.5, 2.899, 3.601, 4.0, math.nan])
+def test_nominal_read_rejects_out_of_range_a1_supply(tmp_path, monkeypatch, supply):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--count", "1", "--json"],
+                    adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: supply}),
+                    out=out, err=err) == 1
+    assert out.getvalue() == ""
+    assert "A1" in err.getvalue() and "2.9" in err.getvalue() and "3.6" in err.getvalue()
+
+
+@pytest.mark.parametrize("supply", [2.9, 3.3, 3.6])
+def test_nominal_read_accepts_in_range_a1_supply(tmp_path, monkeypatch, supply):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda args: FakeADC(
+        {0: vane_voltage(0, supply=supply), 1: supply}
+    ), out=io.StringIO(), err=io.StringIO()) == 0
+
+
+def test_nominal_average_checks_a1_on_every_sample(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    supply_readings = iter([3.3, 2.0])
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--average", "2", "--count", "1", "--json"],
+                    adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supply_readings)}),
+                    sleep=lambda _: None, out=out, err=err) == 1
+    assert out.getvalue() == ""
+    assert "A1" in err.getvalue()
+
+
+def test_read_retries_transient_supply_fault_as_a_complete_sample(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    samples = iter([vane_voltage(90), vane_voltage(0), vane_voltage(180)])
+    supplies = iter([2.0, 3.3, 3.3])
+    sleeps = []
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "2",
+         "--interval", "0", "--supply-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: lambda: next(samples), 1: lambda: next(supplies)}),
+        sleep=sleeps.append, out=out, err=err,
+    )
+    assert result == 0
+    assert [json.loads(line)["heading_deg"] for line in out.getvalue().splitlines()] == [0, 180]
+    assert "retry" in err.getvalue().lower()
+    assert sleeps == [0.1, 0.0]
+
+
+def test_read_fails_when_supply_fault_retries_are_exhausted(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    out, err = io.StringIO(), io.StringIO()
+    sleeps = []
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1",
+         "--supply-fault-retries", "2", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: 2.0}),
+        sleep=sleeps.append, out=out, err=err,
+    )
+    assert result == 1
+    assert out.getvalue() == ""
+    assert err.getvalue().lower().count("retry") == 2
+    assert "Error:" in err.getvalue()
+    assert sleeps == [0.1, 0.1]
+
+
+def test_read_retry_budget_resets_for_each_result(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    supplies = iter([2.0, 3.3, 2.0, 3.3])
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "2",
+         "--interval", "0", "--supply-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supplies)}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert len(out.getvalue().splitlines()) == 2
+    assert err.getvalue().lower().count("retry") == 2
+
+
+def test_read_does_not_retry_other_adc_errors(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+
+    def broken_supply():
+        calls.append(1)
+        raise cli.ADS1115Error("ADC communication failed")
+
+    err = io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", "--supply-fault-retries", "2"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: broken_supply}),
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert calls == [1]
+    assert "ADC communication failed" in err.getvalue()
+    assert "retry" not in err.getvalue().lower()
+
+
+@pytest.mark.parametrize("failure", [OSError("I2C unavailable"), cli.ADS1115TimeoutError("conversion timed out")])
+def test_read_retries_transient_i2c_or_conversion_timeout(monkeypatch, tmp_path, failure):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    values = iter([failure, vane_voltage(0)])
+
+    def vane_reading():
+        value = next(values)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert str(failure) in err.getvalue() and "retry" in err.getvalue().lower()
+
+
+def test_read_io_retry_exhaustion_exits_without_result(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+
+    def broken():
+        calls.append(1)
+        raise OSError("I2C unavailable")
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--io-fault-retries", "2"],
+        adc_factory=lambda args: FakeADC({0: broken}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 1 and len(calls) == 3 and out.getvalue() == ""
+    assert err.getvalue().lower().count("retry") == 2
+    assert "Error: I2C unavailable" in err.getvalue()
+
+
+def test_read_io_retry_budget_resets_for_each_result(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    values = iter([OSError("I2C unavailable"), vane_voltage(0),
+                   OSError("I2C unavailable"), vane_voltage(180)])
+
+    def vane_reading():
+        value = next(values)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "2", "--interval", "0", "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert [json.loads(line)["heading_deg"] for line in out.getvalue().splitlines()] == [0, 180]
+    assert err.getvalue().lower().count("retry") == 2
+
+
+def test_read_io_retries_do_not_retry_clipped_input(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    calls = []
+
+    def clipped():
+        calls.append(1)
+        raise cli.ADS1115Error("input is clipped")
+
+    err = io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--io-fault-retries", "2"],
+        adc_factory=lambda args: FakeADC({0: clipped}),
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1 and calls == [1]
+    assert "input is clipped" in err.getvalue()
+    assert "retry" not in err.getvalue().lower()
+
+
+def test_average_io_retry_discards_incomplete_batch(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    values = iter([vane_voltage(90), OSError("I2C unavailable"), vane_voltage(0), vane_voltage(0)])
+
+    def vane_reading():
+        value = next(values)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--count", "1", "--average", "2", "--sample-interval", "0",
+         "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert "retry" in err.getvalue().lower()
+
+
+def test_read_supply_and_io_retry_budgets_are_independent(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    supplies = iter([OSError("I2C unavailable"), 2.0, 3.3])
+
+    def supply_reading():
+        value = next(supplies)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1",
+         "--supply-fault-retries", "1", "--io-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: supply_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0 and json.loads(out.getvalue())["heading_deg"] == 0
+    assert err.getvalue().lower().count("retry") == 2
+
+
+def test_read_retries_shortcut_covers_both_fault_types(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    supplies = iter([OSError("I2C unavailable"), 2.0, 3.3])
+
+    def supply_reading():
+        value = next(supplies)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", "--retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: supply_reading}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0 and json.loads(out.getvalue())["heading_deg"] == 0
+    assert err.getvalue().lower().count("retry") == 2
+
+
+@pytest.mark.parametrize("specific", ["--supply-fault-retries", "--io-fault-retries"])
+@pytest.mark.parametrize("shortcut_first", [True, False])
+def test_specific_retry_flag_overrides_shortcut_even_when_zero(
+    monkeypatch, tmp_path, specific, shortcut_first
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    options = ["--retries", "3", specific, "0"] if shortcut_first else [specific, "0", "--retries", "3"]
+    calls = []
+
+    def failing_supply():
+        calls.append(1)
+        if specific == "--io-fault-retries":
+            raise OSError("I2C unavailable")
+        return 2.0
+
+    err = io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", *options],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: failing_supply}),
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1 and calls == [1]
+    assert "retry" not in err.getvalue().lower()
+
+
+def test_average_retry_discards_samples_from_failed_batch(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    readings = iter([vane_voltage(90), vane_voltage(90), vane_voltage(0), vane_voltage(0)])
+    supplies = iter([3.3, 2.0, 3.3, 3.3])
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["read", "--nominal", "--supply-channel", "1", "--count", "1", "--average", "2",
+         "--sample-interval", "0", "--supply-fault-retries", "1", "--json"],
+        adc_factory=lambda args: FakeADC({0: lambda: next(readings), 1: lambda: next(supplies)}),
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 0
+    assert json.loads(out.getvalue())["heading_deg"] == 0
+    assert "retry" in err.getvalue().lower()
+
+
+@pytest.mark.parametrize("command", ["setup", "calibrate"])
+def test_calibration_rejects_bad_supply_before_first_heading(tmp_path, command):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    err = io.StringIO()
+    prompts = []
+
+    def answer(prompt):
+        prompts.append(prompt)
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        pytest.fail(f"reached calibration prompt: {prompt}")
+
+    args = [command, "--output", str(output), "--supply-channel", "1"]
+    result = cli.main(
+        args, adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: 2.0}),
+        address_scanner=lambda bus: [0x48], input_fn=answer,
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+    assert not any("Simulate a gust" in prompt for prompt in prompts)
+
+
+def test_calibration_rejects_supply_failure_after_preflight(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    supply = iter([3.3, 2.0, 2.0, 2.0])
+    err = io.StringIO()
+    result = cli.main(
+        ["calibrate", "--output", str(output), "--supply-channel", "1", "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supply)}),
+        input_fn=lambda _: "", sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
+def test_setup_rejects_supply_failure_during_calibration(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    supply = iter([3.3, 2.0, 2.0, 2.0])
+    err = io.StringIO()
+
+    def answer(prompt):
+        if "connected" in prompt:
+            return "yes"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        return ""
+
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: vane_voltage(0), 1: lambda: next(supply)}),
+        address_scanner=lambda bus: [0x48], input_fn=answer,
+        sleep=lambda _: None, out=io.StringIO(), err=err,
+    )
+    assert result == 1
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
+def test_setup_preserves_existing_calibration_when_verification_supply_retries_fail(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    heading = 0.0
+    supply_reads = 0
+
+    def read_supply():
+        nonlocal supply_reads
+        supply_reads += 1
+        return 3.3 if supply_reads <= 25 else 2.0
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Simulate a gust" in prompt:
+            heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        return ""
+
+    out, err = io.StringIO(), io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: read_supply}),
+        address_scanner=lambda bus: [0x48], input_fn=answer,
+        sleep=lambda _: None, out=out, err=err,
+    )
+    assert result == 1 and supply_reads == 28
+    assert out.getvalue().count("Retrying position") == 2
+    assert "A1" in err.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
+@pytest.mark.parametrize("supply,expected", [(5.0, 0), (3.3, 1)])
+def test_calibrated_table_checks_configured_supply_voltage(tmp_path, monkeypatch, supply, expected):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    del data["metadata"]["table_source"]
+    data["metadata"]["full_scale"] = 6.144
+    data["metadata"]["supply_voltage"] = 5.0
+    path.write_text(json.dumps(data))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda args: FakeADC(
+        {0: vane_voltage(0, supply=supply), 1: supply}
+    ), out=out, err=err) == expected
+    if expected:
+        assert "A1" in err.getvalue()
+        assert out.getvalue() == ""
+
+
+def test_calibrated_table_checks_its_configured_supply_channel(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    del data["metadata"]["table_source"]
+    data["metadata"]["supply_sensing_channel"] = 2
+    path.write_text(json.dumps(data))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["read", "--count", "1"], adc_factory=lambda args: FakeADC(
+        {0: vane_voltage(0), 2: 2.0}
+    ), out=out, err=err) == 1
+    assert "A2" in err.getvalue() and out.getvalue() == ""
+
+
+def test_previous_nominal_a1_config_is_preserved_and_can_be_bypassed(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    path = tmp_path / "misol-vane" / "calibration.json"
+    data = json.loads(path.read_text())
+    data["metadata"]["supply_sensing_channel"] = 1
+    path.write_text(json.dumps(data))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    assert json.loads(path.read_text())["metadata"]["supply_sensing_channel"] == 1
+
+    def adc_factory(args):
+        assert args.supply_channel is None
+        return FakeADC({0: vane_voltage(0)})
+
+    assert cli.main(["read", "--nominal", "--count", "1"], adc_factory=adc_factory,
+                    out=io.StringIO(), err=io.StringIO()) == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX umask permissions")
+def test_install_defaults_respects_umask(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    old_umask = os.umask(0o027)
+    try:
+        assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    finally:
+        os.umask(old_umask)
+    assert (tmp_path / "misol-vane" / "calibration.json").stat().st_mode & 0o777 == 0o640
+
+
+def test_install_defaults_preserves_existing_calibration(tmp_path, monkeypatch):
+    path = tmp_path / "custom.json"
+    existing = DirectionTable.from_resistances().to_json()
+    path.write_text(existing)
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["install-defaults"], out=out, err=err) == 0
+    assert path.read_text() == existing
+    assert "not overwritten" in out.getvalue()
+
+
+@pytest.mark.parametrize("existing", ['{"entries": [', '{"entries": []}', '{"entries": "bad"}'])
+def test_install_defaults_rejects_existing_corrupt_file_without_overwriting(tmp_path, monkeypatch, existing):
+    path = tmp_path / "calibration.json"
+    path.write_text(existing)
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["install-defaults"], out=out, err=err) == 1
+    assert path.read_text() == existing
+    assert "not overwritten" in err.getvalue()
+    assert "Can't use table" in err.getvalue()
+
+
+def test_install_defaults_rejects_existing_table_with_invalid_metadata(tmp_path, monkeypatch):
+    path = tmp_path / "calibration.json"
+    data = json.loads(DirectionTable.from_resistances().to_json())
+    data["metadata"] = {"supply_sensing_channel": 5}
+    existing = json.dumps(data)
+    path.write_text(existing)
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert path.read_text() == existing
+    assert "supply_sensing_channel" in err.getvalue()
+
+
+@pytest.mark.parametrize("channel", [True, False, 1.0, "1", [], 4])
+def test_read_rejects_invalid_saved_supply_channel_before_opening_adc(tmp_path, channel):
+    path = tmp_path / "calibration.json"
+    data = json.loads(DirectionTable.from_resistances().to_json())
+    data["metadata"] = {"supply_sensing_channel": channel}
+    path.write_text(json.dumps(data))
+    err = io.StringIO()
+    result = cli.main(
+        ["read", "--table", str(path), "--count", "1"],
+        adc_factory=lambda args: pytest.fail("ADC opened"),
+        out=io.StringIO(), err=err,
+    )
+    assert result == 2
+    assert "supply_sensing_channel" in err.getvalue()
+
+
+def test_install_defaults_reports_file_left_by_interrupted_write(tmp_path, monkeypatch):
+    path = tmp_path / "calibration.json"
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+
+    def interrupt_dump(_data, output, **_kwargs):
+        output.write('{"entries": [')
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli.json, "dump", interrupt_dump)
+        with pytest.raises(KeyboardInterrupt):
+            cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO())
+
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert path.read_text() == '{"entries": ['
+    assert "invalid" in err.getvalue() and "not overwritten" in err.getvalue()
+
+
+def test_install_defaults_reports_unwritable_destination(tmp_path, monkeypatch):
+    path = tmp_path / "existing-directory"
+    path.mkdir()
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert "Can't install" in err.getvalue()
+
+
+def test_install_defaults_reports_partially_written_file(tmp_path, monkeypatch):
+    path = tmp_path / "calibration.json"
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(path))
+
+    def fail_sync(_fd):
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(cli.os, "fsync", fail_sync)
+    err = io.StringIO()
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=err) == 1
+    assert "simulated write failure" in err.getvalue()
+    assert "may be incomplete" in err.getvalue()
+    assert path.exists()
+
+
+def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
+    out = io.StringIO()
+    err = io.StringIO()
+    code = cli.main(
+        ["setup"],
+        out=out,
+        err=err,
+        input_fn=lambda prompt: "n",
+        address_scanner=lambda bus: pytest.fail("scanned"),
+        adc_factory=lambda args: pytest.fail("ADC opened"),
+    )
+    assert code == 1
+    assert "Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver installer" in out.getvalue()
+    assert "scans the Raspberry Pi bus" in out.getvalue()
+    assert "Setup stopped" in err.getvalue()
+
+
+@pytest.mark.parametrize("supply_fault_at", [None, 2, 26])
+def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch, supply_fault_at):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    assert cli.main(["install-defaults"], out=io.StringIO(), err=io.StringIO()) == 0
+    prompts = iter(["yes", ""])
+    heading = CARDINAL_HEADINGS[0]
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return next(prompts)
+        if "address" in prompt:
+            return next(prompts)
+        if "Pull-up resistor number" in prompt:
+            return "3"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Verification:" in prompt:
+            heading = next(
+                expected for expected in setup_workflow.VERIFICATION_HEADINGS
+                if f"({expected:g} deg)" in prompt
+            )
+            return ""
+        if "Install the calibration?" in prompt:
+            return "yes"
+        heading = next(points)
+        return ""
+
+    supply_reads = 0
+
+    def read_supply():
+        nonlocal supply_reads
+        supply_reads += 1
+        return 2.0 if supply_reads == supply_fault_at else 3.3
+
+    adc = FakeADC({0: lambda: vane_voltage(heading, pullup=10_000), 1: read_supply})
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--samples", "3", "--supply-channel", "1",
+         "--full-scale", "6.144", "--supply-voltage", "3.25"],
+        adc_factory=lambda args: adc,
+        address_scanner=lambda bus: [0x52],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+
+    installed = tmp_path / "config" / "misol-vane" / "calibration.json"
+    assert code == 0
+    assert "Available I2C addresses on bus 1: 0x52" in out.getvalue()
+    assert "Installed calibration for the driver" in out.getvalue()
+    assert ("Retrying position" in out.getvalue()) == (supply_fault_at is not None)
+    assert out.getvalue().count("Verification median:") == 8
+    assert "== Step " not in out.getvalue()
+    assert "Calibration [" not in out.getvalue()
+    installed_data = json.loads(installed.read_text())
+    installed_table = DirectionTable.from_json(json.dumps(installed_data))
+    assert dict(installed_table.entries)[22.5] == pytest.approx(
+        divider_ratio(6570, 10_000), abs=0.0001
+    )
+    metadata = installed_data["metadata"]
+    assert metadata["bus"] == 1
+    assert metadata["i2c_address"] == 0x52
+    assert metadata["vane_channel"] == 0
+    assert metadata["pullup_resistor_ohms"] == 10_000
+    assert metadata["supply_sensing_channel"] == 1
+    assert metadata["full_scale"] == 6.144
+    assert metadata["supply_voltage"] == 3.25
+    assert metadata["samples_per_position"] == 3
+    assert metadata["positions_measured"] == 8
+    assert metadata["positions_inferred"] == 8
+    assert metadata["nominal_electrical_offset_deg"] == 0
+    assert metadata["calibration_date"]
+
+    read_out = io.StringIO()
+    read_err = io.StringIO()
+    read_settings = {}
+
+    def read_adc(args):
+        read_settings.update(bus=args.bus, address=args.address, channel=args.channel,
+                             supply_channel=args.supply_channel, full_scale=args.full_scale,
+                             supply_voltage=args.supply_voltage)
+        return FakeADC({0: vane_voltage(0.0, pullup=10_000), 1: 3.3})
+
+    assert cli.main(
+        ["read", "--count", "1"],
+        adc_factory=read_adc,
+        out=read_out,
+        err=read_err,
+    ) == 0
+    assert read_settings == {
+        "bus": 1, "address": 0x52, "channel": 0, "supply_channel": 1,
+        "full_scale": 6.144, "supply_voltage": 3.25,
+    }
+    assert f"Using installed calibration {installed}" in read_err.getvalue()
+
+
+@pytest.mark.parametrize("all_positions", [False, True])
+def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, all_positions):
+    class TerminalOutput(io.StringIO):
+        def isatty(self):
+            return True
+
+    headings = [heading for heading, _ in NOMINAL_RESISTANCES]
+    current_heading = 0.0
+
+    def answer(prompt):
+        nonlocal current_heading
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        current_heading = next(
+            heading for heading in headings if f"({heading:g} deg)" in prompt
+        )
+        return ""
+
+    out = TerminalOutput()
+    output = tmp_path / "calibration.json"
+    arguments = ["setup", "--output", str(output), "--samples", "3"]
+    if all_positions:
+        arguments.append("--all-positions")
+    result = cli.main(
+        arguments,
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(current_heading)}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+    text = out.getvalue()
+    total = 16 if all_positions else 8
+    assert result == 0
+    assert output.exists()
+    offset = json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"]
+    assert offset == (None if all_positions else 0)
+    assert [line for line in text.splitlines() if line.startswith("== Step ")] == [
+        "== Step 1 of 5: Connect and configure ==",
+        "== Step 2 of 5: Check connection ==",
+        "== Step 3 of 5: Measure directions ==",
+        "== Step 4 of 5: Verify directions ==",
+        "== Step 5 of 5: Install calibration ==",
+    ]
+    assert f"Calibration [{'#' * 16}] {total}/{total} (100%)" in text
+    assert f"Verification [{'#' * 16}] {total}/{total} (100%)" in text
+    assert f"Calibration [{'-' * 16}] 0/{total} (0%)" in text
+    assert f"Calibration [{'#' * 8}{'-' * 8}] {total // 2}/{total} (50%)" in text
+    assert "[OK] Setup complete" in text
+    assert "\x1b" not in text
+
+
+def test_setup_terminal_does_not_report_completion_after_connection_failure():
+    class TerminalOutput(io.StringIO):
+        def isatty(self):
+            return True
+
+    out = TerminalOutput()
+    err = io.StringIO()
+    result = cli.main(
+        ["setup"],
+        out=out,
+        err=err,
+        input_fn=lambda prompt: "yes",
+        address_scanner=lambda bus: [],
+        adc_factory=lambda args: pytest.fail("ADC opened"),
+    )
+    assert result == 1
+    assert "No I2C devices answered" in err.getvalue()
+    assert "[OK] Setup complete" not in out.getvalue()
+    assert "Step 2 of 5" not in out.getvalue()
+
+
+def test_setup_terminal_explains_how_to_address_adc_open_failure(tmp_path):
+    class TerminalOutput(io.StringIO):
+        def isatty(self):
+            return True
+
+    answers = iter(["yes", "", "", "N"])
+    err = io.StringIO()
+
+    def fail_open(args):
+        raise OSError("permission denied")
+
+    result = cli.main(
+        ["setup", "--output", str(tmp_path / "calibration.json")],
+        out=TerminalOutput(),
+        err=err,
+        input_fn=lambda prompt: next(answers),
+        address_scanner=lambda bus: [0x48],
+        adc_factory=fail_open,
+    )
+    assert result == 1
+    assert "Can't open the ADC: permission denied" in err.getvalue()
+    assert "I2C permissions, power and wiring" in err.getvalue()
+
+
+def test_setup_calibrates_rotated_housing_and_reports_nominal_offset(tmp_path):
+    rotation = 90.0
+    heading = 0.0
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Verification:" in prompt:
+            heading = next(
+                value for value in setup_workflow.VERIFICATION_HEADINGS if f"({value:g} deg)" in prompt
+            )
+        else:
+            heading = next(points)
+        return ""
+
+    out = io.StringIO()
+    output = tmp_path / "calibration.json"
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage((heading + rotation) % 360)}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert result == 0
+    assert "Best-fit nominal electrical pattern offset: 90 deg" in out.getvalue()
+    assert "differ from the published values" not in out.getvalue()
+    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 90
+    table = DirectionTable.from_json(output.read_text())
+    assert table.match(vane_voltage(22.5 + rotation) / 3.3)[0] == 22.5
+
+
+def test_setup_rejects_intermediate_marks_without_overwriting_calibration(tmp_path):
+    heading = 0.0
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Verification:" in prompt or "Install the calibration?" in prompt:
+            pytest.fail("incompatible calibration reached verification")
+        heading = next(points)
+        return ""
+
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    out = io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage((heading + 22.5) % 360)}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert result == 1
+    assert "rerun with --all-positions" in out.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
+def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
+    heading = CARDINAL_HEADINGS[0]
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return "0x48"
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Verification:" in prompt:
+            heading = next(
+                expected for expected in setup_workflow.VERIFICATION_HEADINGS
+                if f"({expected:g} deg)" in prompt
+            )
+            return ""
+        if "Install the calibration?" in prompt:
+            return "no"
+        heading = next(points)
+        return ""
+
+    output = tmp_path / "calibration.json"
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert code == 1
+    assert "Verification median: 0.0 deg N" in out.getvalue()
+    assert "Calibration was not installed" in out.getvalue()
+    assert not output.exists()
+
+
+def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
+    heading = CARDINAL_HEADINGS[0]
+    points = iter(CARDINAL_HEADINGS)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return "48"
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Verification:" in prompt:
+            heading = 90.0
+            return ""
+        if "Install the calibration?" in prompt:
+            pytest.fail("installation prompted after failed verification")
+        heading = next(points)
+        return ""
+
+    output = tmp_path / "calibration.json"
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert code == 1
+    assert "Expected north (0 deg), so calibration was not installed" in out.getvalue()
+    assert not output.exists()
+
+
+def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(tmp_path):
+    heading = 0.0
+    degrees = [value for value, _ in NOMINAL_RESISTANCES]
+
+    def prompt_heading(prompt):
+        return next(value for value in degrees if f"({value:g} deg)" in prompt)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return "0x48"
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        if "Verification:" in prompt:
+            expected = prompt_heading(prompt)
+            heading = 45.0 if expected == 22.5 else expected
+            return ""
+        if "Install the calibration?" in prompt:
+            pytest.fail("installation prompted after failed intermediate verification")
+        heading = prompt_heading(prompt)
+        return ""
+
+    output = tmp_path / "calibration.json"
+    output.write_text("existing calibration")
+    out = io.StringIO()
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "3", "--all-positions"],
+        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        sleep=lambda _: None,
+        out=out,
+        err=io.StringIO(),
+    )
+    assert code == 1
+    assert "Expected north-north-east (22.5 deg)" in out.getvalue()
+    assert output.read_text() == "existing calibration"
+
+
+def test_setup_verification_uses_median_of_multiple_readings():
+    args = cli.build_parser().parse_args(["setup", "--samples", "3"])
+    table = DirectionTable.from_resistances()
+    samples = []
+    for heading in setup_workflow.VERIFICATION_HEADINGS:
+        samples.extend([3.3, vane_voltage(heading), vane_voltage(heading)])
+    values = iter(samples)
+    adc = FakeADC({0: lambda: next(values)})
+    prompts = []
+    out = io.StringIO()
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return "yes" if "Install the calibration?" in prompt else ""
+
+    assert setup_workflow.confirm_setup_calibration(args, adc, table, out, answer, lambda _: None)
+    assert len(prompts) == len(setup_workflow.VERIFICATION_HEADINGS) + 1
+    assert out.getvalue().count("(3 readings)") == len(setup_workflow.VERIFICATION_HEADINGS)
+
+
+def test_sample_ratios_counts_down_and_records_for_three_seconds():
+    clock = [0.0]
+    read_times = []
+
+    class TimedADC(FakeADC):
+        def read_voltage(self, channel):
+            read_times.append(clock[0])
+            clock[0] += 0.02
+            return super().read_voltage(channel)
+
+    vane = WindVane(TimedADC({0: 1.0}))
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    out = io.StringIO()
+    ratios = setup_workflow._sample_ratios(vane, 24, out, sleep, lambda: clock[0])
+    assert len(ratios) == 24
+    assert sleeps[:3] == [1.0, 1.0, 1.0]
+    assert sleeps[3:] == pytest.approx([3.0 / 23 - 0.02] * 23)
+    assert read_times[-1] - read_times[0] == pytest.approx(3.0)
+    assert "Recorded 24 samples over 3 seconds" in out.getvalue()
+
+
+def test_sample_ratios_restarts_window_after_supply_fault():
+    clock = [0.0]
+    read_times = []
+    supplies = iter([3.3, 2.0, 3.3, 3.3, 3.3])
+    voltages = iter([2.0, 2.0, 1.0, 1.0, 1.0])
+
+    class TimedADC(FakeADC):
+        def read_voltage(self, channel):
+            if channel == 0:
+                read_times.append(clock[0])
+                return next(voltages)
+            return next(supplies)
+
+    vane = WindVane(cli._SupplyCheckedADC(TimedADC({}), 1, 3.3), supply_channel=1)
+
+    def sleep(seconds):
+        clock[0] += seconds
+
+    out = io.StringIO()
+    ratios = setup_workflow._sample_ratios(vane, 3, out, sleep, lambda: clock[0])
+    assert ratios == pytest.approx([1.0 / 3.3] * 3)
+    assert read_times[-3:] == pytest.approx([7.5, 9.0, 10.5])
+    assert "Retrying position (1/2)" in out.getvalue()
+
+
+def test_setup_sample_error_recommends_current_default(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["calibrate", "--output", "vane.json", "--samples", "1"])
+    assert "24 is the recommended setting" in capsys.readouterr().err
+
+
+def test_setup_verification_rejects_two_bad_readings_out_of_five():
+    args = cli.build_parser().parse_args(["setup", "--samples", "5"])
+    correct = vane_voltage(setup_workflow.VERIFICATION_HEADINGS[0])
+    values = iter([3.3, 3.3, correct, correct, correct])
+    adc = FakeADC({0: lambda: next(values)})
+    out = io.StringIO()
+
+    assert not setup_workflow.confirm_setup_calibration(
+        args,
+        adc,
+        DirectionTable.from_resistances(),
+        out,
+        lambda prompt: "",
+        lambda _: None,
+    )
+    assert "2 of 5 readings did not decode" in out.getvalue()
+    assert out.getvalue().lower().count("calibration was not installed") == 1
+
+
+def test_setup_verification_accepts_persistent_small_noise():
+    args = cli.build_parser().parse_args(["setup", "--samples", "3"])
+    table = DirectionTable.from_resistances()
+    delta = table.min_separation * 0.2
+    samples = []
+    for heading in setup_workflow.VERIFICATION_HEADINGS:
+        ratio = dict(table.entries)[heading]
+        samples.extend(3.3 * (ratio + sign * delta) for sign in (-1, 0, 1))
+    values = iter(samples)
+    adc = FakeADC({0: lambda: next(values)})
+    out = io.StringIO()
+
+    assert setup_workflow.confirm_setup_calibration(
+        args,
+        adc,
+        table,
+        out,
+        lambda prompt: "yes" if "Install the calibration?" in prompt else "",
+        lambda _: None,
+    )
+    assert out.getvalue().count("(3 readings)") == len(setup_workflow.VERIFICATION_HEADINGS)
+
+
+@pytest.mark.parametrize("voltage, fault", [(0.0, "short"), (3.3, "open")])
+def test_cli_setup_checks_live_vane_connection_before_calibration(tmp_path, voltage, fault):
+    def answer(prompt):
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt:
+            return ""
+        if "Pull-up resistor number" in prompt:
+            return "2"
+        if "Supply-sense jumper channel" in prompt:
+            return "1"
+        pytest.fail(f"calibration prompt reached after {fault} fault: {prompt}")
+
+    err = io.StringIO()
+    output = tmp_path / "calibration.json"
+    code = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda args: FakeADC({0: voltage, 1: 3.3}),
+        address_scanner=lambda bus: [0x48],
+        input_fn=answer,
+        out=io.StringIO(),
+        err=err,
+    )
+    assert code == 1
+    assert f"Connection check failed: ADS1115 A0 reports a {fault} fault" in err.getvalue()
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(("answer", "continued"), [("n", False), ("yes", True)])
+def test_setup_requires_confirmation_for_nonstandard_config_register(answer, continued):
+    args = cli.build_parser().parse_args(["setup"])
+    args.address = 0x52
+    args.supply_channel = 1
+    adc = FakeADC({0: vane_voltage(0.0), 1: 3.3}, config_word=0x1234)
+    out = io.StringIO()
+    err = io.StringIO()
+    assert setup_workflow.check_setup_connection(
+        args, adc, out, err, lambda prompt: answer
+    ) is continued
+    assert "config sanity check" in err.getvalue()
+    if continued:
+        assert "Connection check passed" in out.getvalue()
+    else:
+        assert "stopped before writing" in err.getvalue()
+
+
+@pytest.mark.parametrize("config", [0xC383, 0xD383])
+def test_setup_does_not_warn_after_a_previous_driver_read(config):
+    args = cli.build_parser().parse_args(["setup"])
+    args.address = 0x48
+    args.supply_channel = 1
+    adc = FakeADC({0: vane_voltage(0.0), 1: 3.3}, config_word=config)
+    out = io.StringIO()
+    err = io.StringIO()
+    assert setup_workflow.check_setup_connection(
+        args, adc, out, err, lambda prompt: pytest.fail("unexpected confirmation")
+    )
+    assert err.getvalue() == ""
+
+
+def test_cli_setup_rejects_an_address_not_found_by_the_scan():
+    answers = iter(["yes", "0x48"])
+    err = io.StringIO()
+    code = cli.main(
+        ["setup"],
+        input_fn=lambda prompt: next(answers),
+        address_scanner=lambda bus: [0x49],
+        adc_factory=lambda args: pytest.fail("ADC opened"),
+        out=io.StringIO(),
+        err=err,
+    )
+    assert code == 1
+    assert "0x48 did not answer" in err.getvalue()
+
+
+def test_cli_setup_accepts_a_custom_pullup(tmp_path):
+    args = cli.build_parser().parse_args(["setup", "--output", str(tmp_path / "vane.json")])
+    answers = iter(["yes", "", "5", "5.6", "1"])
+    assert cli.cmd_setup(
+        args,
+        io.StringIO(),
+        lambda prompt: next(answers),
+        lambda bus: [0x52],
+        io.StringIO(),
+    )
+    assert args.pullup == 5_600
+    assert args.supply_channel == 1
+
+
+def test_cli_setup_can_skip_supply_sensing(tmp_path):
+    args = cli.build_parser().parse_args(["setup", "--output", str(tmp_path / "vane.json")])
+    answers = iter(["yes", "", "2", "none"])
+    out = io.StringIO()
+    assert cli.cmd_setup(
+        args,
+        out,
+        lambda prompt: next(answers),
+        lambda bus: [0x48],
+        io.StringIO(),
+    )
+    assert args.supply_channel is None
+    assert "Supply sensing disabled; assuming 3.3 V" in out.getvalue()
+    data = json.loads(setup_workflow._serialize_calibration(args, DirectionTable.from_resistances(), None))
+    assert data["metadata"]["supply_sensing_channel"] is None
+
+
+def test_cli_rejects_abbreviated_hardware_options(capsys):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["read", "--addr", "0x49"], out=io.StringIO())
+    assert exited.value.code == 2
+    assert "unrecognized arguments: --addr" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("heading, _", NOMINAL_RESISTANCES)
@@ -258,6 +1489,65 @@ def test_read_average_with_counts_handles_faults_cancellation_and_wraparound(vol
         assert average.heading_deg is None
 
 
+def test_cli_read_averages_wraparound_and_reports_sample_counts():
+        voltages = iter([vane_voltage(337.5), 3.3, vane_voltage(22.5)] * 2)
+        out = io.StringIO()
+        sleeps = []
+        result = cli.main(
+            ["read", "--nominal", "--average", "3", "--sample-interval", "0.2",
+             "--interval", "2", "--count", "2", "--json"],
+            adc_factory=lambda args: FakeADC({0: lambda: next(voltages)}),
+            out=out,
+            err=io.StringIO(),
+            sleep=sleeps.append,
+        )
+        assert result == 0
+        assert [json.loads(line) for line in out.getvalue().splitlines()] == [
+            {"heading_deg": 0.0, "compass": "N", "good_samples": 2, "total_samples": 3},
+        ] * 2
+        assert sleeps == [0.2, 0.2, 2.0, 0.2, 0.2]
+
+
+@pytest.mark.parametrize("voltages,good_samples", [
+        ([0.0, 3.3], 0),
+        ([vane_voltage(0), vane_voltage(180)], 2),
+])
+def test_cli_read_average_reports_unavailable_direction(voltages, good_samples):
+        values = iter(voltages)
+        out = io.StringIO()
+        assert cli.main(
+            ["read", "--nominal", "--average", "2", "--count", "1", "--json"],
+            adc_factory=lambda args: FakeADC({0: lambda: next(values)}),
+            out=out,
+            err=io.StringIO(),
+            sleep=lambda _: None,
+        ) == 0
+        assert json.loads(out.getvalue()) == {
+            "heading_deg": None, "compass": None, "good_samples": good_samples, "total_samples": 2
+        }
+
+
+def test_cli_reports_version_without_opening_adc(capsys):
+        from misol_vane import __version__
+
+        with pytest.raises(SystemExit) as exited:
+            cli.main(["--version"], adc_factory=lambda args: pytest.fail("ADC opened"))
+        assert exited.value.code == 0
+        assert capsys.readouterr().out.strip() == f"misol-vane {__version__}"
+
+
+@pytest.mark.parametrize("options", [
+        ["--average", "0"],
+        ["--average", "-1"],
+        ["--sample-interval", "-0.1"],
+        ["--sample-interval", "nan"],
+])
+def test_cli_read_rejects_invalid_average_options(options):
+        with pytest.raises(SystemExit) as exited:
+            cli.main(["read", *options], adc_factory=lambda args: pytest.fail("ADC opened"))
+        assert exited.value.code == 2
+
+
 @pytest.mark.parametrize("method", ["read_average", "read_average_with_counts"])
 def test_read_average_propagates_adc_errors(method):
     vane = WindVane(FakeADC({0: math.nan}))
@@ -360,6 +1650,68 @@ def test_cardinal_calibration_infers_every_in_between_position(gain, pullup_erro
         assert any(naive.match(true[h])[0] != h for h, _ in NOMINAL_RESISTANCES)
 
 
+@pytest.mark.parametrize("rotation", range(0, 360, 45))
+@pytest.mark.parametrize("gain,pullup_error", [(1.0, 1.0), (0.97, 1.05), (1.03, 0.95)])
+def test_cardinal_calibration_handles_rotated_housing(rotation, gain, pullup_error):
+    nominal = dict(NOMINAL_RESISTANCES)
+    pullup = DEFAULT_PULLUP_OHMS * pullup_error
+    expected = {
+        heading: gain * divider_ratio(nominal[(heading + rotation) % 360], pullup)
+        for heading, _ in NOMINAL_RESISTANCES
+    }
+    measured = [(heading, [expected[heading]] * 3) for heading in CARDINAL_HEADINGS]
+    table = calibrated_table_from_cardinals(measured)
+    assert [table.match(expected[heading])[0] for heading, _ in NOMINAL_RESISTANCES] == [
+        heading for heading, _ in NOMINAL_RESISTANCES
+    ]
+
+
+def test_cardinal_calibration_public_result_includes_electrical_offset():
+    from misol_vane import calibrated_table_from_cardinals_with_rotation
+
+    nominal = dict(NOMINAL_RESISTANCES)
+    measurements = [
+        (heading, [divider_ratio(nominal[(heading + 90) % 360], DEFAULT_PULLUP_OHMS)] * 3)
+        for heading in CARDINAL_HEADINGS
+    ]
+    table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
+    assert offset == 90
+    assert table.entries == calibrated_table_from_cardinals(measurements).entries
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_cardinal_calibration_identifies_noisy_90_degree_rotation_with_resistor_tolerance(seed):
+    from misol_vane import calibrated_table_from_cardinals_with_rotation
+
+    rng = random.Random(seed)
+    nominal = dict(NOMINAL_RESISTANCES)
+    resistances = {
+        heading: nominal[heading] * rng.uniform(0.95, 1.05)
+        for heading in CARDINAL_HEADINGS
+    }
+    measurements = []
+    for heading in CARDINAL_HEADINGS:
+        electrical_heading = (heading + 90) % 360
+        ratio = divider_ratio(resistances[electrical_heading], DEFAULT_PULLUP_OHMS)
+        readings = [ratio + rng.uniform(-0.001, 0.001) for _ in range(7)]
+        measurements.append((heading, readings))
+
+    table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
+    assert offset == 90
+    assert all(table.match(median(readings))[0] == heading for heading, readings in measurements)
+
+
+@pytest.mark.parametrize("rotation", [22.5 + 45 * index for index in range(8)])
+def test_cardinal_calibration_rejects_intermediate_switch_positions(rotation):
+    nominal = dict(NOMINAL_RESISTANCES)
+    measurements = [
+        (heading, [divider_ratio(nominal[(heading + rotation) % 360], DEFAULT_PULLUP_OHMS)] * 3)
+        for heading in CARDINAL_HEADINGS
+    ]
+    with pytest.raises(CalibrationError, match="rerun with --all-positions"):
+        calibrated_table_from_cardinals(measurements)
+
+
 def test_cardinal_calibration_checks_inferred_positions_and_headings():
     measured = [(h, s) for h, s in nominal_measurements() if h in CARDINAL_HEADINGS]
     with pytest.raises(ValueError, match="eight headings"):
@@ -432,7 +1784,7 @@ def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
     output = tmp_path / "vane.json"
     out = io.StringIO()
     code = cli.main(["calibrate", "--output", str(output), "--samples", "2", "--all-positions"],
-                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane)
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane, sleep=lambda _: None)
     assert code == 1
     assert not output.exists()
     assert "ENE (67.5) and E (90) are only 0.0006 apart" in out.getvalue()
@@ -451,7 +1803,8 @@ def test_cli_calibrate_labels_fault_readings(tmp_path, voltage):
     output = tmp_path / "vane.json"
     out = io.StringIO()
     assert cli.main(["calibrate", "--output", str(output), "--samples", "2"],
-                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane) == 130
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane,
+                    sleep=lambda _: None) == 130
     assert "(nominal table says fault)" in out.getvalue()
     assert "nominal table says None" not in out.getvalue()
     assert not output.exists()
@@ -462,14 +1815,15 @@ def test_cli_calibrate_reports_an_open_circuit_instead_of_crashing(tmp_path):
     output = tmp_path / "vane.json"
     out = io.StringIO()
     code = cli.main(["calibrate", "--output", str(output), "--samples", "2"],
-                    adc_factory=lambda args: FakeADC({0: lambda: 3.3}), out=out, input_fn=lambda p: "")
+                    adc_factory=lambda args: FakeADC({0: lambda: 3.3}), out=out,
+                    input_fn=lambda p: "", sleep=lambda _: None)
     assert code == 1
     assert not output.exists()
     assert "ratios must be between 0 and 1" in out.getvalue()
 
 
 @pytest.mark.parametrize("argv, message", [
-    (["read", "--address", "0x50"], "not an ADS1115 address"),
+    (["read", "--address", "0x78"], "not a normal 7-bit I2C address"),
     (["read", "--channel", "1", "--supply-channel", "1"], "must differ"),
 ])
 def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, message):
@@ -477,6 +1831,12 @@ def test_cli_rejects_bad_hardware_options_without_a_traceback(capsys, argv, mess
         cli.main(argv, adc_factory=lambda args: pytest.fail("ADC opened"), out=io.StringIO())
     assert exited.value.code == 2
     assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("value", "expected"), [("48", 0x48), ("52", 0x52), ("0x60", 0x60)])
+def test_cli_accepts_detected_wide_range_i2c_addresses(value, expected):
+    args = cli.build_parser().parse_args(["read", "--address", value, "--count", "1"])
+    assert args.address == expected
 
 
 def test_cli_reports_hardware_errors_in_one_line(tmp_path):
@@ -649,6 +2009,13 @@ def test_cli_calibrate_rejects_options_that_disable_a_check(tmp_path, capsys, op
     assert not output.exists()
 
 
+def test_cli_setup_requires_three_verification_samples(capsys):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["setup", "--samples", "2"], adc_factory=lambda args: pytest.fail("ADC opened"))
+    assert exited.value.code == 2
+    assert "too few for setup verification; use at least 3" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("argv", [
     ["table", "--supply-voltage", "0"],
     ["table", "--supply-voltage", "-3.3"],
@@ -659,6 +2026,9 @@ def test_cli_calibrate_rejects_options_that_disable_a_check(tmp_path, capsys, op
     ["read", "--interval", "-1"],
     ["read", "--interval", "nan"],
     ["read", "--count", "-1"],
+    ["read", "--supply-fault-retries", "-1"],
+    ["read", "--io-fault-retries", "-1"],
+    ["read", "--retries", "-1"],
     ["read", "--count", "-" + "9" * 400],
     ["read", "--offset", "nan"],
     ["read", "--offset", "inf"],
@@ -799,7 +2169,8 @@ def test_cli_calibrate_warns_when_a_measured_mark_is_far_from_published(tmp_path
 
     out = io.StringIO()
     code = cli.main(["calibrate", "--output", str(tmp_path / "v.json"), "--samples", "2"] + extra,
-                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane)
+                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane,
+                    sleep=lambda _: None)
     assert code == 0
     text = out.getvalue()
     assert ("WARNING: E (90) differ" in text) is warned
@@ -826,6 +2197,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
         adc_factory=lambda args: adc,
         out=cal_out,
         input_fn=turn_vane,
+        sleep=lambda _: None,
     )
     assert len(asked) == prompts
     assert [p.name for p in tmp_path.iterdir()] == ["vane.json"]     # no temp file left behind
@@ -833,7 +2205,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
     assert len(table.entries) == 16
     text = cal_out.getvalue()
     assert text.index("compass") < text.index("0.0 deg ratio")
-    assert "means of blowing air" in text
+    assert "simulate a gust of wind" in text
     assert "by hand" not in text
     rows = [line for line in text.splitlines() if line.startswith("|") and " deg |" in line]
     assert len(rows) == 16
@@ -864,7 +2236,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
 def test_write_replacing_keeps_mode_and_leaves_no_temp_file(tmp_path):
     import os
     import stat
-    from misol_vane.cli import _write_replacing
+    from misol_vane.setup_workflow import _write_replacing
 
     target = tmp_path / "vane.json"
     _write_replacing(target, "one")
@@ -886,7 +2258,7 @@ def _current_umask():
 
 
 def test_write_replacing_follows_a_symlink(tmp_path):
-    from misol_vane.cli import _write_replacing
+    from misol_vane.setup_workflow import _write_replacing
 
     real = tmp_path / "real.json"
     real.write_text("old")

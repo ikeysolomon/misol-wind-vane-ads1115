@@ -16,8 +16,8 @@ from __future__ import annotations
 import json
 import math
 import time
-from dataclasses import dataclass
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from .ads1115 import _validate_channel
@@ -96,6 +96,7 @@ def divider_ratio(resistance_ohms: float, pullup_ohms: float) -> float:
 
 
 def compass_point(heading_deg: float) -> str:
+    """Return the nearest of 16 compass points for a heading in degrees."""
     return COMPASS_POINTS[int(((heading_deg % 360.0) + 11.25) // 22.5) % 16]
 
 
@@ -115,6 +116,8 @@ def circular_mean(headings_deg: Iterable[float]) -> float | None:
 
 @dataclass(frozen=True)
 class VaneReading:
+    """One decoded reading, with raw and offset headings and any detected fault."""
+
     ratio: float
     heading_deg: float | None
     compass: str | None
@@ -124,6 +127,7 @@ class VaneReading:
     supply_voltage: float | None = None
 
     def as_dict(self) -> dict:
+        """Return a JSON-ready mapping with ratios and voltages rounded to five places."""
         return {
             "heading_deg": self.heading_deg,
             "compass": self.compass,
@@ -137,6 +141,8 @@ class VaneReading:
 
 @dataclass(frozen=True)
 class VaneAverage:
+    """Circular mean and the counts of valid and total samples."""
+
     heading_deg: float | None
     good_samples: int
     total_samples: int
@@ -170,6 +176,7 @@ class DirectionTable:
         resistances: Iterable[tuple[float, float]] = NOMINAL_RESISTANCES,
         pullup_ohms: float = DEFAULT_PULLUP_OHMS,
     ) -> "DirectionTable":
+        """Build a table from heading/resistance pairs and a fitted pull-up."""
         pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
         return cls(
             (h, divider_ratio(finite_number(r, "resistance", positive=True), pullup_ohms))
@@ -184,14 +191,18 @@ class DirectionTable:
     @property
     def supply_tolerance(self) -> float:
         """Largest relative supply error (assumed vs real) that still decodes every heading."""
+        # A supply error scales each ratio. The higher of two adjacent ratios
+        # must move less than half their gap to remain on its side of the midpoint.
         return min((b - a) / (2.0 * b) for (_, a), (_, b) in zip(self.entries, self.entries[1:]))
 
     @property
     def open_threshold(self) -> float:
+        """Ratio at or above which an open circuit is reported."""
         return (self.entries[-1][1] + 1.0) / 2.0
 
     @property
     def short_threshold(self) -> float:
+        """Ratio at or below which a short circuit is reported."""
         return self.entries[0][1] / 2.0
 
     def match(self, ratio: float) -> tuple[float | None, str | None]:
@@ -205,6 +216,7 @@ class DirectionTable:
         return heading, None
 
     def to_json(self) -> str:
+        """Serialize heading/ratio entries as JSON, rounding ratios to six places."""
         entries = sorted(self.entries)
         return json.dumps(
             {"entries": [{"heading_deg": h, "ratio": round(r, 6)} for h, r in entries]},
@@ -213,6 +225,7 @@ class DirectionTable:
 
     @classmethod
     def from_json(cls, text: str) -> "DirectionTable":
+        """Load and validate heading/ratio entries from JSON."""
         data = json.loads(text)
         return cls((e["heading_deg"], e["ratio"]) for e in data["entries"])
 
@@ -271,6 +284,7 @@ class WindVane:
             raise RuntimeError(f"{what} {channel} returned {value!r}, not a finite voltage") from None
 
     def read_ratio(self) -> tuple[float, float, float]:
+        """Return the divider ratio, vane voltage and measured or assumed supply voltage."""
         voltage = self._read_channel(self.channel, "vane channel")
         supply = self.supply_voltage
         if self.supply_channel is not None:
@@ -278,11 +292,12 @@ class WindVane:
             if supply <= 0.1:
                 raise RuntimeError(
                     f"supply channel {self.supply_channel} reads {supply:.3f} V; "
-                    "check the supply wiring and the A1 +/SIG jumper"
+                    "check the supply wiring and the supply-channel jumper"
                 )
         return voltage / supply, voltage, supply
 
     def read(self) -> VaneReading:
+        """Read and decode one direction, applying the configured heading offset."""
         ratio, voltage, supply = self.read_ratio()
         raw, fault = self.table.match(ratio)
         heading = None if raw is None else (raw + self.offset_deg) % 360.0
@@ -346,10 +361,12 @@ OUTER_FRACTION = 0.5
 # The noise checks compare each position's spread with its gaps; one sample
 # has no spread, so it would pass them whatever the real noise.
 MIN_CALIBRATION_SAMPLES = 2
-DEFAULT_CALIBRATION_SAMPLES = 16
+DEFAULT_CALIBRATION_SAMPLES = 24
 
 
 class CalibrationError(ValueError):
+    """Calibration rejection containing one or more explanatory problems."""
+
     def __init__(self, problems: Sequence[str]) -> None:
         super().__init__("; ".join(problems))
         self.problems = list(problems)
@@ -444,6 +461,9 @@ def _check_positions(positions: list[_Position], table: DirectionTable, min_sepa
 
 
 CARDINAL_HEADINGS: tuple[float, ...] = tuple(45.0 * i for i in range(8))
+# Eight-mark inference assumes the readings are individual-switch positions.
+# Reject a poor nominal fit rather than treating intermediate positions as marks.
+MAX_CARDINAL_FIT_RMS = 0.05
 
 
 def between_ratio(ratio_a: float, ratio_b: float, gain: float = 1.0) -> float:
@@ -473,8 +493,16 @@ def fit_gain(
     nominal table. ``scale`` absorbs pull-up tolerance; ``gain`` captures an
     assumed supply voltage that differs from the real one.
     """
+    return _fit_gain_with_residual(measured, pullup_ohms, 0.0)[1]
+
+
+def _fit_gain_with_residual(
+    measured: Sequence[tuple[float, float]],
+    pullup_ohms: float,
+    rotation: float,
+) -> tuple[float, float]:
     nominal = dict(NOMINAL_RESISTANCES)
-    q = [pullup_ohms / nominal[h % 360.0] for h, _ in measured]
+    q = [pullup_ohms / nominal[(h + rotation) % 360.0] for h, _ in measured]
     r = [ratio for _, ratio in measured]
 
     def best(log_scale: float) -> tuple[float, float]:
@@ -490,7 +518,7 @@ def fit_gain(
         if nearest == s:
             step /= 2.0
         s = nearest
-    return best(s)[1]
+    return best(s)
 
 
 def calibrated_table_from_cardinals(
@@ -500,11 +528,27 @@ def calibrated_table_from_cardinals(
 ) -> DirectionTable:
     """Build a 16-position table from samples at N, NE, E, SE, S, SW, W and NW.
 
-    Each in-between position is inferred with :func:`between_ratio`, using
-    the gain from :func:`fit_gain`. Its noise bounds come from its neighbours'
+    Each in-between position is inferred with :func:`between_ratio`, using a
+    gain fitted to the best of eight nominal rotations. Its noise bounds come from its neighbours'
     lowest and highest samples. Then every check in :func:`calibrated_table`
     runs on all 16 positions. The inference assumes a vane wired like the
     nominal one, with resistors within a few percent of their nominal values.
+    """
+    return calibrated_table_from_cardinals_with_rotation(
+        measurements, min_separation, pullup_ohms
+    )[0]
+
+
+def calibrated_table_from_cardinals_with_rotation(
+    measurements: Sequence[tuple[float, Sequence[float]]],
+    min_separation: float = DEFAULT_MIN_SEPARATION,
+    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> tuple[DirectionTable, float]:
+    """Return the inferred table and best-fit nominal electrical offset in degrees.
+
+    Add the offset to a measured heading to obtain its nominal electrical
+    heading. The offset is a fit, not a measured physical mounting angle.
+    The assumptions and validation match :func:`calibrated_table_from_cardinals`.
     """
     min_separation = finite_number(min_separation, "min_separation", positive=True)
     pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
@@ -515,7 +559,20 @@ def calibrated_table_from_cardinals(
     for heading, mid, _, _ in measured:
         if not 0.0 < mid < 1.0:
             raise ValueError(f"ratios must be between 0 and 1, not {mid:.4f} at {heading:g} degrees")
-    gain = fit_gain([(h, m) for h, m, _, _ in measured], pullup_ohms)
+    median_measurements = [(h, m) for h, m, _, _ in measured]
+    rotation, (residual, gain) = min(
+        (
+            (rotation, _fit_gain_with_residual(median_measurements, pullup_ohms, rotation))
+            for rotation in CARDINAL_HEADINGS
+        ),
+        key=lambda candidate: candidate[1][0],
+    )
+    fit_rms = math.sqrt(residual / len(median_measurements))
+    if fit_rms > MAX_CARDINAL_FIT_RMS:
+        raise CalibrationError([
+            f"Eight-mark readings do not fit the nominal switch pattern "
+            f"(ratio RMS error {fit_rms:.4f}); rerun with --all-positions"
+        ])
     by_heading = {h % 360.0: p for h, *p in measured}
     positions: list[_Position] = list(measured)
     for heading in CARDINAL_HEADINGS:
@@ -527,4 +584,4 @@ def calibrated_table_from_cardinals(
         positions.append((heading + 22.5, mid, low, high))
     table = DirectionTable((h, m) for h, m, _, _ in positions)
     _check_positions(positions, table, min_separation)
-    return table
+    return table, rotation

@@ -2,22 +2,38 @@ name: CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Shell syntax
+        run: bash -n scripts/install-linux.sh
+      - name: ShellCheck
+        run: shellcheck scripts/install-linux.sh
+
   python:
     runs-on: ubuntu-latest
-    # Official images keep EOL versions such as 3.9 (Raspberry Pi OS Bullseye).
-    container: python:${{ matrix.python-version }}-slim
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.13"]
+        python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
       - run: pip install .[test] pyflakes
       - run: python -m pyflakes misol_vane tests tools
-      - name: mypy (checks Python 3.9 compatibility; see pyproject.toml)
+      - run: python -m ruff check misol_vane tests tools
+      - name: mypy (see pyproject.toml)
         if: matrix.python-version == '3.13'
-        run: pip install "mypy<2" smbus2 && python -m mypy
+        run: pip install mypy smbus2 && python -m mypy
       - run: python -m pytest -q

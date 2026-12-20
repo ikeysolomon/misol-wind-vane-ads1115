@@ -1,17 +1,19 @@
-# MISOL wind vane → DFRobot Gravity ADS1115
+# Analogue wind vane driver for Raspberry Pi
 
-Read a standalone **MISOL MS-WH-SP-WD** wind vane on a Raspberry Pi using a
-**DFRobot Gravity ADS1115 (DFR0553)** and Python.
+Read an analogue wind vane with an ADS1115 ADC. The reference build uses a
+standalone **MISOL MS-WH-SP-WD** vane and a **DFRobot Gravity DFR0553** board.
 
-> **Proposed design:** neither the wiring nor the MISOL resistance table has
-> been verified on real hardware. The table comes from similar vanes; measure
-> your vane before relying on it. See [evidence status](docs/hardware.md#evidence-status).
+> **Hardware status:** I²C detection and live readings have been checked on a
+> Raspberry Pi 3B+. Heading accuracy and the complete guided setup remain
+> unverified. A bench sweep suggests the reference vane may be rotated relative
+> to the nominal table. See [evidence status](docs/hardware.md#evidence-status).
 
 ## What you need
 
-- Raspberry Pi running Raspberry Pi OS, with Python 3.9 or newer.
-- Standalone MISOL MS-WH-SP-WD vane with its RJ11 cable, and a DFR0553 ADC.
-- A **4.7 kΩ resistor**, an A1 jumper, connecting leads, and a multimeter.
+- Raspberry Pi running Raspberry Pi OS or Debian with Python 3.11 or newer.
+- Standalone vane with its own RJ11 cable, and an ADS1115 board. Other vanes
+  and boards need electrical verification and calibration.
+- A **4.7 kΩ resistor**, connecting leads, an A1 jumper and a multimeter.
 - A compass and a fan or hair dryer on cold for calibration.
 
 See the [bill of materials](BOM.md) for connectors and tools.
@@ -19,85 +21,71 @@ See the [bill of materials](BOM.md) for connectors and tools.
 ## Wiring
 
 **Disconnect power first.** Find the vane's two wires with a multimeter; do
-not assume its RJ11 pinout. See [finding the vane pair](docs/hardware.md#finding-the-vane-pair).
+not assume its RJ11 pinout or wire colours. See
+[finding the vane pair](docs/hardware.md#finding-the-vane-pair).
 
-1. Connect the ADC's I²C VCC, SDA, SCL and GND to the Pi's 3V3 (pin 1), SDA
-   (pin 3), SCL (pin 5) and GND (pin 6), respectively.
+1. Connect the DFR0553 I²C VCC, SDA, SCL and GND to the Pi's 3V3 (pin 1),
+   SDA (pin 3), SCL (pin 5) and GND (pin 6), respectively.
 2. Connect the 4.7 kΩ resistor between A0 `+` and A0 signal. Connect the vane
    between A0 signal and A0 GND.
-3. Jumper A1 signal to A1 `+` so the software can measure the supply.
+3. Jumper A1 signal to A1 `+` for supply sensing. If omitted, select no supply
+   sensing during setup and configure the assumed supply voltage.
 
-**Never connect the pull-up to the Pi's 5 V pins.** Match pins by their
-labels, not cable colours. The software defaults to a 4.7 kΩ pull-up; a
-different value must be specified when calibrating or using the nominal table.
-Recalibrate if the physical resistor changes.
+**Never connect the pull-up to the Pi's 5 V pins.** Match pins by their labels,
+not cable colours. Check a different ADC board's schematic before wiring it.
+The software must use the fitted pull-up value; recalibrate if it changes.
 
 ![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg)
 
-The A1 jumper is recommended and is assumed in the commands below. If you
-omit it, omit `--supply-channel 1` from both calibration and read commands;
-the software then assumes a 3.3 V supply, so measure it carefully
-([supply tolerance](docs/hardware.md#supply-tolerance)).
-
 ## Raspberry Pi quick start
 
-1. Enable I²C and reboot:
+1. Download and review the installer for the current **v0.1.1** release:
 
    ```sh
-   sudo raspi-config nonint do_i2c 0
-   sudo reboot
+   curl -fsSLo /tmp/misol-vane-install.sh \
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.1/scripts/install-linux.sh
+   cat /tmp/misol-vane-install.sh
    ```
 
-2. After reconnecting, install the prerequisites and the package:
+2. Install as your normal user, not with `sudo`:
 
    ```sh
-   sudo apt update
-   sudo apt install -y git python3 python3-venv i2c-tools
-   git clone https://github.com/ikeysolomon/misol-wind-vane-ads1115.git
-   cd misol-wind-vane-ads1115
-   python3 -m venv .venv
-   . .venv/bin/activate
-   pip install .
+   bash /tmp/misol-vane-install.sh
+   export PATH="$HOME/.local/bin:$PATH"
    ```
 
-   In a new shell, run `cd misol-wind-vane-ads1115 && . .venv/bin/activate`
-   before using `misol-vane`.
+   The installer enables I²C and installs system prerequisites and the driver.
+   If prompted, log out and back in for I²C group membership; reboot if
+   `/dev/i2c-1` is unavailable. Add the `export` line to `~/.profile` for
+   future shells.
 
-3. Check that the ADC appears on the bus:
+3. With the vane fixed in its installed orientation, start guided setup:
 
    ```sh
-   i2cdetect -y 1
+   misol-vane setup --bus 1 --all-positions
    ```
 
-   Look for `48`, or `49` if the board's address switch is set to 0x49. For
-   0x49, add `--address 0x49` to both commands in the next step.
+   Follow the prompts to select the detected ADC, fitted pull-up and supply
+   channel. Use the compass and blow steadily **from** each requested direction.
+   This command measures all 16 positions; without `--all-positions`, setup
+   measures eight and infers the rest. Setup verifies the recorded headings
+   before asking permission to install the calibration.
 
-4. Align the vane's N mark with north, then start setup:
-
-   ```sh
-   misol-vane calibrate --output vane.json --supply-channel 1 --all-positions
-   ```
-
-   Follow the prompts, blowing steadily **from** each requested direction.
-   Measuring all 16 positions avoids assuming your MISOL matches the published
-   table. For another pull-up value, add `--pullup` with its resistance in
-   ohms. Calibration prints the read command for your settings.
-
-5. Confirm it works:
+4. Confirm the readings:
 
    ```sh
-   misol-vane read --table vane.json --supply-channel 1
+   misol-vane read --count 20
    ```
 
    Turn the vane to several known directions and check the displayed compass
-   points. For example, north should show `0.0 deg N` when aligned north.
-   Press Ctrl+C to stop. If headings are wrong or a fault appears, see
-   [troubleshooting](docs/hardware.md#troubleshooting). Calibration cannot
-   detect a position labelled incorrectly, so this check matters.
+   points. Calibration cannot catch every mislabelled position. If the ADC
+   is not detected, readings jump, or a fault appears, see
+   [troubleshooting](docs/hardware.md#troubleshooting).
 
-For eight-mark calibration, mounting offsets, custom wiring and fault
-thresholds, see [calibration and mounting](docs/hardware.md#calibration-and-mounting).
-Run `misol-vane --help` for all commands.
+Setup saves the calibration and hardware settings for subsequent reads. For
+installation options, manual setup, offsets and other commands, see
+[installation and command reference](docs/hardware.md#installation-and-command-reference).
+Run `misol-vane --help` for command-line help.
 
 ## Python
 
@@ -105,37 +93,38 @@ Run `misol-vane --help` for all commands.
 from pathlib import Path
 from misol_vane import ADS1115, DirectionTable, WindVane
 
-table = DirectionTable.from_json(Path("vane.json").read_text())
+table = DirectionTable.from_json(Path("vane.json").read_text())  # or the setup output path
 with ADS1115(bus=1, address=0x48) as adc:
-    vane = WindVane(adc, supply_channel=1, table=table)  # omit supply_channel without A1 jumper
+    vane = WindVane(adc, supply_channel=1, table=table)
     print(vane.read())
     print(vane.read_average_with_counts(samples=8))
 ```
 
-Omit `table` to use the unverified nominal table. Channels must be integers 0–3
-and the supply channel must differ from the vane channel, including with a
-custom ADC. Faults are excluded from averages; the result includes good and
-total sample counts. ADC errors raise an exception rather than becoming headings.
+Omit `supply_channel` without the A1 jumper, or omit `table` to use the
+uncalibrated nominal table. Channels must be integers 0–3 and the supply
+channel must differ from the vane channel, including with a custom ADC.
+Faults are excluded from averages; ADC errors raise an exception.
 
 ## Documentation
 
 - [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
-- [Hardware notes](docs/hardware.md) — electrical calculations, compatibility,
-  calibration details and evidence.
+- [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
+  compatibility and evidence.
 - [Bill of materials](BOM.md) — parts and tools.
-- [Wiring diagrams](docs/wiring/) — generated schematics and expected voltages.
-- [`vendor/DFRobot_ADS1115/`](vendor/DFRobot_ADS1115/) — upstream reference code.
+- [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
+- [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
 
 ## Development
 
 ```sh
 pip install -e .[test]
 python -m pytest
+python -m ruff check misol_vane tests tools
 python tools/make_diagrams.py  # after changing the vane table or diagram code
 ```
 
-CI tests Python 3.9, 3.11 and 3.13 on x86-64. The tests simulate the hardware;
-they do not verify a physical Pi or vane.
+CI tests Python 3.11 and 3.13 on x86-64. Simulated tests do not establish
+physical heading accuracy.
 
 ## Releases
 
@@ -160,4 +149,4 @@ reproduction steps or your vane model, wiring and measurements as appropriate.
 
 ## Licence
 
-MIT. `vendor/DFRobot_ADS1115` is © DFRobot, also under the MIT licence.
+MIT. The linked DFRobot source is © DFRobot, also under the MIT licence.

@@ -1,0 +1,243 @@
+"""Argument parsing and shared hardware configuration for the command line."""
+
+from __future__ import annotations
+
+import argparse
+import math
+import os
+from pathlib import Path
+from typing import Callable, Optional
+
+from . import __version__
+from .ads1115 import ADS1115, ADS1115Error, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS
+from .vane import (
+    DEFAULT_CALIBRATION_SAMPLES,
+    DEFAULT_MIN_SEPARATION,
+    DEFAULT_PULLUP_OHMS,
+    MIN_CALIBRATION_SAMPLES,
+    DirectionTable,
+    WindVane,
+)
+
+CLI_DESCRIPTION = """Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver.
+
+Use ``setup`` to detect I2C, select the ADS1115, calibrate every wind direction
+and install the calibration used by this driver's ``read`` command.
+"""
+
+PULLUP_CHOICES_OHMS = (2_200.0, 4_700.0, 10_000.0, 22_000.0)
+
+
+class SupplyFaultError(ADS1115Error):
+    """A measured divider supply is outside the configured safety limits."""
+
+
+def parse_address(value: str) -> int:
+    """Parse a normal 7-bit I2C address, including i2cdetect-style hex."""
+    text = value.strip().lower()
+    # i2cdetect displays two-hex-digit addresses without a 0x prefix.
+    base = 16 if len(text) == 2 and not text.startswith("0x") else 0
+    try:
+        address = int(text, base)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{value} is not a 7-bit I2C address") from error
+    if not MIN_I2C_ADDRESS <= address <= MAX_I2C_ADDRESS:
+        raise argparse.ArgumentTypeError(
+            f"{value} is not a normal 7-bit I2C address "
+            f"(0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x})"
+        )
+    return address
+
+
+def _calibration_samples(value: str) -> int:
+    count = int(value)
+    if count < MIN_CALIBRATION_SAMPLES:
+        raise argparse.ArgumentTypeError(
+            f"{count} is too few: the noise checks need at least {MIN_CALIBRATION_SAMPLES} "
+            f"readings per position to see any spread "
+            f"({DEFAULT_CALIBRATION_SAMPLES} is the recommended setting)")
+    return count
+
+
+def _setup_samples(value: str) -> int:
+    count = _calibration_samples(value)
+    if count < 3:
+        raise argparse.ArgumentTypeError(
+            f"{count} is too few for setup verification; use at least 3 readings "
+            f"per position ({DEFAULT_CALIBRATION_SAMPLES} recommended)"
+        )
+    return count
+
+
+def _positive_ratio(value: str) -> float:
+    number = float(value)
+    if not (math.isfinite(number) and number > 0):
+        raise argparse.ArgumentTypeError(
+            f"{value} would disable the check; give a finite ratio greater than 0 "
+            f"(default {DEFAULT_MIN_SEPARATION:g})")
+    return number
+
+
+def _finite(convert: Callable[[str], float], minimum: float, inclusive: bool, what: str):
+    def parse(value: str):
+        number = convert(value)
+        # Python ints never overflow, but math.isfinite() converts to float and can.
+        finite = isinstance(number, int) or math.isfinite(number)
+        ok = number >= minimum if inclusive else number > minimum
+        if not (finite and ok):
+            raise argparse.ArgumentTypeError(f"{value} is not {what}")
+        return number
+    return parse
+
+
+_finite_float = _finite(float, -math.inf, False, "a finite number")
+
+_positive_float = _finite(float, 0, False, "a finite number greater than 0")
+_non_negative_float = _finite(float, 0, True, "a finite number of seconds, 0 or more")
+_non_negative_int = _finite(int, 0, True, "0 (forever) or a positive whole number")
+_positive_int = _finite(int, 0, False, "a positive whole number")
+
+
+def default_calibration_path() -> Path:
+    configured = os.environ.get("MISOL_VANE_CALIBRATION")
+    if configured:
+        return Path(configured).expanduser()
+    config_home = os.environ.get("XDG_CONFIG_HOME")
+    root = Path(config_home).expanduser() if config_home else Path.home() / ".config"
+    return root / "misol-vane" / "calibration.json"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="misol-vane", description=CLI_DESCRIPTION, allow_abbrev=False
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    hw = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    hw.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
+    hw.add_argument(
+        "--address",
+        type=parse_address,
+        default=0x48,
+        help=f"7-bit I2C address (0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x}; default 0x48)",
+    )
+    hw.add_argument("--channel", type=int, default=0, choices=range(4), help="vane input (default A0)")
+    hw.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
+                    help="ADC range in volts; must exceed --supply-voltage (default 4.096 for the Pi's 3.3 V)")
+    hw.add_argument("--supply-channel", type=int, choices=range(4),
+                    help="input tied to the divider supply, measured on every read")
+
+    divider = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    divider.add_argument("--supply-voltage", type=_positive_float, default=3.3,
+                         help="divider supply when --supply-channel isn't used (default 3.3)")
+    divider.add_argument("--pullup", type=_positive_float,
+                         help=f"pull-up resistor in ohms (default {DEFAULT_PULLUP_OHMS:g})")
+
+    read = sub.add_parser(
+        "read", parents=[hw, divider], help="print vane readings", allow_abbrev=False
+    )
+    read.add_argument("--offset", type=_finite_float, default=0.0,
+                      help="degrees added to every heading to correct the mounting")
+    read.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
+    read.add_argument("--nominal", action="store_true",
+                      help="ignore the installed calibration and use the nominal table")
+    read.add_argument("--interval", type=_non_negative_float, default=1.0,
+                      help="seconds between readings")
+    read.add_argument("--count", type=_non_negative_int, default=0,
+                      help="number of readings (0 = forever)")
+    read.add_argument("--json", action="store_true", help="print one JSON object per reading")
+    read.add_argument("--average", type=_positive_int, metavar="SAMPLES",
+                      help="output a circular average of this many readings per result")
+    read.add_argument("--sample-interval", type=_non_negative_float, default=0.1,
+                      help="seconds between samples when averaging (default 0.1)")
+    read.add_argument("--retries",
+                      type=_finite(int, 0, True, "a non-negative whole number"), default=0, metavar="N",
+                      help="retry each supply and I2C fault up to N times per result (default 0)")
+    read.add_argument("--supply-fault-retries",
+                      type=_finite(int, 0, True, "a non-negative whole number"), metavar="N",
+                      help="override --retries for supply voltage faults")
+    read.add_argument("--io-fault-retries",
+                      type=_finite(int, 0, True, "a non-negative whole number"), metavar="N",
+                      help="override --retries for I2C errors or conversion timeouts")
+
+    sub.add_parser(
+        "table",
+        parents=[divider],
+        help="print expected voltages for the nominal table",
+        allow_abbrev=False,
+    )
+
+    defaults = sub.add_parser(
+        "install-defaults",
+        help="install an uncalibrated reference table without opening the ADC",
+        allow_abbrev=False,
+    )
+    defaults.add_argument("--bus", type=_non_negative_int, default=1, help="I2C bus number (default 1)")
+
+    cal = sub.add_parser(
+        "calibrate",
+        parents=[hw, divider],
+        help="record a table for your vane",
+        allow_abbrev=False,
+    )
+    cal.add_argument("--output", type=Path, required=True, help="where to write the JSON table")
+    cal.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
+                     help=f"readings per position; at least {MIN_CALIBRATION_SAMPLES}, "
+                          f"{DEFAULT_CALIBRATION_SAMPLES} recommended (default {DEFAULT_CALIBRATION_SAMPLES})")
+    cal.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
+                     help=f"smallest ratio gap allowed between neighbouring positions "
+                          f"(default {DEFAULT_MIN_SEPARATION:g})")
+    cal.add_argument("--all-positions", action="store_true",
+                     help="measure all 16 positions; by default the 8 main marks are measured "
+                          "and the 8 in-between positions are inferred")
+
+    setup = sub.add_parser(
+        "setup", parents=[divider],
+        help="detect the ADS1115, calibrate it, and install the driver calibration",
+        allow_abbrev=False,
+    )
+    setup.add_argument("--bus", type=int, default=1, help="I2C bus number (default 1)")
+    setup.add_argument("--channel", type=int, default=0, choices=range(4),
+                       help="vane input (default A0)")
+    setup.add_argument("--full-scale", type=float, default=4.096, choices=sorted(GAINS),
+                       help="ADC range in volts; must exceed --supply-voltage (default 4.096)")
+    setup.add_argument("--supply-channel", type=int, choices=range(4),
+                       help="input tied to the divider supply, measured on every read")
+    setup.add_argument("--output", type=Path, default=default_calibration_path(),
+                       help=f"installed calibration file (default {default_calibration_path()})")
+    setup.add_argument("--samples", type=_setup_samples, default=DEFAULT_CALIBRATION_SAMPLES,
+                       help=f"readings per position; at least 3 "
+                            f"(default {DEFAULT_CALIBRATION_SAMPLES})")
+    setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
+                       help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
+    setup.add_argument(
+        "--all-positions",
+        action="store_true",
+        help="measure and verify all 16 positions instead of inferring the 8 in-between positions",
+    )
+
+    return parser
+
+
+def make_adc(args: argparse.Namespace) -> ADS1115:
+    """Create an ADC from parsed hardware options."""
+    return ADS1115(bus=args.bus, address=args.address, full_scale=args.full_scale)
+
+
+def pullup_ohms(args: argparse.Namespace) -> float:
+    """Return the selected pull-up resistance, or the default in ohms."""
+    # --pullup defaults to None so cmd_read can tell whether it was given.
+    return DEFAULT_PULLUP_OHMS if args.pullup is None else args.pullup
+
+
+def make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = None) -> WindVane:
+    """Create a vane reader using the parsed hardware and calibration options."""
+    return WindVane(
+        adc,
+        channel=args.channel,
+        supply_voltage=args.supply_voltage,
+        supply_channel=args.supply_channel,
+        table=table or DirectionTable.from_resistances(pullup_ohms=pullup_ohms(args)),
+        offset_deg=getattr(args, "offset", 0.0),
+    )

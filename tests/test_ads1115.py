@@ -1,6 +1,7 @@
 import pytest
 
-from misol_vane.ads1115 import TIMEOUT_MARGIN, ADS1115, ADS1115Error, code_to_signed
+from misol_vane import ads1115
+from misol_vane.ads1115 import TIMEOUT_MARGIN, ADS1115, ADS1115Error, ADS1115TimeoutError, code_to_signed
 
 
 class FakeBus:
@@ -37,6 +38,32 @@ def make_adc(bus, **kwargs):
     return ADS1115(bus=bus, sleep=sleep, monotonic=lambda: clock["now"], **kwargs)
 
 
+def test_scan_i2c_addresses_reports_only_responding_devices(monkeypatch):
+    class ScanBus:
+        def __init__(self):
+            self.closed = False
+            self.reads = []
+
+        def write_quick(self, address):
+            if address not in (0x40,):
+                raise OSError("no device")
+
+        def read_byte(self, address):
+            self.reads.append(address)
+            if address not in (0x52,):
+                raise OSError("no device")
+            return 0
+
+        def close(self):
+            self.closed = True
+
+    bus = ScanBus()
+    monkeypatch.setattr(ads1115, "open_bus", lambda number: bus)
+    assert ads1115.scan_i2c_addresses(1) == [0x40, 0x52]
+    assert 0x52 in bus.reads
+    assert bus.closed
+
+
 @pytest.mark.parametrize(
     "channel, full_scale, rate, expected",
     [
@@ -59,6 +86,29 @@ def test_read_writes_config_then_returns_voltage():
 
     assert bus.writes == [(0x49, 0x01, [0xE3, 0x83])]
     assert volts == pytest.approx(26400 * 4.096 / 32768)
+
+
+def test_read_config_register_does_not_write():
+    bus = FakeBus()
+    adc = make_adc(bus)
+    assert adc.read_config_register() == 0x8383
+    assert bus.writes == []
+
+
+@pytest.mark.parametrize("config", [0x8583, 0x8383, 0xC383, 0xD383])
+def test_config_sanity_accepts_reset_and_driver_written_values(config):
+    assert ads1115.config_sanity_matches(config)
+
+
+def test_config_sanity_rejects_wrong_stable_fields():
+    assert not ads1115.config_sanity_matches(0x1234)
+
+
+def test_nonstandard_i2c_address_is_supported():
+    bus = FakeBus(code=1000)
+    adc = make_adc(bus, address=0x52)
+    adc.read_voltage(0)
+    assert bus.writes[0][0] == 0x52
 
 
 def test_negative_codes_use_twos_complement():
@@ -89,7 +139,7 @@ def test_waits_for_conversion_to_finish():
 
 def test_times_out_when_conversion_never_finishes():
     adc = make_adc(FakeBus(busy_polls=10**9), timeout=0.05)
-    with pytest.raises(ADS1115Error, match="did not finish"):
+    with pytest.raises(ADS1115TimeoutError, match="did not finish"):
         adc.read_raw(0)
 
 
@@ -135,7 +185,7 @@ def test_timeout_includes_initial_conversion_wait(data_rate):
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"full_scale": 5.0}, {"data_rate": 100}, {"address": 0x50},
+    [{"full_scale": 5.0}, {"data_rate": 100}, {"address": 0x78},
      {"timeout": 0}, {"timeout": True}, {"timeout": 10**400}, {"timeout": "0.5"}, {"timeout": None}, {"timeout": -1}, {"timeout": float("nan")}, {"timeout": float("inf")}],
 )
 def test_rejects_invalid_settings(kwargs):

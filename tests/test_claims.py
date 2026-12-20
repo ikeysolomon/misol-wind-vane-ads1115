@@ -5,7 +5,14 @@ Datasheet constants are named with their source so a reviewer can check them.
 
 import pytest
 
-from misol_vane.vane import DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, WindVane, divider_ratio
+from misol_vane.vane import (
+    DEFAULT_PULLUP_OHMS,
+    NOMINAL_RESISTANCES,
+    DirectionTable,
+    WindVane,
+    compass_point,
+    divider_ratio,
+)
 
 # TI ADS1115 datasheet SBAS444E, 5.1 Absolute Maximum Ratings and 5.5 Electrical Characteristics.
 ADS_INPUT_MARGIN_V = 0.3            # AINx may not exceed VDD + 0.3 V
@@ -73,6 +80,20 @@ def test_supply_tolerance_example():
 
     assert reads(3.26) == "SW"      # 1.21 % low: inside the tolerance
     assert reads(3.25) == "WSW"     # 1.52 % low: misread
+
+
+def test_supply_tolerance_is_limited_by_n_and_wnw():
+    pairs = zip(TABLE.entries, TABLE.entries[1:])
+    limiting = min(
+        pairs,
+        key=lambda pair: (pair[1][1] - pair[0][1]) / (2.0 * pair[1][1]),
+    )
+    low, high = limiting
+    tolerance = (high[1] - low[1]) / (2.0 * high[1])
+
+    assert {compass_point(low[0]), compass_point(high[0])} == {"N", "WNW"}
+    assert high[1] - low[1] == pytest.approx(0.0243, abs=0.00005)
+    assert tolerance == TABLE.supply_tolerance == pytest.approx(0.0135, abs=0.00005)
 
 
 def test_divider_current_and_power():

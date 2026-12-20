@@ -1,8 +1,8 @@
 """ADS1115 driver for the DFRobot Gravity I2C ADS1115 (DFR0553).
 
-The register map and constants follow DFRobot's Raspberry Pi driver in
-``vendor/DFRobot_ADS1115/python/raspberrypi/DFRobot_ADS1115.py``. Differences
-from that driver:
+The register map and constants follow DFRobot's Raspberry Pi driver at
+commit ``6d3df78d29693bf9e245a223afe0443406bd2980``. Differences from that
+driver:
 
 - the I2C bus is opened by the instance, not at import time, and can be injected;
 - state is per instance instead of module globals, so two boards (0x48 and 0x49)
@@ -23,6 +23,9 @@ ADDRESS_0x49 = 0x49
 
 REG_CONVERSION = 0x00
 REG_CONFIG = 0x01
+RESET_CONFIG = 0x8583
+CONFIG_SANITY_MASK = 0x011F
+CONFIG_SANITY_VALUE = RESET_CONFIG & CONFIG_SANITY_MASK
 
 OS_SINGLE = 0x8000
 MUX_SINGLE = (0x4000, 0x5000, 0x6000, 0x7000)
@@ -53,19 +56,30 @@ DATA_RATES = {
 
 # Allowance beyond one conversion period for sleep overshoot and status-register reads.
 TIMEOUT_MARGIN = 0.005
+MIN_I2C_ADDRESS = 0x03
+MAX_I2C_ADDRESS = 0x77
 
 
 class I2CBus(Protocol):
+    def write_quick(self, address: int) -> None: ...
+
+    def read_byte(self, address: int) -> int: ...
+
     def write_i2c_block_data(self, address: int, register: int, data: list) -> None: ...
 
     def read_i2c_block_data(self, address: int, register: int, length: int) -> list: ...
 
 
 class ADS1115Error(RuntimeError):
-    pass
+    """The ADC reader is unavailable, times out or detects a clipped input."""
+
+
+class ADS1115TimeoutError(ADS1115Error):
+    """An ADS1115 conversion did not finish before its deadline."""
 
 
 def open_bus(bus_number: int) -> I2CBus:
+    """Open an SMBus using smbus2 or the Raspberry Pi OS smbus package."""
     try:
         from smbus2 import SMBus
     except ImportError:
@@ -73,13 +87,42 @@ def open_bus(bus_number: int) -> I2CBus:
             from smbus import SMBus  # type: ignore[no-redef]
         except ImportError as exc:
             raise ADS1115Error(
-                "I2C support is unavailable; install smbus2 (`pip install smbus2`) "
+                "I2C support is unavailable; install smbus2 (pip install smbus2) "
                 "or python3-smbus"
             ) from exc
     return SMBus(bus_number)
 
 
+def scan_i2c_addresses(bus_number: int) -> list[int]:
+    """Probe the normal 7-bit address range and return addresses that answer."""
+    bus = open_bus(bus_number)
+    found = []
+    try:
+        for address in range(MIN_I2C_ADDRESS, MAX_I2C_ADDRESS + 1):
+            try:
+                # Match i2cdetect: read probes avoid disturbing EEPROM-like
+                # devices in the reserved ranges.
+                if 0x30 <= address <= 0x37 or 0x50 <= address <= 0x5F:
+                    bus.read_byte(address)
+                else:
+                    bus.write_quick(address)
+            except OSError:
+                continue
+            found.append(address)
+    finally:
+        close = getattr(bus, "close", None)
+        if close is not None:
+            close()
+    return found
+
+
+def config_sanity_matches(config: int) -> bool:
+    """Sanity-check the config fields this driver normally leaves unchanged."""
+    return config & CONFIG_SANITY_MASK == CONFIG_SANITY_VALUE
+
+
 def code_to_signed(msb: int, lsb: int) -> int:
+    """Decode two ADS1115 conversion bytes as a signed 16-bit value."""
     value = (msb << 8) | lsb
     return value - 0x10000 if value & 0x8000 else value
 
@@ -118,9 +161,15 @@ class ADS1115:
                 f"data_rate must be one of {sorted(DATA_RATES)}; choose a supported "
                 "ADS1115 sample rate"
             )
-        if (isinstance(address, bool) or not isinstance(address, int)
-                or address not in (0x48, 0x49, 0x4A, 0x4B)):
-            raise ValueError("address must be 0x48-0x4B; set it to match the ADDR pins")
+        if (
+            not isinstance(address, int)
+            or isinstance(address, bool)
+            or not MIN_I2C_ADDRESS <= address <= MAX_I2C_ADDRESS
+        ):
+            raise ValueError(
+                f"address must be a 7-bit I2C address "
+                f"(0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x})"
+            )
 
         if isinstance(bus, bool) or (
             isinstance(bus, int) and bus < 0
@@ -157,6 +206,7 @@ class ADS1115:
         self._monotonic = monotonic
 
     def config_word(self, channel: int) -> int:
+        """Build the single-shot config register value for an input channel."""
         _validate_channel(channel)
         return (
             OS_SINGLE
@@ -166,6 +216,14 @@ class ADS1115:
             | DATA_RATES[self.data_rate]
             | COMP_QUEUE_DISABLE
         )
+
+    def read_config_register(self) -> int:
+        """Read the config register without writing config or conversion data.
+
+        SMBus still sends the register-pointer byte as part of the read.
+        """
+        data = self._require_bus().read_i2c_block_data(self.address, REG_CONFIG, 2)
+        return (data[0] << 8) | data[1]
 
     def read_raw(self, channel: int) -> int:
         """Read a conversion with a timeout that includes the initial conversion wait."""
@@ -179,7 +237,7 @@ class ADS1115:
         while True:
             status = bus.read_i2c_block_data(self.address, REG_CONFIG, 2)
             if self._monotonic() >= deadline:
-                raise ADS1115Error(f"ADS1115 at 0x{self.address:02x} did not finish a conversion")
+                raise ADS1115TimeoutError(f"ADS1115 at 0x{self.address:02x} did not finish a conversion")
             if status[0] & 0x80:
                 break
             self._sleep(0.001)
@@ -199,6 +257,7 @@ class ADS1115:
         return code * self.full_scale / 32768.0
 
     def close(self) -> None:
+        """Close an owned bus and mark this reader closed; injected buses remain open."""
         if self._bus is not None and self._owns_bus:
             close = getattr(self._bus, "close", None)
             if close is not None:

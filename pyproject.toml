@@ -1,18 +1,34 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "misol-wind-vane"
 dynamic = ["version"]
-description = "Read a MISOL MS-WH-SP-WD wind vane through a DFRobot Gravity I2C ADS1115 ADC"
+description = "Configurable Raspberry Pi driver for analogue wind vanes using ADS1115 ADCs"
 readme = "README.md"
-requires-python = ">=3.9"
-license = { text = "MIT" }
+requires-python = ">=3.11"
+license = "MIT"
 dependencies = ["smbus2>=0.4; platform_system == 'Linux'"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Homepage = "https://github.com/ikeysolomon/misol-wind-vane-ads1115"
+Documentation = "https://github.com/ikeysolomon/misol-wind-vane-ads1115#readme"
+Repository = "https://github.com/ikeysolomon/misol-wind-vane-ads1115"
+Issues = "https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues"
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
+test = ["pytest>=7", "ruff>=0.11,<1"]
 
 [project.scripts]
 misol-vane = "misol_vane.cli:main"
@@ -23,11 +39,17 @@ packages = ["misol_vane"]
 [tool.setuptools.dynamic]
 version = {attr = "misol_vane.__version__"}
 
+[tool.setuptools.package-data]
+misol_vane = ["py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.ruff.lint]
+select = ["B006", "B018", "F", "E9"]
+
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.11"
 files = ["misol_vane"]
 
 [[tool.mypy.overrides]]
