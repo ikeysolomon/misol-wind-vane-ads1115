@@ -63,6 +63,8 @@ class VoltageSource(Protocol):
 def finite_number(value: float, name: str, positive: bool = False) -> float:
     """Return ``value`` as a float, or raise ValueError if it isn't finite (or positive).
 
+    NaN is rejected explicitly rather than relying on how a later comparison
+    happens to treat it (every ordered comparison with NaN is false).
     ``bool`` is rejected even though it is an ``int`` subclass, and an int too
     large for a float raises ValueError rather than OverflowError.
     """

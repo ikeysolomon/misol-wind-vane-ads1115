@@ -312,7 +312,7 @@ def check_setup_connection(
             f"under mask 0x{CONFIG_SANITY_MASK:04x}.\n"
         )
         answer = input_fn(
-            "Continue with this device anyway? [y/N]: "
+            "Continue with this register-compatible device anyway? [y/N]: "
         ).strip().lower()
         if answer not in ("y", "yes"):
             err.write("Setup stopped; the device was not written to.\n")
@@ -442,7 +442,7 @@ def cmd_setup(
         return False
     out.write(
         "DFR0553 address switch: 0x48 (default) or 0x49. ADS1115 chips use "
-        "0x48-0x4B; other addresses need an ADS1115-compatible device. "
+        "0x48-0x4B; other addresses need an ADS1115-compatible register device. "
         "An I2C scan does not identify devices.\n"
     )
     setup_display.status(out, "I2C scan complete")

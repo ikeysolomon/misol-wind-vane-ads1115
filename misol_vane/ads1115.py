@@ -126,8 +126,8 @@ class ADS1115:
     """Single-ended reader for an ADS1115 or register-compatible device.
 
     The ADS1115 chip uses 0x48-0x4B (the DFR0553 switch selects 0x48 or 0x49).
-    Other 7-bit addresses are accepted for register-compatible devices, but
-    the device's identity is not verified.
+    Other 7-bit addresses are accepted for register-compatible devices;
+    accepting an address does not verify the device's identity or compatibility.
 
     ``full_scale`` must exceed the highest voltage expected on any input. Whatever
     range is chosen, no input may exceed the board supply by more than 0.3 V.
