@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.12
+
+- Allow an eight-position calibration to continue by measuring the other eight
+  positions without restarting or repeating the original measurements.
+
 ## 0.1.11
 
 - Allow up to 37.5% of samples (15 of 40) as calibration noise transients;

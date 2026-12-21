@@ -840,6 +840,123 @@ def test_setup_installs_after_calibration_without_repeating_directions(tmp_path,
         assert "not installed" in out.getvalue().lower()
 
 
+@pytest.mark.parametrize("verify", [False, True])
+def test_setup_can_finish_all_positions_without_repeating_eight_marks(tmp_path, verify):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing")
+    all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
+    measured = []
+    verified = []
+    heading = 0.0
+    fallback_count = 0
+
+    def answer(prompt):
+        nonlocal heading, fallback_count
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Positions to retry" in prompt:
+            fallback_count += 1
+            assert fallback_count == 1
+            return "all"
+        if "Install the calibration?" in prompt:
+            assert output.read_text() == "existing"
+            return "yes"
+        heading = next(h for h in all_headings if f"({h:g} deg)" in prompt)
+        (verified if "Verification:" in prompt else measured).append(heading)
+        return ""
+
+    out = io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3", "--eight-positions"]
+        + (["--verify"] if verify else []),
+        adc_factory=lambda _: FakeADC({0: lambda: vane_voltage((heading + 22.5) % 360)}),
+        address_scanner=lambda _: [0x48], input_fn=answer, sleep=lambda _: None,
+        out=out, err=io.StringIO(),
+    )
+    assert result == 0
+    assert measured == list(CARDINAL_HEADINGS) + [h for h in all_headings if h not in CARDINAL_HEADINGS]
+    assert verified == (all_headings if verify else [])
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["positions_measured"] == 16
+    assert metadata["positions_inferred"] == 0
+    assert metadata["live_verification"] == ("passed" if verify else "not_performed")
+    assert len(metadata["samples_recorded_by_heading"]) == 16
+    table = DirectionTable.from_json(output.read_text())
+    assert all(table.match(vane_voltage((h + 22.5) % 360) / 3.3)[0] == h for h in all_headings)
+
+
+def test_completing_all_positions_still_rejects_duplicate_readings(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing")
+    all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
+    heading = 0.0
+    measured = []
+    selections = iter(["all", ""])
+
+    def answer(prompt):
+        nonlocal heading
+        if "Positions to retry" in prompt:
+            return next(selections)
+        heading = next(h for h in all_headings if f"({h:g} deg)" in prompt)
+        measured.append(heading)
+        return ""
+
+    def voltage():
+        electrical_heading = (heading + 22.5) % 360
+        if heading == 225:
+            electrical_heading = (270 + 22.5) % 360
+        return vane_voltage(electrical_heading)
+
+    out = io.StringIO()
+    result = cli.main(
+        ["calibrate", "--output", str(output), "--samples", "3", "--eight-positions"],
+        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer, sleep=lambda _: None,
+        out=out, err=io.StringIO(),
+    )
+    assert result == 1
+    assert output.read_text() == "existing"
+    assert len(measured) == 16
+    assert "SW (225) and W (270) are only 0.0000 apart" in out.getvalue()
+
+
+def test_completing_all_positions_still_checks_original_fault_samples(tmp_path):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing")
+    all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
+    heading = 0.0
+    reads = 0
+    selections = iter(["all", ""])
+
+    def answer(prompt):
+        nonlocal heading, reads
+        if "Positions to retry" in prompt:
+            return next(selections)
+        heading = next(h for h in all_headings if f"({h:g} deg)" in prompt)
+        reads = 0
+        return ""
+
+    def voltage():
+        nonlocal reads
+        reads += 1
+        if heading == 0 and reads == 3:
+            return 3.3
+        return vane_voltage((heading + 22.5) % 360)
+
+    out = io.StringIO()
+    result = cli.main(
+        ["calibrate", "--output", str(output), "--samples", "3", "--eight-positions"],
+        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer, sleep=lambda _: None,
+        out=out, err=io.StringIO(),
+    )
+    assert result == 1
+    assert output.read_text() == "existing"
+    assert "N (0): 1 of 3 samples report a open fault" in out.getvalue()
+
+
 @pytest.mark.parametrize("option,total", [([], 8), (["--eight-positions"], 8), (["--all-positions"], 16)])
 @pytest.mark.parametrize("verify", [False, True])
 def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option, total, verify):

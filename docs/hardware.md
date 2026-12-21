@@ -487,7 +487,10 @@ The photo illustrates the setup, not a verified compass alignment.
   a new install. It measures the eight primary marks and infers the eight
   intermediate positions from the resistor network. The eight-position mode is
   also the default when neither position option is given. `--all-positions`
-  can instead measure every position. Setup asks whether the weather
+  can instead measure every position. If eight-position calibration is
+  rejected, enter `all` at the retry prompt to measure the remaining eight
+  positions without repeating the first eight. All 16 are then checked;
+  conflicting readings may still need a retry. Setup asks whether the weather
   vane and ADS1115 are connected, scans the chosen bus,
   displays all detected I²C addresses, and requires the selected address
   to be a detected normal 7-bit address (`0x03`–`0x77`). Addresses outside

@@ -225,8 +225,9 @@ def _retry_selection(
     inference: tuple[float, float, float] | None = None,
     allow_keep: bool = False,
     model_errors: dict[float, float] | None = None,
-) -> list[float] | Literal["infer", "keep"]:
+) -> list[float] | Literal["infer", "keep", "all"]:
     available = set(headings)
+    can_complete_all = available == set(CARDINAL_HEADINGS)
     suggested = set()
     if isinstance(error, CalibrationError):
         def measured_sources(heading: float) -> set[float]:
@@ -280,8 +281,15 @@ def _retry_selection(
         )
     if allow_keep:
         out.write("The measured table passes the checks; enter 'keep' to use it without inference.\n")
+    if can_complete_all:
+        out.write(
+            "Enter 'all' to measure the eight remaining directions without repeating these eight. "
+            "Conflicting readings may still need a retry.\n"
+        )
     while True:
         choices = ["'suggested'"]
+        if can_complete_all:
+            choices.append("'all'")
         if inference:
             choices.append("'infer'")
         if allow_keep:
@@ -294,6 +302,8 @@ def _retry_selection(
             return "infer"
         if answer.lower() == "keep" and allow_keep:
             return "keep"
+        if answer.lower() == "all" and can_complete_all:
+            return "all"
         if answer.lower() == "suggested" and suggested:
             return [heading for heading in headings if heading in suggested]
         selected = set()
@@ -699,6 +709,21 @@ def cmd_calibrate(
             if retry == "keep":
                 out.write("Using the measured table without replacing any primary position.\n")
                 break
+            if retry == "all":
+                all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
+                remaining = [heading for heading in all_headings if heading not in measurements]
+                out.write(
+                    "Keeping the eight measurements and recording the remaining directions. "
+                    "All 16 will be checked before installation.\n"
+                )
+                for index, heading in enumerate(remaining, 1):
+                    if not measure(heading):
+                        return 1
+                    if interactive_setup:
+                        setup_display.progress(out, "Additional directions", index, len(remaining))
+                args.all_positions = True
+                headings = all_headings
+                continue
             if retry == "infer":
                 assert inference is not None
                 heading, ratio, model_rotation = inference

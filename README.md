@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.11** release:
+1. Download and review the installer for the current **v0.1.12** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.11/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.12/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -101,6 +101,9 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    If calibration rejects a measurement, retry selected positions without
    repeating all the others. Compatible earlier samples are combined with a
    retry; conflicting readings are reported rather than silently mixed.
+   In eight-position mode, enter `all` at the retry prompt to measure the
+   remaining eight directions without restarting. Conflicting readings can
+   still require a retry.
 
    Setup can also offer an explicitly confirmed model estimate for one
    primary position when the other seven support it.
