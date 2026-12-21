@@ -96,16 +96,20 @@ def divider_ratio(resistance_ohms: float, pullup_ohms: float) -> float:
 
 
 def compass_point(heading_deg: float) -> str:
-    """Return the nearest of 16 compass points for a heading in degrees."""
+    """Return the nearest compass point; reject non-finite or Boolean headings."""
+    heading_deg = finite_number(heading_deg, "heading_deg")
     return COMPASS_POINTS[int(((heading_deg % 360.0) + 11.25) // 22.5) % 16]
 
 
 def circular_mean(headings_deg: Iterable[float]) -> float | None:
-    """Return the mean direction, or None when the headings cancel out."""
+    """Return the mean direction, or None when the headings cancel out.
+
+    Non-finite and Boolean headings raise ValueError.
+    """
     x = y = 0.0
     count = 0
     for heading in headings_deg:
-        rad = math.radians(heading)
+        rad = math.radians(finite_number(heading, "heading_deg"))
         x += math.cos(rad)
         y += math.sin(rad)
         count += 1
@@ -225,9 +229,25 @@ class DirectionTable:
 
     @classmethod
     def from_json(cls, text: str) -> "DirectionTable":
-        """Load and validate heading/ratio entries from JSON."""
+        """Load and validate heading/ratio entries from JSON, raising ValueError if invalid."""
         data = json.loads(text)
-        return cls((e["heading_deg"], e["ratio"]) for e in data["entries"])
+        if not isinstance(data, dict):
+            raise ValueError("table must be a JSON object")
+        entries = data.get("entries")
+        if not isinstance(entries, list):
+            raise ValueError("entries must be an array")
+        pairs = []
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                raise ValueError(f"entries[{index}] must be an object")
+            for field in ("heading_deg", "ratio"):
+                if field not in entry:
+                    raise ValueError(f"entries[{index}].{field} is required")
+            pairs.append((
+                finite_number(entry["heading_deg"], f"entries[{index}].heading_deg"),
+                finite_number(entry["ratio"], f"entries[{index}].ratio"),
+            ))
+        return cls(pairs)
 
 
 class WindVane:

@@ -12,7 +12,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable
 
 from . import setup_display
 from .ads1115 import (
@@ -72,7 +72,7 @@ def _write_replacing(path: Path, text: str) -> None:
         raise
 
 
-def _calibration_metadata(args: argparse.Namespace, nominal_electrical_offset_deg: Optional[float]) -> dict:
+def _calibration_metadata(args: argparse.Namespace, nominal_electrical_offset_deg: float | None) -> dict:
     all_positions = args.all_positions
     return {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -91,7 +91,7 @@ def _calibration_metadata(args: argparse.Namespace, nominal_electrical_offset_de
 
 
 def _serialize_calibration(
-    args: argparse.Namespace, table: DirectionTable, nominal_electrical_offset_deg: Optional[float]
+    args: argparse.Namespace, table: DirectionTable, nominal_electrical_offset_deg: float | None
 ) -> str:
     metadata = _calibration_metadata(args, nominal_electrical_offset_deg)
     data = json.loads(table.to_json())
@@ -140,7 +140,7 @@ DEVIATION_WARNING = 0.07
 
 def _write_results(
     out, table: DirectionTable, measured: set, pullup: float, rotation: float = 0.0
-) -> List[float]:
+) -> list[float]:
     """Compare each calibrated ratio with the published (nominal) one for this pull-up.
 
     Returns the measured headings that deviate by more than ``DEVIATION_WARNING``.
@@ -185,7 +185,7 @@ def _sample_ratios(
     out,
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = time.monotonic,
-) -> List[float]:
+) -> list[float]:
     attempts = 0
     while True:
         try:
@@ -207,7 +207,7 @@ def _record_ratios(
     out,
     sleep: Callable[[float], None],
     monotonic: Callable[[], float],
-) -> List[float]:
+) -> list[float]:
     out.write("  Recording in 3...")
     out.flush()
     sleep(1.0)
@@ -337,7 +337,7 @@ def cmd_calibrate(
     out,
     input_fn: Callable[[str], str],
     sleep: Callable[[float], None] = time.sleep,
-    confirm_install: Optional[Callable[[DirectionTable], bool]] = None,
+    confirm_install: Callable[[DirectionTable], bool] | None = None,
 ) -> int:
     vane = make_vane(args, adc)
     if args.all_positions:
@@ -417,7 +417,7 @@ def cmd_setup(
     args: argparse.Namespace,
     out,
     input_fn: Callable[[str], str],
-    address_scanner: Callable[[int], List[int]],
+    address_scanner: Callable[[int], list[int]],
     err,
 ) -> bool:
     out.write(SETUP_SPLASH + "\n")

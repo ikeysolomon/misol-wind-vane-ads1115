@@ -133,9 +133,13 @@ python tools/make_diagrams.py  # after changing the vane table or diagram code
 
 CI tests Python 3.11 and 3.13 on x86-64. Simulated tests do not establish
 physical heading accuracy.
+CI also builds and inspects the wheel and source distribution, then smoke-tests
+the installed wheel. The version tests check the release references in this
+README, the installer and the changelog against the package version.
 
-When running tests directly from an uninstalled checkout, the installed-package
-version check is skipped. Install the package to run that check.
+The installed-package version check is skipped when package metadata is
+unavailable. The console-script test runs when `MISOL_VANE_TEST_CONSOLE_SCRIPT`
+points to an installed `misol-vane` command; CI points it at the wheel install.
 
 ## Contributing
 

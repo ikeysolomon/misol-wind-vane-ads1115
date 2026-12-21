@@ -1441,6 +1441,14 @@ def test_circular_mean_handles_wraparound_and_cancellation():
     assert circular_mean([]) is None
 
 
+@pytest.mark.parametrize("heading", [math.nan, math.inf, -math.inf, True])
+def test_heading_helpers_reject_invalid_headings(heading):
+    with pytest.raises(ValueError, match="heading_deg"):
+        compass_point(heading)
+    with pytest.raises(ValueError, match="heading_deg"):
+        circular_mean([0, heading])
+
+
 def test_read_average_skips_faulty_samples():
     values = iter([vane_voltage(337.5), 3.3, vane_voltage(22.5), vane_voltage(0.0)])
     vane = WindVane(FakeADC({0: lambda: next(values)}))
@@ -1589,6 +1597,20 @@ def test_table_rejects_ambiguous_entries():
         DirectionTable([(0, 0.4), (360, 0.5)])
     with pytest.raises(ValueError, match="between 0 and 1"):
         DirectionTable([(0, 0.4), (90, 1.0)])
+
+
+@pytest.mark.parametrize("data, message", [
+    ([], "object"),
+    ({}, "entries"),
+    ({"entries": {}}, "entries"),
+    ({"entries": [None]}, r"entries\[0\]"),
+    ({"entries": [{"ratio": 0.4}]}, r"entries\[0\].*heading_deg"),
+    ({"entries": [{"heading_deg": 0}]}, r"entries\[0\].*ratio"),
+    ({"entries": [{"heading_deg": 0, "ratio": None}]}, r"entries\[0\].*ratio"),
+])
+def test_table_json_rejects_malformed_structure(data, message):
+    with pytest.raises(ValueError, match=message):
+        DirectionTable.from_json(json.dumps(data))
 
 
 def test_calibrated_table_uses_median_and_round_trips_through_json():

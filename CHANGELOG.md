@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Validate public heading inputs and provide field-specific errors for malformed
+  direction-table JSON.
+- Check release references and test built distributions and the console script.
+
 ## 0.1.3
 
 - Move channel validation into a shared module, decoupling the vane decoder

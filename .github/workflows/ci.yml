@@ -40,3 +40,45 @@ jobs:
         run: python -m pytest -q tests/test_installer.py
       - name: Python tests
         run: python -m pytest -q --ignore=tests/test_installer.py
+
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install build pytest
+      - name: Build and inspect distributions
+        run: |
+          python -m build
+          python - <<'PY'
+          import glob
+          import tarfile
+          import zipfile
+
+          wheels = glob.glob("dist/*.whl")
+          sdists = glob.glob("dist/*.tar.gz")
+          assert len(wheels) == len(sdists) == 1
+          required = {"misol_vane/__init__.py", "misol_vane/validation.py", "misol_vane/py.typed"}
+          with zipfile.ZipFile(wheels[0]) as wheel:
+              names = set(wheel.namelist())
+              assert required <= names
+              assert any(name.endswith(".dist-info/entry_points.txt") for name in names)
+          with tarfile.open(sdists[0]) as sdist:
+              names = {name.split("/", 1)[-1] for name in sdist.getnames()}
+              assert required <= names
+              assert {"pyproject.toml", "README.md"} <= names
+          PY
+      - name: Smoke-test installed wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/misol-wheel"
+          "$RUNNER_TEMP/misol-wheel/bin/python" -m pip install --no-deps dist/*.whl
+          MISOL_VANE_TEST_CONSOLE_SCRIPT="$RUNNER_TEMP/misol-wheel/bin/misol-vane" \
+            python -m pytest -q tests/test_cli_entrypoint.py
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/misol-wheel/bin/python" -c 'import misol_vane; print(misol_vane.__file__)'
+          "$RUNNER_TEMP/misol-wheel/bin/misol-vane" --version
+          "$RUNNER_TEMP/misol-wheel/bin/misol-vane" table
+          MISOL_VANE_CALIBRATION="$RUNNER_TEMP/calibration.json" \
+            "$RUNNER_TEMP/misol-wheel/bin/misol-vane" install-defaults
