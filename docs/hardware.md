@@ -157,8 +157,9 @@ and none amounts to a 16-position validation.
 | [Raspberry Pi Foundation, "Build your own weather station"](https://github.com/RaspberryPiLearning/build-your-own-weather-station/blob/master/en/step_8.md) | Calculates the vane voltages for 3.3 V from the same resistances, and recommends 4.7 kΩ for its 10-bit MCP3008. | Calculated, not measured. This build also uses 4.7 kΩ to increase the voltage-noise margin, even though the ADS1115 has finer resolution ([Divider and input limits](#divider-and-input-limits)). |
 | [BeardedTinker/SolarWS](https://github.com/BeardedTinker/SolarWS/blob/1eab2558224f7d6ccda740a5a76d7353458d248d/README.md) | Uses a MISOL MS-WH-SP-WD and advises measuring the resistance at each position by hand. | Publishes no values. |
 
-Searches of GitHub found no published measurement of a MISOL vane's
-resistances, and no report that a MISOL unit differs from the table.
+Searches of GitHub found no independent published measurement of a MISOL
+vane's resistances, and no report that a MISOL unit differs from the table.
+The single-unit field ratios below do not establish its exact resistances.
 
 **This is an assumption, not an established fact.** The datasheets document
 the Argent and SparkFun vanes. Other projects using the table with MISOL vanes,
@@ -173,6 +174,45 @@ The code stores only the resistances and calculates every voltage from them
 calculated voltages match Argent's published column within ±0.005 V, which is
 rounding. `test_nominal_table_matches_argent_published_voltages` pins that. This
 shows that the code matches the Argent datasheet, not that it matches your vane.
+
+### Single-unit field observations
+
+The following is a **provisional descriptive summary**, not a manufacturer
+specification or a validated calibration. It uses four distinct user-provided
+eight-position runs on one MISOL vane with a DFRobot DFR0553 ADS1115,
+a nominal 4.7 kΩ pull-up and A1 supply sensing, plus the reported retries.
+One repeated log was counted only once. The logs report each capture's median
+ratio, not all individual samples: each capture median is weighted equally,
+even though captures used 24 or 40 samples.
+
+For each heading, the mean below includes capture medians within 0.0100 ratio
+of that heading's median of capture medians. This descriptive cutoff excludes
+conflicting observations; it does **not** prove which capture was correct.
+Counts include retries and are not independent devices or experiments.
+
+| Heading | Included / reported captures | All-capture mean ratio | All-capture equivalent V | Filtered mean ratio | Filtered equivalent V |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| N | 4 / 6 | 0.8952 | 2.9543 V | 0.9622 | 3.1752 V |
+| NE | 3 / 5 | 0.9315 | 3.0740 V | 0.9319 | 3.0752 V |
+| E | 5 / 5 | 0.8747 | 2.8865 V | 0.8747 | 2.8865 V |
+| SE | 4 / 4 | 0.6343 | 2.0931 V | 0.6343 | 2.0931 V |
+| S | 4 / 5 | 0.1659 | 0.5473 V | 0.1754 | 0.5787 V |
+| SW | 5 / 6 | 0.3040 | 1.0031 V | 0.3186 | 1.0514 V |
+| W | 6 / 6 | 0.4545 | 1.4998 V | 0.4545 | 1.4998 V |
+| NW | 4 / 6 | 0.7952 | 2.6240 V | 0.7722 | 2.5483 V |
+
+Excluded capture medians were N: 0.7726, 0.7501; NE: 0.9622, 0.8998;
+S: 0.1278; SW: 0.2308; NW: 0.9321, 0.7501. The equivalent voltages are the
+unrounded mean ratios multiplied by 3.3 V; the actual sensed supply voltage
+was not logged, so these are **not measured voltages**. The reported headings
+and approximately 270° nominal electrical offset have not been independently
+verified, and the between-mark positions were not measured in these runs.
+These observations cannot establish a manufacturer-wide pattern.
+
+This table is documentation only: the driver does not use it as a default,
+fit, or calibration. For another manufacturer or an uncertain switch pattern,
+check electrical compatibility and measure all 16 positions using
+`--all-positions`.
 
 **Checking your vane:** with the vane unplugged, measure the vane pair at N
 (≈33 kΩ), E (≈1 kΩ), S (≈3.9 kΩ) and W (≈120 kΩ). If any reading is far off,
@@ -422,6 +462,17 @@ compatibility.
 
 ## Calibration and mounting
 
+A temporary [chalk-mark guide](calibration-chalk-marks.png) can make each
+requested direction easier to find. Secure the vane housing in its intended
+orientation, then mark N, NE, E, SE, S, SW, W and NW around its pivot without
+moving the housing. Establish north with a compass away from metal weights,
+reinforced concrete and electronics that can affect it; account for local
+magnetic declination if headings must be relative to true north. For each
+prompt, blow gently **from** the corresponding mark toward the vane, or gently
+point the vane toward that mark. Keep the housing and wiring secure and do not
+force the shaft. For `--all-positions`, add the intermediate 22.5° marks.
+The photo illustrates the setup, not a verified compass alignment.
+
 - `misol-vane setup --supply-channel 1 --eight-positions` is a guided path for
   a new install. It measures the eight primary marks and infers the eight
   intermediate positions from the resistor network. The eight-position mode is
@@ -483,8 +534,11 @@ compatibility.
   angle; it is `null` for a poor or ambiguous all-position fit. If a primary
   mark is modelled, `metadata.model_inferred_primary_headings_deg` records it,
   and the measured and inferred position counts reflect it.
-  `metadata.noise_transient_budget_per_position` records how many samples
-  could be excluded from each noise bound. `read`
+  `metadata.noise_transient_budget_per_position` records the noise budget for
+  one capture. Per-heading `samples_used_by_heading`,
+  `samples_recorded_by_heading` and `noise_transient_budgets_by_heading`
+  record the actual counts after retries; a modelled primary has zero samples
+  used in its noise bounds. `read`
   uses saved hardware settings unless the corresponding command-line option is
   supplied. Readers still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
@@ -492,8 +546,11 @@ compatibility.
   into wind from each direction (for example, from the south). After Enter it
   displays a three-second
   countdown, then takes `--samples` readings (default 40) evenly over five
-  seconds and stores the median. Guided setup uses the same timing for each
-  verification mark. On a supply fault, the partial window is discarded and
+  seconds and stores the median. With at least 20 samples, if the retained
+  readings still span more than 0.02 ratio after the transient allowance, it
+  automatically captures that position once more before moving on. It combines
+  compatible earlier samples as described below. Guided setup uses the same
+  timing for each verification mark. On a supply fault, the partial window is discarded and
   the countdown and position are retried up to twice; a persistent fault
   aborts without replacing the calibration. The initial supply check is not
   retried. Either mode writes all 16 headings:
@@ -570,8 +627,8 @@ compatibility.
     about 185 counts on ±4.096 V, and 44 % of the nominal closest gap (ENE/E,
     0.0161). A smaller gap means the vane differs markedly from the nominal
     table, or two marks were recorded at the same position;
-  - **noise margin:** after excluding up to 5% of each position's samples
-    furthest from its median (two of 40, one of 24, none below 20), retained
+  - **noise margin:** after excluding up to 20% of each position's samples
+    furthest from its median (eight of 40, four of 24, none below 20), retained
     samples may not stray more than a quarter of the gap towards a neighbour.
     All samples still contribute to the median. Exceeding the margin is
     reported even when the transient budget allows calibration to continue;
@@ -587,12 +644,21 @@ compatibility.
   positions to remeasure. Choose `suggested`, enter individual compass points
   or degrees separated by commas (for example `NE` or `N,NE`), or press Enter
   to cancel. A close pair does not identify which member is wrong; remeasure
-  either or both. For a failed inferred position, its measured neighbours are
-  suggested. For a poor eight-mark fit, the model may suggest which positions
+  either or both. For a close pair, a uniquely supported nominal-model
+  candidate may narrow the suggestion to one measured position. For noise at
+  an inferred position, the contributing measured inputs are suggested when
+  identifiable, otherwise its measured neighbours are suggested. For a poor
+  eight-mark fit, the model may suggest which positions
   to check; those suggestions do not prove which readings are wrong. Choose
-  manually if needed. Other
-  samples remain in memory and all checks run again after each retry; they are
-  lost if the process exits, and retries can be repeated.
+  manually if needed. Each retry retains its complete new capture and combines
+  it with earlier samples for that heading within one quarter of
+  `--min-separation`, capped at 0.00175 ratio, of the new capture's median.
+  The command reports excluded conflicting samples, which still count in
+  short/open fault checks. The newest capture must independently satisfy the
+  noise limits, so earlier quiet data cannot hide a noisy retry. A fault from
+  any captured window prevents installation; if it was resolved, restart after
+  checking the wiring. All captures remain in memory until the process exits,
+  and retries can be repeated.
 
   A primary median that differs substantially from a uniquely supported
   seven-reading nominal fit is also flagged even when the measured table

@@ -385,17 +385,21 @@ DEFAULT_CALIBRATION_SAMPLES = 40
 
 
 def calibration_transient_budget(samples: int) -> int:
-    """Maximum samples excluded from noise bounds, at most five percent."""
-    return samples // 20
+    """Maximum samples excluded from noise bounds, at most 20 percent."""
+    return samples // 5 if samples >= 20 else 0
 
 
 class CalibrationError(ValueError):
     """Calibration rejection containing one or more explanatory problems."""
 
-    def __init__(self, problems: Sequence[str], headings: Iterable[float] = ()) -> None:
+    def __init__(
+        self, problems: Sequence[str], headings: Iterable[float] = (),
+        separation_pairs: Sequence[tuple[float, float]] = (),
+    ) -> None:
         super().__init__("; ".join(problems))
         self.problems = list(problems)
         self.headings = set(headings)
+        self.separation_pairs = list(separation_pairs)
 
 
 def median(values: Sequence[float]) -> float:
@@ -419,7 +423,7 @@ def calibrated_table(
     than ``min_separation`` in ratio, when retained samples stray more than
     a quarter of the gap towards a neighbour, or when the lowest or highest
     position's samples stray more than half way towards the short or open
-    threshold. Up to 5% of each position's samples, furthest from its median,
+    threshold. Up to 20% of each position's samples, furthest from its median,
     are excluded from noise bounds; all samples remain in the median and any
     short or open fault rejects the table. A mislabelled position can still pass.
 
@@ -485,20 +489,34 @@ def _check_measured_separation(positions: list[_Position], min_separation: float
     ordered = sorted(positions, key=lambda p: p[1])
     problems = []
     headings: set[float] = set()
+    pairs = []
     for (h_lo, m_lo, _, _), (h_hi, m_hi, _, _) in zip(ordered, ordered[1:]):
         gap = m_hi - m_lo
         if gap < min_separation:
             pair = f"{compass_point(h_lo)} ({h_lo:g}) and {compass_point(h_hi)} ({h_hi:g})"
             problems.append(f"{pair} are only {gap:.4f} apart (minimum {min_separation:g})")
             headings.update((h_lo, h_hi))
+            pairs.append((h_lo, h_hi))
     if problems:
-        raise CalibrationError(problems, headings)
+        raise CalibrationError(problems, headings, pairs)
 
 
-def _check_positions(positions: list[_Position], table: DirectionTable, min_separation: float) -> None:
+def _check_positions(
+    positions: list[_Position], table: DirectionTable, min_separation: float,
+    noise_sources: dict[float, tuple[dict[float, float], dict[float, float]]] | None = None,
+) -> None:
     positions = sorted(positions, key=lambda p: p[1])
     problems = []
     affected: set[float] = set()
+
+    def add_source(heading: float, high: bool, limit: float) -> None:
+        if noise_sources is None or heading not in noise_sources:
+            affected.add(heading)
+            return
+        contributions = noise_sources[heading][int(high)]
+        sufficient = {source for source, drift in contributions.items() if drift > limit}
+        affected.update(sufficient or {source for source, drift in contributions.items() if drift > 1e-12})
+
     for (h_lo, m_lo, _, max_lo), (h_hi, m_hi, min_hi, _) in zip(positions, positions[1:]):
         gap = m_hi - m_lo
         pair = f"{compass_point(h_lo)} ({h_lo:g}) and {compass_point(h_hi)} ({h_hi:g})"
@@ -513,16 +531,16 @@ def _check_positions(positions: list[_Position], table: DirectionTable, min_sepa
                 f"more than {NOISE_FRACTION:g} of their {gap:.4f} gap"
             )
             if max_lo - m_lo > NOISE_FRACTION * gap:
-                affected.add(h_lo)
+                add_source(h_lo, True, NOISE_FRACTION * gap)
             if m_hi - min_hi > NOISE_FRACTION * gap:
-                affected.add(h_hi)
+                add_source(h_hi, False, NOISE_FRACTION * gap)
 
     # The fault thresholds come from the table itself, so the outermost
     # positions need the same 2x margin towards short and open.
     h_lo, m_lo, min_lo, _ = positions[0]
     room = m_lo - table.short_threshold
     if m_lo - min_lo > OUTER_FRACTION * room:
-        affected.add(h_lo)
+        add_source(h_lo, False, OUTER_FRACTION * room)
         problems.append(
             f"{compass_point(h_lo)} ({h_lo:g}): lowest sample {min_lo:.4f} is more than half way "
             f"to the short threshold {table.short_threshold:.4f}"
@@ -530,13 +548,29 @@ def _check_positions(positions: list[_Position], table: DirectionTable, min_sepa
     h_hi, m_hi, _, max_hi = positions[-1]
     room = table.open_threshold - m_hi
     if max_hi - m_hi > OUTER_FRACTION * room:
-        affected.add(h_hi)
+        add_source(h_hi, True, OUTER_FRACTION * room)
         problems.append(
             f"{compass_point(h_hi)} ({h_hi:g}): highest sample {max_hi:.4f} is more than half way "
             f"to the open threshold {table.open_threshold:.4f}"
         )
     if problems:
         raise CalibrationError(problems, affected)
+
+
+def check_calibration_capture_noise(
+    measurements: Sequence[tuple[float, Sequence[float]]],
+    table: DirectionTable,
+    min_separation: float,
+) -> None:
+    """Check individual capture bounds against an already validated table."""
+    bounds = {heading: (low, high) for heading, _, low, high in _summarise(measurements)}
+    if not set(bounds).issubset(dict(table.entries)):
+        raise ValueError("capture contains a heading absent from the calibration table")
+    positions = [
+        (heading, ratio, *bounds.get(heading, (ratio, ratio)))
+        for heading, ratio in table.entries
+    ]
+    _check_positions(positions, table, min_separation)
 
 
 CARDINAL_HEADINGS: tuple[float, ...] = tuple(45.0 * i for i in range(8))
@@ -727,10 +761,18 @@ def calibrated_table_from_cardinals_with_rotation(
         ])
     by_heading = {h % 360.0: p for h, *p in measured}
     positions: list[_Position] = list(measured)
+    noise_sources: dict[float, tuple[dict[float, float], dict[float, float]]] = {}
     for heading in CARDINAL_HEADINGS:
-        a, b = by_heading[heading], by_heading[(heading + 45.0) % 360.0]
+        neighbour = (heading + 45.0) % 360.0
+        a, b = by_heading[heading], by_heading[neighbour]
         try:
             mid, low, high = (between_ratio(x, y, gain) for x, y in zip(a, b))
+            noise_sources[heading + 22.5] = (
+                {heading: mid - between_ratio(a[1], b[0], gain),
+                 neighbour: mid - between_ratio(a[0], b[1], gain)},
+                {heading: between_ratio(a[2], b[0], gain) - mid,
+                 neighbour: between_ratio(a[0], b[2], gain) - mid},
+            )
         except ValueError as error:
             raise CalibrationError(
                 [f"{compass_point(heading + 22.5)}: {error}"],
@@ -740,5 +782,5 @@ def calibrated_table_from_cardinals_with_rotation(
     _check_measured_separation(positions, min_separation)
     table = DirectionTable((h, m) for h, m, _, _ in positions)
     check_calibration_faults(measurements, table)
-    _check_positions(positions, table, min_separation)
+    _check_positions(positions, table, min_separation, noise_sources)
     return table, rotation

@@ -68,7 +68,8 @@ jobs:
           with tarfile.open(sdists[0]) as sdist:
               names = {name.split("/", 1)[-1] for name in sdist.getnames()}
               assert required <= names
-              assert {"pyproject.toml", "README.md"} <= names
+              assert {"pyproject.toml", "README.md", "docs/hardware.md",
+                      "docs/calibration-chalk-marks.png"} <= names
           PY
       - name: Smoke-test installed wheel
         run: |

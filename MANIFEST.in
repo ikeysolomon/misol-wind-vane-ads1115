@@ -1,0 +1,4 @@
+graft docs
+include BOM.md
+include CHANGELOG.md
+include vendor/README.md

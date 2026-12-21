@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.8
+
+- Tolerate a bounded 20% of transient samples in calibration noise bounds,
+  while retaining fault checks and the stricter live verification limit.
+- Automatically capture a severely unstable position once more before moving on.
+- Suggest more specific retries for inferred-position failures and combine
+  compatible earlier samples with retries, without hiding unstable new captures.
+- Document one unit's provisional field averages and a quick polling command;
+  the field observations do not change the driver's nominal table. Add a
+  chalk-mark calibration example.
+
 ## 0.1.7
 
 - Improve one-pass calibration with clearer positioning and sample-range

@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.7** release:
+1. Download and review the installer for the current **v0.1.8** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.7/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.8/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -85,7 +85,8 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    Follow the prompts to select the ADC, pull-up and supply channel, then
    blow steadily **from** each requested compass direction, or gently hold
    the pointer facing that direction. Setup measures eight directions, taking
-   40 readings over five seconds at each, infers the other eight, then asks
+   40 readings over five seconds at each; a severely unstable capture is
+   sampled once more before moving on. It infers the other eight, then asks
    you to position the vane at the eight measured directions again for
    verification. This is also the default if the option is omitted.
 
@@ -95,11 +96,19 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    This is preferable if the vane's electrical pattern is uncertain.
 
    If calibration rejects a measurement, retry selected positions without
-   repeating all the others.
+   repeating all the others. Compatible earlier samples are combined with a
+   retry; conflicting readings are reported rather than silently mixed.
 
    Setup can also offer an explicitly confirmed model estimate for one
    primary position when the other seven support it.
    The estimate is not a measurement and requires independent verification.
+
+   One way to keep direction references visible is to mark the compass points
+   in chalk around the vane, as shown below. Establish north with a compass
+   away from metal, keep the housing fixed, and blow from the requested mark
+   toward the vane. See [calibration and mounting](docs/hardware.md#calibration-and-mounting).
+
+   ![Example wind-vane calibration setup with chalk compass marks on the ground](docs/calibration-chalk-marks.png)
 
 4. Confirm the readings:
 
@@ -116,6 +125,19 @@ Setup saves the calibration and hardware settings for subsequent reads. For
 installation options, manual setup, offsets and other commands, see
 [installation and command reference](docs/hardware.md#installation-and-command-reference).
 Run `misol-vane --help` for command-line help.
+
+### Quick Linux polling
+
+After setup, continuously print the current direction approximately once a
+second:
+
+```sh
+misol-vane read --interval 1
+```
+
+Press Ctrl+C to stop. Use `misol-vane read --count 1` for one reading. The
+saved calibration and hardware settings are used automatically; if no
+calibration is found, the command warns that the nominal table is uncalibrated.
 
 ## Python
 

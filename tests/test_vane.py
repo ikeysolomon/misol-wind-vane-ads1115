@@ -945,7 +945,7 @@ def test_setup_calibrates_rotated_housing_and_reports_nominal_offset(tmp_path):
 
 
 @pytest.mark.parametrize("selection,expected_retries", [
-    ("NE", [45.0]), ("suggested", [0.0, 45.0]),
+    ("NE", [45.0]), ("suggested", [45.0]),
 ])
 def test_setup_remeasures_only_selected_duplicate_positions(tmp_path, selection, expected_retries):
     rotation = 270.0
@@ -995,11 +995,15 @@ def test_setup_remeasures_only_selected_duplicate_positions(tmp_path, selection,
     assert result == 0
     assert measured == list(CARDINAL_HEADINGS) + expected_retries
     assert len(verification) == 8
-    assert "Suggested positions to remeasure: N (0), NE (45)" in out.getvalue()
+    assert "Suggested positions to remeasure: NE (45)" in out.getvalue()
     assert "Best-fit nominal electrical pattern offset: 270 deg" in out.getvalue()
     assert "do not apply it again" in out.getvalue()
     data = json.loads(output.read_text())
     assert data["metadata"]["nominal_electrical_offset_deg"] == 270
+    assert data["metadata"]["samples_used_by_heading"]["45"] == 3
+    assert data["metadata"]["samples_recorded_by_heading"]["45"] == 6
+    assert "0 compatible earlier sample(s)" in out.getvalue()
+    assert "3 earlier sample(s) differ" in out.getvalue()
     table = DirectionTable.from_json(json.dumps(data))
     for physical, _ in NOMINAL_RESISTANCES:
         assert table.match(vane_voltage((physical + rotation) % 360) / 3.3)[0] == physical
@@ -1126,9 +1130,8 @@ def test_field_readings_allow_multiple_targeted_retries_after_poor_fit(tmp_path)
         sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
     assert len(prompts) == 3
-    assert counts == {0.0: 3, 45.0: 2, 90.0: 1, 135.0: 1, 180.0: 1, 225.0: 1, 270.0: 1, 315.0: 3}
-    assert "Model inference unavailable: no uniquely supported seven-reading fit" in out.getvalue()
-    assert "The nominal model suggests checking these positions" in out.getvalue()
+    assert counts == {0.0: 3, 45.0: 2, 90.0: 1, 135.0: 1, 180.0: 1, 225.0: 1, 270.0: 1, 315.0: 1}
+    assert "The nominal model narrows a close pair; this is not proof of error" in out.getvalue()
     assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 270
 
 
@@ -1175,6 +1178,351 @@ def test_retry_selection_maps_inferred_positions_to_measured_neighbours():
     assert result == [0.0, 315.0]
     assert "N (0), NW (315)" in out.getvalue()
     assert "Choose measured positions" in out.getvalue()
+
+
+def test_retry_selection_uses_unique_model_candidate_for_a_close_inferred_pair():
+    ratios = [0.9620, 0.9317, 0.8748, 0.6343, 0.1754, 0.2308, 0.4546, 0.7501]
+    measured = [(heading, [ratio] * 40) for heading, ratio in zip(CARDINAL_HEADINGS, ratios)]
+    with pytest.raises(CalibrationError) as caught:
+        calibrated_table_from_cardinals(measured)
+    candidates = setup_workflow.cardinal_model_candidates(measured, DEFAULT_PULLUP_OHMS)
+    inference = setup_workflow.inferred_cardinal_candidate(DEFAULT_PULLUP_OHMS, candidates)
+    out = io.StringIO()
+    result = setup_workflow._retry_selection(
+        caught.value, list(CARDINAL_HEADINGS), lambda _: "suggested", out, inference=inference,
+    )
+    assert result == [225.0]
+    assert "Suggested positions to remeasure: SW (225)" in out.getvalue()
+    assert "not proof" in out.getvalue()
+
+
+def test_model_narrowing_does_not_hide_an_independent_close_pair():
+    error = CalibrationError(
+        ["two close pairs"], [0.0, 45.0, 90.0, 135.0],
+        [(0.0, 45.0), (90.0, 135.0)],
+    )
+    result = setup_workflow._retry_selection(
+        error, list(CARDINAL_HEADINGS), lambda _: "suggested", io.StringIO(),
+        inference=(45.0, 0.9, 0.0),
+    )
+    assert result == [45.0, 90.0, 135.0]
+
+
+def test_retry_suggestions_attribute_inferred_noise_to_its_noisy_input():
+    measured = [
+        (heading, [divider_ratio(dict(NOMINAL_RESISTANCES)[(heading + 270) % 360],
+                                 DEFAULT_PULLUP_OHMS)] * 40)
+        for heading in CARDINAL_HEADINGS
+    ]
+    measured = [(h, samples[:31] + [0.822] * 9 if h == 45 else samples) for h, samples in measured]
+    with pytest.raises(CalibrationError) as caught:
+        calibrated_table_from_cardinals(measured)
+    assert caught.value.headings == {45.0}
+
+
+def test_field_like_noise_suggests_only_noisy_measured_sources():
+    ratios = [0.9623, 0.9317, 0.8746, 0.6343, 0.1754, 0.3187, 0.4545, 0.7719]
+    outliers = {45.0: 0.8221, 90.0: 0.5812, 315.0: 0.7491}
+    measured = [
+        (heading, [ratio] * 31 + [outliers[heading]] * 9 if heading in outliers else [ratio] * 40)
+        for heading, ratio in zip(CARDINAL_HEADINGS, ratios)
+    ]
+    with pytest.raises(CalibrationError) as caught:
+        calibrated_table_from_cardinals(measured)
+    assert caught.value.headings == {45.0, 90.0, 315.0}
+
+
+def test_retry_aggregates_compatible_previous_samples_and_reports_exclusions(tmp_path):
+    heading = 0.0
+    captures = dict.fromkeys(CARDINAL_HEADINGS, 0)
+    sample_index = 0
+
+    def answer(prompt):
+        nonlocal heading, sample_index
+        if "Positions to retry" in prompt:
+            return "suggested"
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        captures[heading] += 1
+        sample_index = 0
+        return ""
+
+    def voltage():
+        nonlocal sample_index
+        sample_index += 1
+        if heading == 45 and captures[heading] == 1 and sample_index == 1:
+            return 0.822 * 3.3
+        return vane_voltage((heading + 270) % 360)
+
+    out = io.StringIO()
+    output = tmp_path / "vane.json"
+    assert cli.main(
+        ["calibrate", "--output", str(output), "--samples", "19"],
+        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
+        sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 0
+    assert captures[45.0] == 2
+    assert all(count == 1 for heading, count in captures.items() if heading != 45)
+    assert "18 compatible" in out.getvalue()
+    assert "1 earlier" in out.getvalue()
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["samples_used_by_heading"]["45"] == 37
+
+
+def test_retry_does_not_hide_unstable_new_capture_behind_old_samples(tmp_path):
+    heading = 0.0
+    captures = dict.fromkeys(CARDINAL_HEADINGS, 0)
+    sample_index = 0
+
+    def answer(prompt):
+        nonlocal heading, sample_index
+        if "Positions to retry" in prompt:
+            return "suggested"
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        captures[heading] += 1
+        sample_index = 0
+        return ""
+
+    def voltage():
+        nonlocal sample_index
+        sample_index += 1
+        bad_count = {1: 1, 2: 2}.get(captures[heading], 0)
+        if heading == 45 and sample_index <= bad_count:
+            return 0.822 * 3.3
+        return vane_voltage((heading + 270) % 360)
+
+    output = tmp_path / "vane.json"
+    assert cli.main(
+        ["calibrate", "--output", str(output), "--samples", "19"],
+        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
+        sleep=lambda _: None, out=io.StringIO(), err=io.StringIO(),
+    ) == 0
+    assert captures[45.0] == 3
+    assert all(count == 1 for heading, count in captures.items() if heading != 45)
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["samples_used_by_heading"]["45"] == 54
+    assert metadata["samples_recorded_by_heading"]["45"] == 57
+
+
+def test_fault_in_an_excluded_earlier_capture_still_blocks_calibration(tmp_path):
+    heading = 0.0
+    captures = dict.fromkeys(CARDINAL_HEADINGS, 0)
+    sample_index = 0
+    selections = iter(["E", ""])
+
+    def answer(prompt):
+        nonlocal heading, sample_index
+        if "Positions to retry" in prompt:
+            return next(selections)
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        captures[heading] += 1
+        sample_index = 0
+        return ""
+
+    def voltage():
+        nonlocal sample_index
+        sample_index += 1
+        if heading == 90 and captures[heading] == 1 and sample_index == 1:
+            return 0.0
+        return vane_voltage((heading + 270) % 360)
+
+    output = tmp_path / "vane.json"
+    output.write_text("existing")
+    out = io.StringIO()
+    assert cli.main(
+        ["calibrate", "--output", str(output)],
+        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
+        sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 1
+    assert captures[90.0] == 2
+    assert output.read_text() == "existing"
+    assert "All captured windows are checked for faults" in out.getvalue()
+
+
+def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path):
+    readings = dict(zip(CARDINAL_HEADINGS, [
+        0.9620, 0.9317, 0.8748, 0.6343, 0.1754, 0.3186, 0.4546, 0.7723,
+    ]))
+    outliers = {0.0: 0.8989, 45.0: 0.8220, 180.0: 0.1276, 225.0: 0.2304, 315.0: 0.7491}
+    heading = 0.0
+    captured = []
+    verification = []
+    sample_index = 0
+
+    def answer(prompt):
+        nonlocal heading, sample_index
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Positions to retry" in prompt or "Retry this verification" in prompt:
+            pytest.fail(f"unexpected retry: {prompt}")
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        sample_index = 0
+        (verification if "Verification:" in prompt else captured).append(heading)
+        return ""
+
+    def voltage():
+        nonlocal sample_index
+        sample_index += 1
+        if verification:
+            return vane_voltage((heading + 270) % 360)
+        if heading in outliers and sample_index <= 6:
+            return outliers[heading] * 3.3
+        return readings[heading] * 3.3
+
+    out = io.StringIO()
+    output = tmp_path / "vane.json"
+    assert cli.main(
+        ["setup", "--output", str(output), "--eight-positions"],
+        adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 0
+    assert captured == list(CARDINAL_HEADINGS)
+    assert verification == list(setup_workflow.VERIFICATION_HEADINGS)
+    assert "readings exceeded the noise margin" in out.getvalue()
+    table = DirectionTable.from_json(output.read_text())
+    for physical, _ in NOMINAL_RESISTANCES:
+        assert table.match(vane_voltage((physical + 270) % 360) / 3.3)[0] == physical
+
+
+def test_setup_automatically_rechecks_unstable_capture_before_moving_on(tmp_path):
+    heading = 0.0
+    captured = []
+    verification = []
+    sample_index = 0
+
+    def answer(prompt):
+        nonlocal heading, sample_index
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Positions to retry" in prompt or "Retry this verification" in prompt:
+            pytest.fail(f"unexpected manual retry: {prompt}")
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        sample_index = 0
+        (verification if "Verification:" in prompt else captured).append(heading)
+        return ""
+
+    def voltage():
+        nonlocal sample_index
+        sample_index += 1
+        if not verification and heading == 225 and sample_index <= 20:
+            return 0.2308 * 3.3
+        return vane_voltage((heading + 270) % 360)
+
+    out = io.StringIO()
+    output = tmp_path / "vane.json"
+    assert cli.main(
+        ["setup", "--output", str(output), "--eight-positions"],
+        adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 0
+    assert captured == list(CARDINAL_HEADINGS)
+    assert verification == list(setup_workflow.VERIFICATION_HEADINGS)
+    assert "Taking one more capture now" in out.getvalue()
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["samples_recorded_by_heading"]["225"] == 80
+    assert metadata["samples_used_by_heading"]["225"] == 60
+
+
+def test_field_medians_with_synthetic_excursions_complete_without_manual_retries(tmp_path):
+    readings = dict(zip(CARDINAL_HEADINGS, [
+        0.9620, 0.9317, 0.8748, 0.6343, 0.1754, 0.2308, 0.4546, 0.7501,
+    ]))
+    ranges = {
+        0.0: (0.8989, 0.9630, 6), 45.0: (0.8220, 0.9330, 6),
+        90.0: (0.8741, 0.8755, 1), 135.0: (0.6339, 0.6348, 1),
+        180.0: (0.1276, 0.1756, 6), 270.0: (0.4542, 0.4549, 1),
+    }
+    windows = {
+        heading: [low] * count + [high] + [readings[heading]] * (39 - count)
+        for heading, (low, high, count) in ranges.items()
+    }
+    windows[225.0] = [0.2304] + [0.2308] * 20 + [0.3186] * 18 + [0.3190] + [0.3186] * 40
+    windows[315.0] = [0.7491] + [0.7501] * 24 + [0.7723] * 14 + [0.7729] + [0.7723] * 40
+    for heading in CARDINAL_HEADINGS:
+        assert median(windows[heading][:40]) == readings[heading]
+    captured = []
+    verification = []
+    heading = 0.0
+    sample_index = 0
+
+    def answer(prompt):
+        nonlocal heading, sample_index
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Positions to retry" in prompt or "Retry this verification" in prompt:
+            pytest.fail(f"unexpected manual retry: {prompt}")
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        sample_index = 0
+        (verification if "Verification:" in prompt else captured).append(heading)
+        return ""
+
+    def voltage():
+        nonlocal sample_index
+        if verification:
+            return vane_voltage((heading + 270) % 360)
+        ratio = windows[heading][sample_index]
+        sample_index += 1
+        return ratio * 3.3
+
+    output = tmp_path / "vane.json"
+    out = io.StringIO()
+    assert cli.main(
+        ["setup", "--output", str(output), "--eight-positions"],
+        adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 0
+    assert captured == list(CARDINAL_HEADINGS)
+    assert verification == list(setup_workflow.VERIFICATION_HEADINGS)
+    assert out.getvalue().count("Taking one more capture now") == 2
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["samples_recorded_by_heading"]["225"] == 80
+    assert metadata["samples_recorded_by_heading"]["315"] == 80
+    table = DirectionTable.from_json(output.read_text())
+    for physical, _ in NOMINAL_RESISTANCES:
+        assert table.match(vane_voltage((physical + 270) % 360) / 3.3)[0] == physical
+
+
+def test_automatic_recheck_is_bounded_and_persistent_instability_is_rejected(tmp_path):
+    heading = 0.0
+    sw_samples = 0
+
+    def answer(prompt):
+        nonlocal heading
+        if "Positions to retry" in prompt:
+            return ""
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        return ""
+
+    def voltage():
+        nonlocal sw_samples
+        if heading == 225:
+            sw_samples += 1
+            if sw_samples % 40 <= 20:
+                return 0.2308 * 3.3
+        return vane_voltage((heading + 270) % 360)
+
+    output = tmp_path / "vane.json"
+    output.write_text("existing")
+    out = io.StringIO()
+    assert cli.main(
+        ["calibrate", "--output", str(output)],
+        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
+        sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 1
+    assert sw_samples == 80
+    assert out.getvalue().count("Taking one more capture now") == 1
+    assert output.read_text() == "existing"
 
 
 def test_retry_selection_allows_manual_choice_when_culprit_is_unknown():
@@ -2188,8 +2536,8 @@ def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
 
 
 @pytest.mark.parametrize(("sample_count", "bad_count", "accepted"), [
-    (19, 1, False), (24, 1, True), (24, 2, False),
-    (40, 2, True), (40, 3, False),
+    (19, 1, False), (24, 4, True), (24, 5, False),
+    (40, 8, True), (40, 9, False),
 ])
 def test_calibration_bounds_transient_noise_by_sample_count(sample_count, bad_count, accepted):
     measured = [(h, [samples[0]] * sample_count) for h, samples in nominal_measurements()]
@@ -2233,7 +2581,7 @@ def test_calibrate_uses_40_samples_per_position_by_default(tmp_path):
     assert count == 8 * 40
     metadata = json.loads(output.read_text())["metadata"]
     assert metadata["samples_per_position"] == 40
-    assert metadata["noise_transient_budget_per_position"] == 2
+    assert metadata["noise_transient_budget_per_position"] == 8
 
 
 @pytest.mark.parametrize("with_fault", [False, True])
