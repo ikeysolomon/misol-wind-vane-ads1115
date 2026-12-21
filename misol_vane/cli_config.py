@@ -63,7 +63,7 @@ def _setup_samples(value: str) -> int:
     count = _calibration_samples(value)
     if count < 3:
         raise argparse.ArgumentTypeError(
-            f"{count} is too few for setup verification; use at least 3 readings "
+            f"{count} is too few for guided setup; use at least 3 readings "
             f"per position ({DEFAULT_CALIBRATION_SAMPLES} recommended)"
         )
     return count
@@ -111,11 +111,11 @@ def _add_position_options(parser: argparse.ArgumentParser) -> None:
     positions = parser.add_mutually_exclusive_group()
     positions.add_argument(
         "--eight-positions", dest="all_positions", action="store_false",
-        help="measure 8 primary directions and infer the other 8; setup verifies 8 (default)",
+        help="measure 8 primary directions and infer the other 8 (default)",
     )
     positions.add_argument(
         "--all-positions", dest="all_positions", action="store_true",
-        help="measure all 16 directions; setup also verifies all 16",
+        help="measure all 16 directions",
     )
     parser.set_defaults(all_positions=False)
 
@@ -225,6 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
                             f"(default {DEFAULT_CALIBRATION_SAMPLES})")
     setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                        help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
+    setup.add_argument("--verify", action="store_true",
+                       help="revisit measured directions for live verification before installation")
     _add_position_options(setup)
 
     return parser

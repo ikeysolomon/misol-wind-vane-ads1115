@@ -28,6 +28,7 @@ from .setup_workflow import (
     cmd_calibrate,
     cmd_setup,
     confirm_setup_calibration,
+    confirm_setup_installation,
 )
 from .vane import (
     DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, VaneReading,
@@ -372,18 +373,21 @@ def main(
         if args.command == "read":
             return cmd_read(args, checked_adc, out, sleep, err)
         if args.command == "setup":
-            setup_display.heading(out, 2, "Check connection")
+            setup_display.heading(out, 2, "Check connection", 5 if args.verify else 4)
         if args.command == "setup" and not check_setup_connection(
             args, checked_adc, out, err, input_fn
         ):
             return 1
         if args.command == "setup":
             setup_display.status(out, "Vane connection checked")
-        confirm_install = (
-            (lambda table: confirm_setup_calibration(args, checked_adc, table, out, input_fn, sleep))
-            if args.command == "setup"
-            else None
-        )
+        confirm_install = None
+        if args.command == "setup":
+            if args.verify:
+                confirm_install = lambda table: confirm_setup_calibration(
+                    args, checked_adc, table, out, input_fn, sleep,
+                )
+            else:
+                confirm_install = lambda table: confirm_setup_installation(out, input_fn)
         result = cmd_calibrate(args, checked_adc, out, input_fn, sleep, confirm_install)
         if result == 0 and args.command == "setup":
             out.write(f"Installed calibration for the driver at {args.output}\n")

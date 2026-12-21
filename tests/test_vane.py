@@ -496,7 +496,7 @@ def test_setup_preserves_existing_calibration_when_verification_supply_retries_f
 
     out, err = io.StringIO(), io.StringIO()
     result = cli.main(
-        ["setup", "--output", str(output), "--samples", "3"],
+        ["setup", "--output", str(output), "--samples", "3", "--verify"],
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: read_supply}),
         address_scanner=lambda bus: [0x48], input_fn=answer,
         sleep=lambda _: None, out=out, err=err,
@@ -732,7 +732,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     adc = FakeADC({0: lambda: vane_voltage(heading, pullup=10_000), 1: read_supply})
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--samples", "3", "--supply-channel", "1",
+        ["setup", "--samples", "3", "--supply-channel", "1", "--verify",
          "--full-scale", "6.144", "--supply-voltage", "3.25"],
         adc_factory=lambda args: adc,
         address_scanner=lambda bus: [0x52],
@@ -769,6 +769,7 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert metadata["samples_per_position"] == 3
     assert metadata["positions_measured"] == 8
     assert metadata["positions_inferred"] == 8
+    assert metadata["live_verification"] == "passed"
     assert metadata["nominal_electrical_offset_deg"] == 0
     assert metadata["calibration_date"]
 
@@ -795,8 +796,53 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert f"Using installed calibration {installed}" in read_err.getvalue()
 
 
+@pytest.mark.parametrize("accept", [False, True])
+def test_setup_installs_after_calibration_without_repeating_directions(tmp_path, accept):
+    readings = dict(zip(CARDINAL_HEADINGS, [
+        0.9622, 0.9321, 0.8748, 0.6343, 0.1754, 0.3188, 0.4545, 0.7496,
+    ]))
+    output = tmp_path / "calibration.json"
+    output.write_text("existing")
+    heading = 0.0
+    measured = []
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Verification:" in prompt:
+            pytest.fail("default setup must not repeat directions for verification")
+        if "Install the calibration?" in prompt:
+            assert output.read_text() == "existing"
+            return "yes" if accept else "no"
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        measured.append(heading)
+        return ""
+
+    out = io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--eight-positions"],
+        adc_factory=lambda _: FakeADC({0: lambda: readings[heading] * 3.3}),
+        address_scanner=lambda _: [0x48], input_fn=answer, sleep=lambda _: None,
+        out=out, err=io.StringIO(),
+    )
+    assert result == (0 if accept else 1)
+    assert measured == list(CARDINAL_HEADINGS)
+    assert "not independently verified" in out.getvalue()
+    if accept:
+        assert json.loads(output.read_text())["metadata"]["live_verification"] == "not_performed"
+    else:
+        assert output.read_text() == "existing"
+        assert "not installed" in out.getvalue().lower()
+
+
 @pytest.mark.parametrize("option,total", [([], 8), (["--eight-positions"], 8), (["--all-positions"], 16)])
-def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option, total):
+@pytest.mark.parametrize("verify", [False, True])
+def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option, total, verify):
     class TerminalOutput(io.StringIO):
         def isatty(self):
             return True
@@ -820,6 +866,8 @@ def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option,
     out = TerminalOutput()
     output = tmp_path / "calibration.json"
     arguments = ["setup", "--output", str(output), "--samples", "3", *option]
+    if verify:
+        arguments.append("--verify")
     prompts = []
 
     def record_answer(prompt):
@@ -843,16 +891,19 @@ def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option,
     assert metadata["positions_measured"] == total
     assert metadata["positions_inferred"] == 16 - total
     assert sum("Point the vane into wind" in prompt for prompt in prompts) == total
-    assert sum("Verification:" in prompt for prompt in prompts) == total
-    assert [line for line in text.splitlines() if line.startswith("== Step ")] == [
-        "== Step 1 of 5: Connect and configure ==",
-        "== Step 2 of 5: Check connection ==",
-        "== Step 3 of 5: Measure directions ==",
-        "== Step 4 of 5: Verify directions ==",
-        "== Step 5 of 5: Install calibration ==",
+    assert sum("Verification:" in prompt for prompt in prompts) == (total if verify else 0)
+    count = 5 if verify else 4
+    steps = [
+        f"== Step 1 of {count}: Connect and configure ==",
+        f"== Step 2 of {count}: Check connection ==",
+        f"== Step 3 of {count}: Measure directions ==",
     ]
+    if verify:
+        steps.append("== Step 4 of 5: Verify directions ==")
+    steps.append(f"== Step {count} of {count}: Install calibration ==")
+    assert [line for line in text.splitlines() if line.startswith("== Step ")] == steps
     assert f"Calibration [{'#' * 16}] {total}/{total} (100%)" in text
-    assert f"Verification [{'#' * 16}] {total}/{total} (100%)" in text
+    assert (f"Verification [{'#' * 16}] {total}/{total} (100%)" in text) == verify
     assert f"Calibration [{'-' * 16}] 0/{total} (0%)" in text
     assert f"Calibration [{'#' * 8}{'-' * 8}] {total // 2}/{total} (50%)" in text
     assert "[OK] Setup complete" in text
@@ -877,7 +928,7 @@ def test_setup_terminal_does_not_report_completion_after_connection_failure():
     assert result == 1
     assert "No I2C devices answered" in err.getvalue()
     assert "[OK] Setup complete" not in out.getvalue()
-    assert "Step 2 of 5" not in out.getvalue()
+    assert "Step 2 of" not in out.getvalue()
 
 
 def test_setup_terminal_explains_how_to_address_adc_open_failure(tmp_path):
@@ -987,7 +1038,7 @@ def test_setup_remeasures_only_selected_duplicate_positions(tmp_path, selection,
 
     out = io.StringIO()
     result = cli.main(
-        ["setup", "--output", str(output), "--samples", "3", "--eight-positions"],
+        ["setup", "--output", str(output), "--samples", "3", "--eight-positions", "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}),
         address_scanner=lambda _: [0x48], input_fn=answer, sleep=lambda _: None,
         out=out, err=io.StringIO(),
@@ -1051,7 +1102,7 @@ def test_setup_can_explicitly_infer_one_bad_primary_and_records_its_source(tmp_p
 
     out = io.StringIO()
     result = cli.main(
-        ["setup", "--output", str(output), "--samples", "3", "--eight-positions"],
+        ["setup", "--output", str(output), "--samples", "3", "--eight-positions", "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
@@ -1395,7 +1446,7 @@ def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path)
     out = io.StringIO()
     output = tmp_path / "vane.json"
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions"],
+        ["setup", "--output", str(output), "--eight-positions", "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
@@ -1440,7 +1491,7 @@ def test_setup_automatically_rechecks_unstable_capture_before_moving_on(tmp_path
     out = io.StringIO()
     output = tmp_path / "vane.json"
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions"],
+        ["setup", "--output", str(output), "--eight-positions", "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
@@ -1502,7 +1553,7 @@ def test_field_medians_with_synthetic_excursions_complete_without_manual_retries
     output = tmp_path / "vane.json"
     out = io.StringIO()
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions"],
+        ["setup", "--output", str(output), "--eight-positions", "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
@@ -1566,7 +1617,7 @@ def test_latest_field_readings_offer_immediate_recheck_and_target_remaining_mark
     output = tmp_path / "vane.json"
     out = io.StringIO()
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions"],
+        ["setup", "--output", str(output), "--eight-positions", "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
@@ -1740,6 +1791,36 @@ def test_setup_verification_can_retry_only_the_failed_position():
     assert verification == [0.0, *setup_workflow.VERIFICATION_HEADINGS]
 
 
+def test_setup_reports_failed_verification_median_against_calibration():
+    readings = dict(zip(CARDINAL_HEADINGS, [
+        0.9622, 0.9321, 0.8748, 0.6343, 0.1754, 0.3188, 0.4545, 0.7496,
+    ]))
+    table = calibrated_table_from_cardinals(
+        [(heading, [ratio] * 40) for heading, ratio in readings.items()]
+    )
+    args = cli.build_parser().parse_args(["setup"])
+    heading = 0.0
+
+    def answer(prompt):
+        nonlocal heading
+        if "Retry this verification position" in prompt:
+            return ""
+        heading = next(h for h in setup_workflow.VERIFICATION_HEADINGS if f"({h:g} deg)" in prompt)
+        return ""
+
+    def voltage():
+        return (0.8226 if heading == 45.0 else readings[heading]) * 3.3
+
+    out = io.StringIO()
+    assert not setup_workflow.confirm_setup_calibration(
+        args, FakeADC({0: voltage}), table, out, answer, lambda _: None,
+    )
+    assert "40 of 40 readings did not decode as north-east" in out.getvalue()
+    assert "ratio 0.8226" in out.getvalue()
+    assert "calibration ratio 0.9321" in out.getvalue()
+    assert "verification sample range 0.8226 to 0.8226" in out.getvalue()
+
+
 def test_setup_rejects_intermediate_marks_without_overwriting_calibration(tmp_path):
     heading = 0.0
     points = iter(CARDINAL_HEADINGS)
@@ -1804,7 +1885,7 @@ def test_cli_setup_does_not_install_without_live_reading_confirmation(tmp_path):
     output = tmp_path / "calibration.json"
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--output", str(output), "--samples", "3"],
+        ["setup", "--output", str(output), "--samples", "3", "--verify"],
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
@@ -1845,7 +1926,7 @@ def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
     output = tmp_path / "calibration.json"
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--output", str(output), "--samples", "3"],
+        ["setup", "--output", str(output), "--samples", "3", "--verify"],
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
@@ -1890,7 +1971,7 @@ def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(t
     output.write_text("existing calibration")
     out = io.StringIO()
     code = cli.main(
-        ["setup", "--output", str(output), "--samples", "3", "--all-positions"],
+        ["setup", "--output", str(output), "--samples", "3", "--all-positions", "--verify"],
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
         address_scanner=lambda bus: [0x48],
         input_fn=answer,
@@ -1904,11 +1985,11 @@ def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(t
 
 
 def test_setup_verification_uses_median_of_multiple_readings():
-    args = cli.build_parser().parse_args(["setup", "--samples", "3"])
+    args = cli.build_parser().parse_args(["setup", "--samples", "4"])
     table = DirectionTable.from_resistances()
     samples = []
     for heading in setup_workflow.VERIFICATION_HEADINGS:
-        samples.extend([vane_voltage((heading + 45) % 360), vane_voltage(heading), vane_voltage(heading)])
+        samples.extend([vane_voltage((heading + 45) % 360)] + [vane_voltage(heading)] * 3)
     values = iter(samples)
     adc = FakeADC({0: lambda: next(values)})
     prompts = []
@@ -1920,7 +2001,7 @@ def test_setup_verification_uses_median_of_multiple_readings():
 
     assert setup_workflow.confirm_setup_calibration(args, adc, table, out, answer, lambda _: None)
     assert len(prompts) == len(setup_workflow.VERIFICATION_HEADINGS) + 1
-    assert out.getvalue().count("(3 readings)") == len(setup_workflow.VERIFICATION_HEADINGS)
+    assert out.getvalue().count("(4 readings)") == len(setup_workflow.VERIFICATION_HEADINGS)
 
 
 def test_sample_ratios_counts_down_and_records_for_five_seconds():
@@ -1983,7 +2064,7 @@ def test_setup_sample_error_recommends_current_default(capsys):
 def test_setup_verification_rejects_faults_within_the_mismatch_budget():
     args = cli.build_parser().parse_args(["setup", "--samples", "5"])
     correct = vane_voltage(setup_workflow.VERIFICATION_HEADINGS[0])
-    values = iter([3.3, 3.3, correct, correct, correct])
+    values = iter([3.3, correct, correct, correct, correct])
     adc = FakeADC({0: lambda: next(values)})
     out = io.StringIO()
 
@@ -1995,16 +2076,17 @@ def test_setup_verification_rejects_faults_within_the_mismatch_budget():
         lambda prompt: "",
         lambda _: None,
     )
-    assert "2 of 5 readings did not decode" in out.getvalue()
-    assert "2 of these readings reported a short or open fault" in out.getvalue()
+    assert "1 of 5 readings did not decode" in out.getvalue()
+    assert "1 of these readings reported a short or open fault" in out.getvalue()
     assert out.getvalue().lower().count("calibration was not installed") == 1
 
 
 @pytest.mark.parametrize(("sample_count", "bad_count", "fault", "expected"), [
-    (3, 1, False, True), (5, 2, False, True), (5, 3, False, False),
-    (40, 20, False, True), (40, 21, False, False), (40, 1, True, False),
+    (3, 0, False, True), (3, 1, False, False), (5, 1, False, True), (5, 2, False, False),
+    (39, 9, False, True), (39, 10, False, False), (40, 10, False, True),
+    (40, 11, False, False), (40, 1, True, False),
 ])
-def test_setup_verification_allows_half_of_samples_but_never_ignores_faults(
+def test_setup_verification_allows_quarter_of_samples_but_never_ignores_faults(
     sample_count, bad_count, fault, expected,
 ):
     args = cli.build_parser().parse_args(["setup", "--samples", str(sample_count)])
@@ -2020,17 +2102,18 @@ def test_setup_verification_allows_half_of_samples_but_never_ignores_faults(
         args, FakeADC({0: lambda: next(values)}), table, out,
         lambda prompt: "yes" if "Install the calibration?" in prompt else "", lambda _: None,
     )
-    assert f"Verification permits up to {sample_count // 2} of {sample_count} readings" in out.getvalue()
+    assert f"Verification permits up to {sample_count // 4} of {sample_count} readings" in out.getvalue()
     assert result is expected
     if expected:
-        assert f"{bad_count} of {sample_count} readings decoded differently" in out.getvalue()
+        if bad_count:
+            assert f"{bad_count} of {sample_count} readings decoded differently" in out.getvalue()
     elif fault:
         assert "short or open fault" in out.getvalue()
     else:
         assert f"{bad_count} of {sample_count} readings did not decode" in out.getvalue()
 
 
-def test_setup_verification_rejects_wrong_median_even_at_mismatch_limit():
+def test_setup_verification_rejects_a_split_with_wrong_median():
     args = cli.build_parser().parse_args(["setup", "--samples", "40"])
     values = iter([vane_voltage(45.0)] * 20 + [vane_voltage(0.0)] * 20)
     out = io.StringIO()
@@ -2038,7 +2121,7 @@ def test_setup_verification_rejects_wrong_median_even_at_mismatch_limit():
         args, FakeADC({0: lambda: next(values)}), DirectionTable.from_resistances(),
         out, lambda _: "", lambda _: None,
     )
-    assert "Expected north (0 deg)" in out.getvalue()
+    assert "20 of 40 readings did not decode as north" in out.getvalue()
 
 
 def test_setup_verification_accepts_persistent_small_noise():
@@ -2754,7 +2837,7 @@ def test_setup_can_finish_field_like_inference_with_one_transient(tmp_path, with
 
     out = io.StringIO()
     result = cli.main(
-        ["setup", "--output", str(output), "--samples", "24", "--eight-positions"],
+        ["setup", "--output", str(output), "--samples", "24", "--eight-positions", "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
@@ -3112,11 +3195,11 @@ def test_cli_calibrate_rejects_options_that_disable_a_check(tmp_path, capsys, op
     assert not output.exists()
 
 
-def test_cli_setup_requires_three_verification_samples(capsys):
+def test_cli_setup_requires_three_samples(capsys):
     with pytest.raises(SystemExit) as exited:
         cli.main(["setup", "--samples", "2"], adc_factory=lambda args: pytest.fail("ADC opened"))
     assert exited.value.code == 2
-    assert "too few for setup verification; use at least 3" in capsys.readouterr().err
+    assert "too few for guided setup; use at least 3" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [

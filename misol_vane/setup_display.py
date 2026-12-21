@@ -5,9 +5,9 @@ def _is_terminal(out) -> bool:
     return bool(getattr(out, "isatty", lambda: False)())
 
 
-def heading(out, number: int, title: str) -> None:
+def heading(out, number: int, title: str, total: int = 5) -> None:
     if _is_terminal(out):
-        out.write(f"\n== Step {number} of 5: {title} ==\n\n")
+        out.write(f"\n== Step {number} of {total}: {title} ==\n\n")
         out.flush()
 
 

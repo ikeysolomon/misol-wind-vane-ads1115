@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.10
+
+- Install after successful calibration checks and confirmation without a
+  second pass by default; `setup --verify` retains optional live verification.
+- Limit optional verification to at most 25% mismatched readings, including
+  10 of the default 40; any short/open fault still fails.
+- Show the observed and calibrated ratios when setup verification fails.
+- Update the provisional single-device field table with the latest run.
+
 ## 0.1.9
 
 - Allow up to half of verification readings to decode differently, while

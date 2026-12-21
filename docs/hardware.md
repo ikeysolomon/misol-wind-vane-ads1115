@@ -70,8 +70,9 @@ misol-vane setup --eight-positions
 misol-vane read --json --count 20
 ```
 
-For direct measurement and verification of all 16 directions, replace
-`--eight-positions` with `--all-positions`.
+For direct measurement of all 16 directions, replace `--eight-positions` with
+`--all-positions`. Add `--verify` to revisit the measured directions before
+installation.
 
 Setup records hardware settings and an installed calibration; subsequent plain
 `read` commands use them. `--table PATH` selects another table, `--nominal`
@@ -178,7 +179,7 @@ shows that the code matches the Argent datasheet, not that it matches your vane.
 ### Single-unit field observations
 
 The following is a **provisional descriptive summary**, not a manufacturer
-specification or a validated calibration. It uses five distinct user-provided
+specification or a validated calibration. It uses six distinct user-provided
 eight-position runs on one MISOL vane with a DFRobot DFR0553 ADS1115,
 a nominal 4.7 kΩ pull-up and A1 supply sensing, plus the reported retries.
 One repeated log was counted only once. The logs report each capture's median
@@ -192,18 +193,18 @@ Counts include retries and are not independent devices or experiments.
 
 | Heading | Included / reported captures | All-capture mean ratio | All-capture equivalent V | Filtered mean ratio | Filtered equivalent V |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| N | 5 / 8 | 0.9041 | 2.9834 V | 0.9621 | 3.1749 V |
-| NE | 3 / 6 | 0.9134 | 3.0141 V | 0.9319 | 3.0752 V |
-| E | 6 / 6 | 0.8747 | 2.8866 V | 0.8747 | 2.8866 V |
-| SE | 5 / 5 | 0.6343 | 2.0932 V | 0.6343 | 2.0932 V |
-| S | 5 / 6 | 0.1675 | 0.5526 V | 0.1754 | 0.5788 V |
-| SW | 6 / 7 | 0.3061 | 1.0100 V | 0.3186 | 1.0514 V |
-| W | 7 / 8 | 0.4478 | 1.4778 V | 0.4545 | 1.4998 V |
-| NW | 4 / 7 | 0.7887 | 2.6027 V | 0.7722 | 2.5483 V |
+| N | 6 / 9 | 0.9105 | 3.0048 V | 0.9621 | 3.1750 V |
+| NE | 4 / 7 | 0.9160 | 3.0229 V | 0.9319 | 3.0754 V |
+| E | 7 / 7 | 0.8747 | 2.8867 V | 0.8747 | 2.8867 V |
+| SE | 6 / 6 | 0.6343 | 2.0932 V | 0.6343 | 2.0932 V |
+| S | 6 / 7 | 0.1686 | 0.5564 V | 0.1754 | 0.5788 V |
+| SW | 7 / 8 | 0.3077 | 1.0153 V | 0.3186 | 1.0515 V |
+| W | 8 / 9 | 0.4486 | 1.4803 V | 0.4545 | 1.4998 V |
+| NW | 4 / 8 | 0.7838 | 2.5865 V | 0.7722 | 2.5483 V |
 
 Excluded capture medians were N: 0.7726, 0.7501, 0.8994;
 NE: 0.9622, 0.8998, 0.8226; S: 0.1278; SW: 0.2308; W: 0.4011;
-NW: 0.9321, 0.7501, 0.7498. The equivalent voltages are the
+NW: 0.9321, 0.7501, 0.7498, 0.7496. The equivalent voltages are the
 unrounded mean ratios multiplied by 3.3 V; the actual sensed supply voltage
 was not logged, so these are **not measured voltages**. The reported headings
 and approximately 270° nominal electrical offset have not been independently
@@ -486,7 +487,7 @@ The photo illustrates the setup, not a verified compass alignment.
   a new install. It measures the eight primary marks and infers the eight
   intermediate positions from the resistor network. The eight-position mode is
   also the default when neither position option is given. `--all-positions`
-  can instead measure and verify every position. Setup asks whether the weather
+  can instead measure every position. Setup asks whether the weather
   vane and ADS1115 are connected, scans the chosen bus,
   displays all detected I²C addresses, and requires the selected address
   to be a detected normal 7-bit address (`0x03`–`0x77`). Addresses outside
@@ -520,18 +521,23 @@ The photo illustrates the setup, not a verified compass alignment.
   real supply differs from the assumed voltage. For example, with the nominal
   table, a 3.23 V open circuit can read as west when 3.3 V is assumed. Connect
   the supply-sense jumper and select its channel to reduce this risk.
-- Before installing, setup asks the operator to check north, south, east, west,
+- By default, after calibration checks pass, setup asks for confirmation and
+  installs without another pass over the directions. This does **not** prove
+  that positions were labelled correctly. With `setup --verify`, before
+  installing, setup asks the operator to check north, south, east, west,
   north-east, north-west, south-east and south-west and compares each decoded
   heading in software with the requested heading. A fault or mismatch offers
-  a retry of that verification position; declining aborts installation.
+  a retry of that verification position; declining aborts installation. On
+  failure, it prints the observed median and range alongside the calibrated
+  ratio to help distinguish a positioning mismatch from a wiring fault.
   Each verification uses the median of the configured `--samples` readings.
-  Up to `--samples // 2` readings may decode differently (20 of the default
-  40), but the median must decode as the requested heading and any short or
-  open fault prevents installation. This permits an even 50/50 split if the
-  median matches; differing readings are reported and can indicate movement or
-  wiring trouble, which should be investigated before relying on the table.
-  If all eight match, the
-  operator must explicitly confirm installation. A rejection leaves the existing
+  Up to `--samples // 4` readings may decode differently (10 of the default
+  40, rounded down for other counts), but the median must decode as the
+  requested heading and any short or open fault prevents installation.
+  Differing readings are reported and can indicate movement or wiring trouble,
+  which should be investigated before relying on the table.
+  If all selected headings match, the operator must explicitly confirm
+  installation. A rejection leaves the existing
   installed calibration untouched and makes setup exit without installing the
   new table. This catches some obvious heading-label mistakes, though it cannot
   detect every human calibration error. In `--all-positions` mode all 16
@@ -544,6 +550,8 @@ The photo illustrates the setup, not a verified compass alignment.
   angle; it is `null` for a poor or ambiguous all-position fit. If a primary
   mark is modelled, `metadata.model_inferred_primary_headings_deg` records it,
   and the measured and inferred position counts reflect it.
+  `metadata.live_verification` is `passed` when setup's optional live check
+  passed, or `not_performed` when no live check was run.
   `metadata.noise_transient_budget_per_position` records the noise budget for
   one capture. Per-heading `samples_used_by_heading`,
   `samples_recorded_by_heading` and `noise_transient_budgets_by_heading`
@@ -562,7 +570,7 @@ The photo illustrates the setup, not a verified compass alignment.
   compatible earlier samples as described below. If the two capture medians
   differ by more than `--min-separation`, it asks you to realign and remeasure
   immediately; you can explicitly keep the latest capture or cancel instead.
-  Guided setup uses the same
+  Optional setup verification uses the same
   timing for each verification mark. On a supply fault, the partial window is discarded and
   the countdown and position are retried up to twice; a persistent fault
   aborts without replacing the calibration. The initial supply check is not
@@ -627,8 +635,8 @@ The photo illustrates the setup, not a verified compass alignment.
   `--all-positions` to measure all 16 marks if the inference is uncertain.
 - `calibrate --samples` below 2 is rejected, because one reading has no spread
   and would pass the noise and fault-margin checks below whatever the real
-  noise. Guided `setup` requires at least 3 readings because its verification
-  uses a median and tolerates a bounded number of transient samples. Two is only the
+  noise. Guided `setup` requires at least 3 readings, including when optional
+  verification is enabled. Two is only the
   low-level calibration minimum: **40 is the recommended setting**, not merely
   a convenient default.
   `--min-separation` must be
@@ -689,9 +697,10 @@ The photo illustrates the setup, not a verified compass alignment.
   must still pass the original separation, noise and fault checks; if it does
   not, nothing is replaced and you can retry. If it passes, explicit consent
   is required. The modelled primary has **no measured noise bounds**; checks
-  cannot establish its actual value or detect every wrong mark. Setup still
-  verifies all eight primary headings, including the modelled one; standalone
-  `calibrate` has no live verification. Independently check all 16 headings
+  cannot establish its actual value or detect every wrong mark. With
+  `setup --verify`, all eight primary headings, including the modelled one,
+  are checked; default setup and standalone `calibrate` do not run this check.
+  Independently check all 16 headings
   before relying on either result. The seven-reading fit uses conservative
   RMS and ambiguity heuristics, not a guarantee or a hardware-validated
   confidence measure. The minimum separation and fault thresholds are not

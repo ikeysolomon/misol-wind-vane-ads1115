@@ -101,6 +101,9 @@ def _calibration_metadata(
         "positions_inferred": (0 if all_positions else 8) + len(inferred_primary),
         "model_inferred_primary_headings_deg": sorted(inferred_primary),
         "nominal_electrical_offset_deg": nominal_electrical_offset_deg,
+        "live_verification": (
+            "passed" if args.command == "setup" and getattr(args, "verify", False) else "not_performed"
+        ),
     }
 
 
@@ -373,6 +376,17 @@ def _record_ratios(
     return ratios
 
 
+def confirm_setup_installation(out, input_fn: Callable[[str], str]) -> bool:
+    out.write(
+        "Calibration checks passed. Headings are not independently verified; "
+        "check them before relying on the table.\n"
+    )
+    if input_fn("Install the calibration? [y/N]: ").strip().lower() in ("y", "yes"):
+        return True
+    out.write("Calibration not installed.\n")
+    return False
+
+
 def confirm_setup_calibration(
     args: argparse.Namespace,
     adc,
@@ -389,22 +403,23 @@ def confirm_setup_calibration(
         else VERIFICATION_HEADINGS
     )
     setup_display.heading(out, 4, "Verify directions")
+    budget = args.samples // 4
     out.write(
-        f"Verification permits up to {args.samples // 2} of {args.samples} readings "
+        f"Verification permits up to {budget} of {args.samples} readings "
         "to decode differently; the median must match and no reading may report a fault.\n"
+        "Use the same marked wind direction as calibration; keep the housing fixed.\n"
     )
     setup_display.progress(out, "Verification", 0, len(headings))
     for index, heading in enumerate(headings, 1):
         while True:
             input_fn(
-                f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
+                f"Verification: point the vane into wind from the {_direction_name(heading)} ({heading:g} deg), "
                 "then press Enter: "
             )
             ratios = _sample_ratios(vane, args.samples, out, sleep)
             matches = [table.match(ratio) for ratio in ratios]
             bad_samples = sum(raw != heading for raw, _ in matches)
             fault_samples = sum(fault is not None for _, fault in matches)
-            budget = args.samples // 2
             ratio = median(ratios)
             raw_heading, fault = table.match(ratio)
             if bad_samples > budget or fault_samples:
@@ -414,6 +429,13 @@ def confirm_setup_calibration(
                 )
                 if fault_samples:
                     out.write(f"  {fault_samples} of these readings reported a short or open fault.\n")
+                if fault is None and raw_heading is not None:
+                    out.write(
+                        f"  Verification median: {raw_heading:g} deg {compass_point(raw_heading)}, "
+                        f"ratio {ratio:.4f}.\n"
+                    )
+                else:
+                    out.write(f"  Verification median: ratio {ratio:.4f}, fault {fault}.\n")
             elif fault or raw_heading is None:
                 out.write(f"Verification failed: median ratio {ratio:.4f} has fault {fault}.\n")
             else:
@@ -430,6 +452,11 @@ def confirm_setup_calibration(
                         )
                     break
                 out.write(f"Expected {_direction_name(heading)} ({heading:g} deg).\n")
+            expected_ratio = dict(table.entries)[heading]
+            out.write(
+                f"  {compass_point(heading)} calibration ratio {expected_ratio:.4f}; "
+                f"verification sample range {min(ratios):.4f} to {max(ratios):.4f}.\n"
+            )
             answer = input_fn("Retry this verification position? [y/N]: ").strip().lower()
             if answer not in ("y", "yes"):
                 out.write("Calibration was not installed because verification failed.\n")
@@ -498,7 +525,7 @@ def cmd_calibrate(
         )
     interactive_setup = args.command == "setup"
     if interactive_setup:
-        setup_display.heading(out, 3, "Measure directions")
+        setup_display.heading(out, 3, "Measure directions", 5 if args.verify else 4)
         setup_display.progress(out, "Calibration", 0, len(headings))
     out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples, **intro))
     budget = calibration_transient_budget(args.samples)
@@ -720,9 +747,11 @@ def cmd_calibrate(
         [(heading, samples) for heading, samples in recorded if heading not in inferred_primary],
         table, out,
     )
+    if interactive_setup and not args.verify:
+        setup_display.heading(out, 4, "Install calibration", 4)
     if confirm_install is not None and not confirm_install(table):
         return 1
-    if interactive_setup:
+    if interactive_setup and args.verify:
         setup_display.heading(out, 5, "Install calibration")
     samples_used = {
         heading: 0 if heading in inferred_primary else len(measurements[heading])
@@ -760,7 +789,7 @@ def cmd_setup(
     err,
 ) -> bool:
     out.write(SETUP_SPLASH + "\n")
-    setup_display.heading(out, 1, "Connect and configure")
+    setup_display.heading(out, 1, "Connect and configure", 5 if args.verify else 4)
     answer = input_fn(
         "Is the vane connected to the ADS1115 and powered? [y/N]: "
     ).strip().lower()

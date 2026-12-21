@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.9** release:
+1. Download and review the installer for the current **v0.1.10** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.9/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.10/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -86,14 +86,17 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    blow steadily **from** each requested compass direction, or gently hold
    the pointer facing that direction. Setup measures eight directions, taking
    40 readings over five seconds at each; a severely unstable capture is
-   sampled once more before moving on. It infers the other eight, then asks
-   you to position the vane at the eight measured directions again for
-   verification. This is also the default if the option is omitted.
+   sampled once more before moving on. It infers the other eight and, if its
+   checks pass, asks to install without repeating the measurements. This is
+   also the default if the option is omitted. Add `--verify` to revisit the
+   measured directions before installation.
 
    Inference assumes the vane matches the nominal switch and resistor pattern;
-   it can produce incorrect intermediate headings. To measure and verify all
-   16 directions instead, use `misol-vane setup --bus 1 --all-positions`.
+   it can produce incorrect intermediate headings. To measure all 16 directions
+   instead, use `misol-vane setup --bus 1 --all-positions`.
    This is preferable if the vane's electrical pattern is uncertain.
+   Passing calibration checks does not prove that the marks were labelled
+   correctly; check directions independently before relying on the table.
 
    If calibration rejects a measurement, retry selected positions without
    repeating all the others. Compatible earlier samples are combined with a
