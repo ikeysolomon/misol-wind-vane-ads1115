@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.11
+
+- Allow up to 37.5% of samples (15 of 40) as calibration noise transients;
+  all samples still contribute to the median and short/open fault checks.
+
 ## 0.1.10
 
 - Install after successful calibration checks and confirmation without a

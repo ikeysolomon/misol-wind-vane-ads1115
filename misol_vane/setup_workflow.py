@@ -532,7 +532,7 @@ def cmd_calibrate(
     if budget:
         out.write(
             f"Noise bounds allow up to {budget} transient sample(s) per position "
-            "(20% maximum). Each capture's samples count toward its median; "
+            "(37.5% maximum). Each capture's samples count toward its median; "
             "all captures count toward fault checks.\n"
         )
         out.write("\n")

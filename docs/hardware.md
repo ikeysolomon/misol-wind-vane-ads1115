@@ -648,8 +648,8 @@ The photo illustrates the setup, not a verified compass alignment.
     about 185 counts on ±4.096 V, and 44 % of the nominal closest gap (ENE/E,
     0.0161). A smaller gap means the vane differs markedly from the nominal
     table, or two marks were recorded at the same position;
-  - **noise margin:** after excluding up to 20% of each position's samples
-    furthest from its median (eight of 40, four of 24, none below 20), retained
+  - **noise margin:** after excluding up to 37.5% of each position's samples
+    furthest from its median (15 of 40, nine of 24, none below 20), retained
     samples may not stray more than a quarter of the gap towards a neighbour.
     All samples still contribute to the median. Exceeding the margin is
     reported even when the transient budget allows calibration to continue;

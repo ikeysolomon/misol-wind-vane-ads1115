@@ -1284,7 +1284,7 @@ def test_retry_suggestions_attribute_inferred_noise_to_its_noisy_input():
                                  DEFAULT_PULLUP_OHMS)] * 40)
         for heading in CARDINAL_HEADINGS
     ]
-    measured = [(h, samples[:31] + [0.822] * 9 if h == 45 else samples) for h, samples in measured]
+    measured = [(h, samples[:24] + [0.822] * 16 if h == 45 else samples) for h, samples in measured]
     with pytest.raises(CalibrationError) as caught:
         calibrated_table_from_cardinals(measured)
     assert caught.value.headings == {45.0}
@@ -1294,7 +1294,7 @@ def test_field_like_noise_suggests_only_noisy_measured_sources():
     ratios = [0.9623, 0.9317, 0.8746, 0.6343, 0.1754, 0.3187, 0.4545, 0.7719]
     outliers = {45.0: 0.8221, 90.0: 0.5812, 315.0: 0.7491}
     measured = [
-        (heading, [ratio] * 31 + [outliers[heading]] * 9 if heading in outliers else [ratio] * 40)
+        (heading, [ratio] * 24 + [outliers[heading]] * 16 if heading in outliers else [ratio] * 40)
         for heading, ratio in zip(CARDINAL_HEADINGS, ratios)
     ]
     with pytest.raises(CalibrationError) as caught:
@@ -1409,7 +1409,8 @@ def test_fault_in_an_excluded_earlier_capture_still_blocks_calibration(tmp_path)
     assert "Fault thresholds depend on the provisional table" in out.getvalue()
 
 
-def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path):
+@pytest.mark.parametrize("verify", [False, True])
+def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path, verify):
     readings = dict(zip(CARDINAL_HEADINGS, [
         0.9620, 0.9317, 0.8748, 0.6343, 0.1754, 0.3186, 0.4546, 0.7723,
     ]))
@@ -1439,19 +1440,19 @@ def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path)
         sample_index += 1
         if verification:
             return vane_voltage((heading + 270) % 360)
-        if heading in outliers and sample_index <= 6:
+        if heading in outliers and sample_index <= 15:
             return outliers[heading] * 3.3
         return readings[heading] * 3.3
 
     out = io.StringIO()
     output = tmp_path / "vane.json"
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions", "--verify"],
+        ["setup", "--output", str(output), "--eight-positions"] + (["--verify"] if verify else []),
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
     assert captured == list(CARDINAL_HEADINGS)
-    assert verification == list(setup_workflow.VERIFICATION_HEADINGS)
+    assert verification == (list(setup_workflow.VERIFICATION_HEADINGS) if verify else [])
     assert "readings exceeded the noise margin" in out.getvalue()
     table = DirectionTable.from_json(output.read_text())
     for physical, _ in NOMINAL_RESISTANCES:
@@ -1517,7 +1518,7 @@ def test_field_medians_with_synthetic_excursions_complete_without_manual_retries
         for heading, (low, high, count) in ranges.items()
     }
     windows[225.0] = [0.2304] + [0.2308] * 20 + [0.3186] * 18 + [0.3190] + [0.3186] * 40
-    windows[315.0] = [0.7491] + [0.7501] * 24 + [0.7723] * 14 + [0.7729] + [0.7723] * 40
+    windows[315.0] = [0.7491] + [0.7501] * 23 + [0.7723] * 15 + [0.7729] + [0.7723] * 40
     for heading in CARDINAL_HEADINGS:
         assert median(windows[heading][:40]) == readings[heading]
     captured = []
@@ -1568,14 +1569,14 @@ def test_field_medians_with_synthetic_excursions_complete_without_manual_retries
         assert table.match(vane_voltage((physical + 270) % 360) / 3.3)[0] == physical
 
 
-def test_latest_field_readings_offer_immediate_recheck_and_target_remaining_marks(tmp_path):
+def test_field_like_readings_offer_immediate_recheck_and_target_remaining_marks(tmp_path):
     readings = dict(zip(CARDINAL_HEADINGS, [
         0.9618, 0.8226, 0.8749, 0.6344, 0.1755, 0.3187, 0.4011, 0.7498,
     ]))
     windows = {heading: [ratio] * 40 for heading, ratio in readings.items()}
-    windows[0.0] = [0.9618] * 29 + [0.8994] * 11 + [0.8994] * 40 + [0.9618] * 40
+    windows[0.0] = [0.9618] * 24 + [0.8994] * 16 + [0.8994] * 40 + [0.9618] * 40
     windows[45.0] += [0.9322] * 40
-    windows[270.0] = [0.4011] * 29 + [0.4546] * 11 + [0.4546] * 40
+    windows[270.0] = [0.4011] * 24 + [0.4546] * 16 + [0.4546] * 40
     windows[315.0] += [0.7723] * 40
     attempts = dict.fromkeys(CARDINAL_HEADINGS, 0)
     conflicts = []
@@ -1627,7 +1628,7 @@ def test_latest_field_readings_offer_immediate_recheck_and_target_remaining_mark
     assert verification == list(setup_workflow.VERIFICATION_HEADINGS)
     metadata = json.loads(output.read_text())["metadata"]
     assert metadata["samples_recorded_by_heading"]["0"] == 120
-    assert metadata["samples_used_by_heading"]["0"] == 69
+    assert metadata["samples_used_by_heading"]["0"] == 64
     assert metadata["samples_recorded_by_heading"]["45"] == 80
     assert metadata["samples_used_by_heading"]["45"] == 40
     table = DirectionTable.from_json(output.read_text())
@@ -1636,7 +1637,7 @@ def test_latest_field_readings_offer_immediate_recheck_and_target_remaining_mark
 
 
 def test_disagreeing_automatic_captures_can_be_cancelled_without_writing(tmp_path):
-    samples = iter([0.9618] * 29 + [0.8994] * 51)
+    samples = iter([0.9618] * 24 + [0.8994] * 56)
     output = tmp_path / "vane.json"
     output.write_text("existing")
 
@@ -2742,8 +2743,8 @@ def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
 
 
 @pytest.mark.parametrize(("sample_count", "bad_count", "accepted"), [
-    (19, 1, False), (24, 4, True), (24, 5, False),
-    (40, 8, True), (40, 9, False),
+    (19, 1, False), (24, 9, True), (24, 10, False),
+    (39, 14, True), (39, 15, False), (40, 15, True), (40, 16, False),
 ])
 def test_calibration_bounds_transient_noise_by_sample_count(sample_count, bad_count, accepted):
     measured = [(h, [samples[0]] * sample_count) for h, samples in nominal_measurements()]
@@ -2757,9 +2758,10 @@ def test_calibration_bounds_transient_noise_by_sample_count(sample_count, bad_co
             calibrated_table(values)
 
 
-def test_calibration_never_ignores_fault_samples_as_transients():
-    measured = [(h, samples * 6) for h, samples in nominal_measurements()]
-    values = [(h, samples[:23] + [1.0] if h == 90.0 else samples) for h, samples in measured]
+@pytest.mark.parametrize("fault_ratio", [0.0, 1.0])
+def test_calibration_never_ignores_fault_samples_as_transients(fault_ratio):
+    measured = [(h, samples * 10) for h, samples in nominal_measurements()]
+    values = [(h, samples[:39] + [fault_ratio] if h == 90.0 else samples) for h, samples in measured]
     with pytest.raises(CalibrationError, match="fault"):
         calibrated_table(values)
 
@@ -2787,7 +2789,7 @@ def test_calibrate_uses_40_samples_per_position_by_default(tmp_path):
     assert count == 8 * 40
     metadata = json.loads(output.read_text())["metadata"]
     assert metadata["samples_per_position"] == 40
-    assert metadata["noise_transient_budget_per_position"] == 8
+    assert metadata["noise_transient_budget_per_position"] == 15
 
 
 @pytest.mark.parametrize("with_fault", [False, True])

@@ -385,8 +385,8 @@ DEFAULT_CALIBRATION_SAMPLES = 40
 
 
 def calibration_transient_budget(samples: int) -> int:
-    """Maximum samples excluded from noise bounds, at most 20 percent."""
-    return samples // 5 if samples >= 20 else 0
+    """Maximum samples excluded from noise bounds, at most 37.5 percent."""
+    return samples * 3 // 8 if samples >= 20 else 0
 
 
 class CalibrationError(ValueError):
@@ -423,7 +423,7 @@ def calibrated_table(
     than ``min_separation`` in ratio, when retained samples stray more than
     a quarter of the gap towards a neighbour, or when the lowest or highest
     position's samples stray more than half way towards the short or open
-    threshold. Up to 20% of each position's samples, furthest from its median,
+    threshold. Up to 37.5% of each position's samples, furthest from its median,
     are excluded from noise bounds; all samples remain in the median and any
     short or open fault rejects the table. A mislabelled position can still pass.
 
