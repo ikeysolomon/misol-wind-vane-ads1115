@@ -33,6 +33,10 @@ def test_installed_console_script(command, tmp_path):
 
     assert run("--version").stdout.strip() == f"misol-vane {__version__}"
     assert "Vane resistance" in run("table").stdout
+    for subcommand in ("setup", "calibrate"):
+        help_text = run(subcommand, "--help").stdout
+        assert "--eight-positions" in help_text
+        assert "--all-positions" in help_text
     result = run("install-defaults", "--bus", "2")
     assert "uncalibrated" in result.stdout
     data = json.loads((tmp_path / "calibration.json").read_text(encoding="utf-8"))

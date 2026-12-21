@@ -107,6 +107,19 @@ def default_calibration_path() -> Path:
     return root / "misol-vane" / "calibration.json"
 
 
+def _add_position_options(parser: argparse.ArgumentParser) -> None:
+    positions = parser.add_mutually_exclusive_group()
+    positions.add_argument(
+        "--eight-positions", dest="all_positions", action="store_false",
+        help="measure 8 primary directions and infer the other 8; setup verifies 8 (default)",
+    )
+    positions.add_argument(
+        "--all-positions", dest="all_positions", action="store_true",
+        help="measure all 16 directions; setup also verifies all 16",
+    )
+    parser.set_defaults(all_positions=False)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="misol-vane", description=CLI_DESCRIPTION, allow_abbrev=False
@@ -141,9 +154,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     read.add_argument("--offset", type=_finite_float, default=0.0,
                       help="degrees added to every heading to correct the mounting")
-    read.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
-    read.add_argument("--nominal", action="store_true",
-                      help="ignore the installed calibration and use the nominal table")
+    table_options = read.add_mutually_exclusive_group()
+    table_options.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
+    table_options.add_argument("--nominal", action="store_true",
+                               help="ignore the installed calibration and use the nominal table")
     read.add_argument("--interval", type=_non_negative_float, default=1.0,
                       help="seconds between readings")
     read.add_argument("--count", type=_non_negative_int, default=0,
@@ -190,9 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     cal.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                      help=f"smallest ratio gap allowed between neighbouring positions "
                           f"(default {DEFAULT_MIN_SEPARATION:g})")
-    cal.add_argument("--all-positions", action="store_true",
-                     help="measure all 16 positions; by default the 8 main marks are measured "
-                          "and the 8 in-between positions are inferred")
+    _add_position_options(cal)
 
     setup = sub.add_parser(
         "setup", parents=[divider],
@@ -213,11 +225,7 @@ def build_parser() -> argparse.ArgumentParser:
                             f"(default {DEFAULT_CALIBRATION_SAMPLES})")
     setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                        help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
-    setup.add_argument(
-        "--all-positions",
-        action="store_true",
-        help="measure and verify all 16 positions instead of inferring the 8 in-between positions",
-    )
+    _add_position_options(setup)
 
     return parser
 

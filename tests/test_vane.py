@@ -681,6 +681,17 @@ def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
     assert "Setup stopped" in err.getvalue()
 
 
+@pytest.mark.parametrize("command", ["setup", "calibrate"])
+def test_calibration_position_options_are_mutually_exclusive(command, tmp_path, capsys):
+    args = [command, "--eight-positions", "--all-positions"]
+    if command == "calibrate":
+        args += ["--output", str(tmp_path / "vane.json")]
+    with pytest.raises(SystemExit) as exited:
+        cli.main(args, adc_factory=lambda args: pytest.fail("ADC opened"))
+    assert exited.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("supply_fault_at", [None, 2, 26])
 def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch, supply_fault_at):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -783,8 +794,8 @@ def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypa
     assert f"Using installed calibration {installed}" in read_err.getvalue()
 
 
-@pytest.mark.parametrize("all_positions", [False, True])
-def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, all_positions):
+@pytest.mark.parametrize("option,total", [([], 8), (["--eight-positions"], 8), (["--all-positions"], 16)])
+def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option, total):
     class TerminalOutput(io.StringIO):
         def isatty(self):
             return True
@@ -807,24 +818,31 @@ def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, all_pos
 
     out = TerminalOutput()
     output = tmp_path / "calibration.json"
-    arguments = ["setup", "--output", str(output), "--samples", "3"]
-    if all_positions:
-        arguments.append("--all-positions")
+    arguments = ["setup", "--output", str(output), "--samples", "3", *option]
+    prompts = []
+
+    def record_answer(prompt):
+        prompts.append(prompt)
+        return answer(prompt)
+
     result = cli.main(
         arguments,
         adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(current_heading)}),
         address_scanner=lambda bus: [0x48],
-        input_fn=answer,
+        input_fn=record_answer,
         sleep=lambda _: None,
         out=out,
         err=io.StringIO(),
     )
     text = out.getvalue()
-    total = 16 if all_positions else 8
     assert result == 0
     assert output.exists()
-    offset = json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"]
-    assert offset == (None if all_positions else 0)
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["nominal_electrical_offset_deg"] == (None if total == 16 else 0)
+    assert metadata["positions_measured"] == total
+    assert metadata["positions_inferred"] == 16 - total
+    assert sum("Simulate a gust" in prompt for prompt in prompts) == total
+    assert sum("Verification:" in prompt for prompt in prompts) == total
     assert [line for line in text.splitlines() if line.startswith("== Step ")] == [
         "== Step 1 of 5: Connect and configure ==",
         "== Step 2 of 5: Check connection ==",
@@ -1704,6 +1722,31 @@ def test_cardinal_calibration_public_result_includes_electrical_offset():
     assert table.entries == calibrated_table_from_cardinals(measurements).entries
 
 
+def test_cardinal_calibration_finishes_when_trial_rotation_has_flat_error():
+    script = """
+from misol_vane.vane import (
+    CARDINAL_HEADINGS, between_ratio, calibrated_table_from_cardinals_with_rotation,
+)
+ratios = [
+    0.31965688217162164, 0.45104398736837853, 0.777719380451254,
+    0.9625823805287522, 0.9307181521454161, 0.8754536498658526,
+    0.6360841246830912, 0.17558829963757053,
+]
+table, rotation = calibrated_table_from_cardinals_with_rotation(
+    [(heading, [ratio] * 3) for heading, ratio in zip(CARDINAL_HEADINGS, ratios)]
+)
+assert rotation == 135
+for index, heading in enumerate(CARDINAL_HEADINGS):
+    assert table.match(ratios[index])[0] == heading
+    between = between_ratio(ratios[index], ratios[(index + 1) % 8])
+    assert table.match(between)[0] == heading + 22.5
+"""
+    subprocess.run(
+        [sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, timeout=10, check=True,
+    )
+
+
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_cardinal_calibration_identifies_noisy_90_degree_rotation_with_resistor_tolerance(seed):
     from misol_vane import calibrated_table_from_cardinals_with_rotation
@@ -1890,26 +1933,61 @@ def test_cli_reports_hardware_errors_in_one_line(tmp_path):
     assert "Error: " in err.getvalue()
 
 
-def test_cli_read_stops_quietly_when_the_output_pipe_closes():
+def test_cli_read_stops_quietly_when_the_output_pipe_closes(tmp_path):
     class ClosedPipe(io.StringIO):
         def write(self, text):
             raise BrokenPipeError
+    table = tmp_path / "table.json"
+    table.write_text(DirectionTable.from_resistances().to_json())
     err = io.StringIO()
-    code = cli.main(["read", "--count", "2", "--supply-channel", "1"],
+    code = cli.main(["read", "--table", str(table), "--count", "2", "--supply-channel", "1"],
                     adc_factory=lambda a: FakeADC({0: lambda: 1.0, 1: lambda: 3.3}),
                     out=ClosedPipe(), err=err)
     assert code == 0
     assert err.getvalue() == ""
 
 
-def test_cli_read_warns_when_the_supply_is_assumed():
+def test_cli_read_warns_when_the_supply_is_assumed(tmp_path, monkeypatch):
+    table = tmp_path / "table.json"
+    table.write_text(DirectionTable.from_resistances().to_json())
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(table))
     err = io.StringIO()
     cli.main(["read", "--count", "1"], adc_factory=lambda a: FakeADC({0: 1.0}),
              out=io.StringIO(), err=err)
-    assert err.getvalue() == (
+    assert (
         "Warning: assuming a 3.3 V supply; an error over 1.35% (±45 mV) misreads headings. "
-        "Jumper A1 and use --supply-channel 1.\n"
-    )
+        "An open circuit can also be missed. Jumper A1 and use --supply-channel 1.\n"
+    ) in err.getvalue()
+
+
+@pytest.mark.parametrize("explicit_nominal", [False, True])
+def test_cli_warns_when_using_nominal_without_an_installed_table(tmp_path, monkeypatch, explicit_nominal):
+    monkeypatch.setenv("MISOL_VANE_CALIBRATION", str(tmp_path / "missing.json"))
+    err = io.StringIO()
+    options = ["--nominal"] if explicit_nominal else []
+    assert cli.main(
+        ["read", "--count", "1", "--supply-channel", "1", *options],
+        adc_factory=lambda _: FakeADC({0: vane_voltage(0), 1: 3.3}),
+        out=io.StringIO(), err=err,
+    ) == 0
+    assert "using uncalibrated nominal table" in err.getvalue().lower()
+    assert ("No installed calibration" in err.getvalue()) != explicit_nominal
+
+
+def test_cli_rejects_nominal_with_a_table(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exited:
+        cli.main(["read", "--nominal", "--table", str(tmp_path / "vane.json")],
+                 adc_factory=lambda _: pytest.fail("ADC opened"))
+    assert exited.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_open_circuit_can_be_missed_without_supply_sensing():
+    adc = FakeADC({0: 3.23, 1: 3.23})
+    assumed = WindVane(adc, supply_voltage=3.3).read()
+    sensed = WindVane(adc, supply_voltage=3.3, supply_channel=1).read()
+    assert (assumed.compass, assumed.fault) == ("W", None)
+    assert (sensed.heading_deg, sensed.fault) == (None, "open")
 
 
 def test_cli_read_warns_that_pullup_is_ignored_with_a_table(tmp_path):
@@ -1926,12 +2004,14 @@ def test_cli_read_warns_that_pullup_is_ignored_with_a_table(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="closed-pipe semantics differ; the package targets Linux")
 def test_cli_read_into_a_closed_pipe_exits_cleanly_in_a_real_process(tmp_path):
     root = Path(cli.__file__).resolve().parents[1]
+    table = tmp_path / "table.json"
+    table.write_text(DirectionTable.from_resistances().to_json())
     script = (
         f"import sys; sys.path.insert(0, {str(root)!r})\n"
         "from misol_vane import cli\n"
         "class A:\n"
         "    def read_voltage(self, channel): return 3.3 if channel == 1 else 1.0\n"
-        "sys.exit(cli.main(['read', '--count', '100000', '--interval', '0',"
+        f"sys.exit(cli.main(['read', '--table', {str(table)!r}, '--count', '100000', '--interval', '0',"
         " '--supply-channel', '1'], adc_factory=lambda a: A()))\n"
     )
     proc = subprocess.Popen([sys.executable, "-c", script],
@@ -2211,7 +2291,9 @@ def test_cli_calibrate_warns_when_a_measured_mark_is_far_from_published(tmp_path
     assert ("--all-positions to measure all 16" in text) is warned
 
 
-@pytest.mark.parametrize("extra, prompts", [([], 8), (["--all-positions"], 16)])
+@pytest.mark.parametrize("extra, prompts", [
+    ([], 8), (["--eight-positions"], 8), (["--all-positions"], 16),
+])
 def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts):
     # This vane reads 3% high everywhere; calibration should absorb that.
     position = {"heading": 0.0}

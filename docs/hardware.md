@@ -66,9 +66,12 @@ git clone https://github.com/ikeysolomon/misol-wind-vane-ads1115.git
 cd misol-wind-vane-ads1115
 python3 -m venv .venv && . .venv/bin/activate
 pip install .
-misol-vane setup --all-positions
+misol-vane setup --eight-positions
 misol-vane read --json --count 20
 ```
+
+For direct measurement and verification of all 16 directions, replace
+`--eight-positions` with `--all-positions`.
 
 Setup records hardware settings and an installed calibration; subsequent plain
 `read` commands use them. `--table PATH` selects another table, `--nominal`
@@ -77,6 +80,9 @@ path. For a separate calibration file use `misol-vane calibrate --output
 vane.json --all-positions`, then `misol-vane read --table vane.json`. For
 another DFR0553 address, configure setup accordingly or pass `--address 0x49`
 to both standalone commands. The physical ADDR switch must match.
+`--table` and `--nominal` are mutually exclusive. If no installed calibration
+is found, `read` warns before using the uncalibrated nominal table; its headings
+may be rotated.
 
 For a circular average, use `misol-vane read --average 8 --sample-interval
 0.1 --interval 1 --json --count 20`. The sample interval is the delay between
@@ -416,11 +422,12 @@ compatibility.
 
 ## Calibration and mounting
 
-- `misol-vane setup --supply-channel 1` is the guided path for a new install.
-  It measures the eight primary marks and infers the eight intermediate
-  positions from the resistor network. `--all-positions` can instead measure
-  and verify every position. It
-  asks whether the weather vane and ADS1115 are connected, scans the chosen bus,
+- `misol-vane setup --supply-channel 1 --eight-positions` is a guided path for
+  a new install. It measures the eight primary marks and infers the eight
+  intermediate positions from the resistor network. The eight-position mode is
+  also the default when neither position option is given. `--all-positions`
+  can instead measure and verify every position. Setup asks whether the weather
+  vane and ADS1115 are connected, scans the chosen bus,
   displays all detected I²C addresses, and requires the selected address
   to be a detected normal 7-bit address (`0x03`–`0x77`). Addresses outside
   `0x48`–`0x4B` are for ADS1115-compatible register devices, not the ADS1115
@@ -449,6 +456,10 @@ compatibility.
   before calibration; calibration checks before prompting, and both check
   every sample. This cannot prove a jumper is fitted: a floating input can
   read within range. Direct library reads do not perform this range check.
+- Without supply sensing, an open circuit can be decoded as a direction if the
+  real supply differs from the assumed voltage. For example, with the nominal
+  table, a 3.23 V open circuit can read as west when 3.3 V is assumed. Connect
+  the supply-sense jumper and select its channel to reduce this risk.
 - Before installing, setup asks the operator to check north, south, east, west,
   north-east, north-west, south-east and south-west and compares each decoded
   heading in software with the requested heading. Any fault or mismatch aborts.
@@ -480,8 +491,9 @@ compatibility.
   the countdown and position are retried up to twice; a persistent fault
   aborts without replacing the calibration. The initial supply check is not
   retried. Either mode writes all 16 headings:
-  - **default:** measures the 8 main marks (N, NE, E, SE, S, SW, W, NW) and
-    infers the 8 in-between ones (NNE, ENE, ESE, SSE, SSW, WSW, WNW, NNW);
+  - **`--eight-positions` (default):** measures the 8 main marks (N, NE, E, SE,
+    S, SW, W, NW) and infers the 8 in-between ones (NNE, ENE, ESE, SSE, SSW,
+    WSW, WNW, NNW);
   - **`--all-positions`:** measures all 16 marks and infers nothing.
 
   On success it prints the `misol-vane read --table` command to use. It stores

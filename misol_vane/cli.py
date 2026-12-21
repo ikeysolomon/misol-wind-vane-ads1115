@@ -155,6 +155,12 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         if table_path is None:
             args._loaded_table = None
             args._table_path = None
+            if not args.nominal:
+                err.write(f"No installed calibration file found at {installed}.\n")
+            err.write(
+                "Warning: using uncalibrated nominal table; headings may be rotated. "
+                "Verify headings and run misol-vane setup.\n"
+            )
             return True
         data = json.loads(table_path.read_text())
         table = DirectionTable.from_json(json.dumps(data))
@@ -261,7 +267,8 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
         err.write(
             f"Warning: assuming a {args.supply_voltage:g} V supply; an error over "
             f"{tolerance * 100:.2f}% (±{tolerance * args.supply_voltage * 1000:.0f} mV) "
-            "misreads headings. Jumper A1 and use --supply-channel 1.\n"
+            "misreads headings. An open circuit can also be missed. "
+            "Jumper A1 and use --supply-channel 1.\n"
         )
     index = 0
     while args.count == 0 or index < args.count:

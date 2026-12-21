@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.3** release:
+1. Download and review the installer for the current **v0.1.4** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.3/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.4/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -75,16 +75,23 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    `/dev/i2c-1` is unavailable. Add the `export` line to `~/.profile` for
    future shells.
 
-3. With the vane fixed in its installed orientation, start guided setup:
+3. With the vane fixed in its installed orientation, start guided setup with
+   eight measured directions:
 
    ```sh
-   misol-vane setup --bus 1 --all-positions
+   misol-vane setup --bus 1 --eight-positions
    ```
 
    Follow the prompts to select the ADC, pull-up and supply channel, then
-   blow steadily **from** each requested compass direction. This measures all
-   16 positions; without `--all-positions`, setup measures eight and infers the
-   rest. Setup verifies the headings before asking to install the calibration.
+   blow steadily **from** each requested compass direction. Setup measures
+   eight directions, infers the other eight, then asks you to position the
+   vane at the eight measured directions again for verification. This is also
+   the default if the option is omitted.
+
+   Inference assumes the vane matches the nominal switch and resistor pattern;
+   it can produce incorrect intermediate headings. To measure and verify all
+   16 directions instead, use `misol-vane setup --bus 1 --all-positions`.
+   This is preferable if the vane's electrical pattern is uncertain.
 
 4. Confirm the readings:
 

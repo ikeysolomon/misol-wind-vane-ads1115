@@ -534,7 +534,8 @@ def _fit_gain_with_residual(
     step = (high - low) / steps
     s = min((low + step * i for i in range(steps + 1)), key=lambda x: best(x)[0])
     while step > 1e-9:
-        nearest = min((s - step, s, s + step), key=lambda x: best(x)[0])
+        # Prefer the current point on a flat error curve so the step can shrink.
+        nearest = min((s, s - step, s + step), key=lambda x: best(x)[0])
         if nearest == s:
             step /= 2.0
         s = nearest

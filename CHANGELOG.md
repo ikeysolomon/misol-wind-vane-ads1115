@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.4
 
+- Add explicit `--eight-positions` setup and calibration options; the existing
+  eight-position default and `--all-positions` behavior are unchanged.
+- Fix a possible hang when fitting an eight-position calibration.
+- Warn when reading with an uncalibrated nominal table or when an assumed
+  supply could mask an open circuit; reject combining `--nominal` with `--table`.
 - Validate public heading inputs and provide field-specific errors for malformed
   direction-table JSON.
 - Check release references and test built distributions and the console script.
