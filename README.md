@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.4** release:
+1. Download and review the installer for the current **v0.1.5** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.4/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.5/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -92,6 +92,9 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    it can produce incorrect intermediate headings. To measure and verify all
    16 directions instead, use `misol-vane setup --bus 1 --all-positions`.
    This is preferable if the vane's electrical pattern is uncertain.
+
+   If calibration rejects a measurement, retry selected positions without
+   repeating all the others.
 
 4. Confirm the readings:
 

@@ -35,6 +35,7 @@ from .vane import (
     calibrated_table_from_cardinals_with_rotation,
     compass_point,
     divider_ratio,
+    full_table_nominal_rotation,
     median,
 )
 
@@ -109,7 +110,7 @@ are taken over three seconds and the median is saved.
 
 Keep the housing in its installed orientation and work round in order; the
 checks can't detect a position recorded at the wrong mark. If the table is
-rejected as too noisy, use steadier, gentler airflow and run setup again.
+rejected, you can retry selected positions with steadier, gentler airflow.
 
 """
 
@@ -139,7 +140,7 @@ DEVIATION_WARNING = 0.07
 
 
 def _write_results(
-    out, table: DirectionTable, measured: set, pullup: float, rotation: float = 0.0
+    out, table: DirectionTable, measured: set, pullup: float, rotation: float | None = 0.0
 ) -> list[float]:
     """Compare each calibrated ratio with the published (nominal) one for this pull-up.
 
@@ -148,12 +149,13 @@ def _write_results(
     far = []
     out.write(
         f"\nCalibration results (published values: Argent 80422 / SparkFun SEN-15901 "
-        f"resistances with a {pullup:g} ohm pull-up):\n\n"
+        f"resistances with a {pullup:g} ohm pull-up"
+        f"{'; unrotated reference' if rotation is None else ''}):\n\n"
         "|   Heading | Point | Source   | Published | Yours  | Deviation        |\n"
         "|----------:|:-----:|:---------|----------:|-------:|-----------------:|\n"
     )
     for heading, ratio in sorted(table.entries):
-        published = divider_ratio(dict(NOMINAL_RESISTANCES)[(heading + rotation) % 360.0], pullup)
+        published = divider_ratio(dict(NOMINAL_RESISTANCES)[(heading + (rotation or 0)) % 360.0], pullup)
         deviation = ratio - published
         source = "measured" if heading in measured else "inferred"
         if heading in measured and abs(deviation / published) > DEVIATION_WARNING:
@@ -168,6 +170,51 @@ def _write_results(
         "tolerance and, without --supply-channel, any supply voltage error.\n\n"
     )
     return far
+
+
+def _retry_selection(
+    error: ValueError, headings: list[float], input_fn: Callable[[str], str], out,
+) -> list[float]:
+    available = set(headings)
+    suggested = set()
+    if isinstance(error, CalibrationError):
+        for heading in error.headings:
+            heading %= 360.0
+            if heading in available:
+                suggested.add(heading)
+            elif len(headings) == len(CARDINAL_HEADINGS):
+                lower = (heading // 45.0) * 45.0
+                suggested.update((lower, (lower + 45.0) % 360.0))
+    if suggested:
+        labels = ", ".join(f"{compass_point(h)} ({h:g})" for h in headings if h in suggested)
+        out.write(f"Suggested positions to remeasure: {labels}.\n")
+    else:
+        out.write("The checks could not identify specific positions; choose which to remeasure.\n")
+    out.write("Other measurements remain in memory. Enter compass points or degrees separated by commas.\n")
+    while True:
+        answer = input_fn("Positions to retry ('suggested', or Enter to cancel): ").strip()
+        if not answer:
+            return []
+        if answer.lower() == "suggested" and suggested:
+            return [heading for heading in headings if heading in suggested]
+        selected = set()
+        names = {compass_point(heading): heading for heading in headings}
+        for part in answer.split(","):
+            token = part.strip().upper()
+            if token in names:
+                selected.add(names[token])
+                continue
+            try:
+                heading = float(token)
+            except ValueError:
+                break
+            if heading not in available:
+                break
+            selected.add(heading)
+        else:
+            if selected:
+                return [heading for heading in headings if heading in selected]
+        out.write("Choose measured positions, for example N,NE or 0,45.\n")
 
 
 _WORDS = {"N": "north", "E": "east", "S": "south", "W": "west"}
@@ -248,47 +295,35 @@ def confirm_setup_calibration(
     setup_display.heading(out, 4, "Verify directions")
     setup_display.progress(out, "Verification", 0, len(headings))
     for index, heading in enumerate(headings, 1):
-        input_fn(
-            f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
-            "then press Enter: "
-        )
-        ratios = _sample_ratios(vane, args.samples, out, sleep)
-        bad_samples = sum(
-            table.match(ratio)[0] != heading for ratio in ratios
-        )
-        if bad_samples > 1:
-            out.write(
-                f"Verification failed: {bad_samples} of {args.samples} readings did not "
-                f"decode as {_direction_name(heading)} ({heading:g} deg). "
-                "The calibration was not installed.\n"
+        while True:
+            input_fn(
+                f"Verification: rotate the vane to {_direction_name(heading)} ({heading:g} deg), "
+                "then press Enter: "
             )
-            return False
-        ratio = median(ratios)
-        raw_heading, fault = table.match(ratio)
-        if fault:
-            out.write(
-                f"Verification median: FAULT {fault}, ratio {ratio:.4f} "
-                f"({args.samples} readings)\n"
-            )
-            out.write("Calibration was not installed because the verification failed.\n")
-            return False
-        if raw_heading is None:
-            out.write(
-                f"Verification failed: the median ratio {ratio:.4f} did not produce "
-                "a heading, so calibration was not installed.\n"
-            )
-            return False
-        out.write(
-            f"Verification median: {raw_heading:.1f} deg "
-            f"{compass_point(raw_heading)}, ratio {ratio:.4f} "
-            f"({args.samples} readings)\n"
-        )
-        if raw_heading != heading:
-            out.write(
-                f"Expected {_direction_name(heading)} ({heading:g} deg), so calibration was "
-                "not installed.\n"
-            )
-            return False
+            ratios = _sample_ratios(vane, args.samples, out, sleep)
+            bad_samples = sum(table.match(ratio)[0] != heading for ratio in ratios)
+            ratio = median(ratios)
+            raw_heading, fault = table.match(ratio)
+            if bad_samples > 1:
+                out.write(
+                    f"Verification failed: {bad_samples} of {args.samples} readings did not "
+                    f"decode as {_direction_name(heading)} ({heading:g} deg).\n"
+                )
+            elif fault or raw_heading is None:
+                out.write(f"Verification failed: median ratio {ratio:.4f} has fault {fault}.\n")
+            else:
+                out.write(
+                    f"Verification median: {raw_heading:.1f} deg "
+                    f"{compass_point(raw_heading)}, ratio {ratio:.4f} "
+                    f"({args.samples} readings)\n"
+                )
+                if raw_heading == heading:
+                    break
+                out.write(f"Expected {_direction_name(heading)} ({heading:g} deg).\n")
+            answer = input_fn("Retry this verification position? [y/N]: ").strip().lower()
+            if answer not in ("y", "yes"):
+                out.write("Calibration was not installed because verification failed.\n")
+                return False
         setup_display.progress(out, "Verification", index, len(headings))
     answer = input_fn(
         f"All {len(headings)} verification readings matched. Install the calibration? [y/N]: "
@@ -357,45 +392,58 @@ def cmd_calibrate(
         setup_display.progress(out, "Calibration", 0, len(headings))
     out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples, **intro))
     out.flush()
-    measurements = []
-    for index, heading in enumerate(headings, 1):
+    measurements = {}
+
+    def measure(heading: float) -> None:
         input_fn(f"Simulate a gust of wind from the {_direction_name(heading)} ({heading:g} deg). "
             "Keep it steady and press Enter: ")
         ratios = _sample_ratios(vane, args.samples, out, sleep)
         mid = median(ratios)
         expected, fault = vane.table.match(mid)
-        note = "" if expected == heading else f"  (nominal table says {'fault' if fault else expected})"
+        note = "" if expected == heading else f"  (unrotated nominal reference: {'fault' if fault else expected})"
         out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
-        measurements.append((heading, ratios))
+        measurements[heading] = ratios
+
+    for index, heading in enumerate(headings, 1):
+        measure(heading)
         if interactive_setup:
             setup_display.progress(out, "Calibration", index, len(headings))
 
-    rotation = 0.0
-    try:
-        if args.all_positions:
-            table = calibrated_table(measurements, min_separation=args.min_separation)
-        else:
-            table, rotation = calibrated_table_from_cardinals_with_rotation(
-                measurements, min_separation=args.min_separation, pullup_ohms=pullup_ohms(args))
-    except ValueError as error:
-        problems = error.problems if isinstance(error, CalibrationError) else [str(error)]
-        out.write(f"Calibration rejected; {args.output} not written:\n")
-        for problem in problems:
-            out.write(f"  - {problem}\n")
-        if not args.all_positions:
-            out.write("Run setup again with --all-positions to measure every position.\n")
-        return 1
-    if not args.all_positions:
+    while True:
+        try:
+            recorded = [(heading, measurements[heading]) for heading in headings]
+            if args.all_positions:
+                table = calibrated_table(recorded, min_separation=args.min_separation)
+                rotation = full_table_nominal_rotation(table, pullup_ohms(args))
+            else:
+                table, rotation = calibrated_table_from_cardinals_with_rotation(
+                    recorded, min_separation=args.min_separation, pullup_ohms=pullup_ohms(args))
+            break
+        except ValueError as error:
+            problems = error.problems if isinstance(error, CalibrationError) else [str(error)]
+            out.write(f"Calibration rejected; {args.output} not written:\n")
+            for problem in problems:
+                out.write(f"  - {problem}\n")
+            if not args.all_positions:
+                out.write("If the nominal switch pattern is uncertain, rerun with --all-positions.\n")
+            retry = _retry_selection(error, headings, input_fn, out)
+            if not retry:
+                return 1
+            for heading in retry:
+                measure(heading)
+    if rotation is not None:
         out.write(
             f"Best-fit nominal electrical pattern offset: {rotation:g} deg "
-            "(measured heading plus offset gives nominal heading).\n"
+            "(measured heading plus offset gives nominal heading). "
+            "The calibrated table already accounts for this; do not apply it again.\n"
         )
+    else:
+        out.write("No reliable nominal electrical pattern fit; published comparisons are unrotated.\n")
     if confirm_install is not None and not confirm_install(table):
         return 1
     if interactive_setup:
         setup_display.heading(out, 5, "Install calibration")
-    fitted_offset = None if args.all_positions else rotation
-    _write_replacing(args.output, _serialize_calibration(args, table, fitted_offset))
+    _write_replacing(args.output, _serialize_calibration(args, table, rotation))
     far = _write_results(out, table, set(headings), pullup_ohms(args), rotation)
     if far and not args.all_positions:
         marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)

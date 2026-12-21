@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- Retry selected failed calibration measurements and verification positions
+  without repeating successful readings.
+- Compare all-position calibrations against a fitted nominal electrical
+  rotation when the fit is sufficiently clear; report uncertain fits.
+
 ## 0.1.4
 
 - Add explicit `--eight-positions` setup and calibration options; the existing

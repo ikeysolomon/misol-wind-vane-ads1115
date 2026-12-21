@@ -462,7 +462,8 @@ compatibility.
   the supply-sense jumper and select its channel to reduce this risk.
 - Before installing, setup asks the operator to check north, south, east, west,
   north-east, north-west, south-east and south-west and compares each decoded
-  heading in software with the requested heading. Any fault or mismatch aborts.
+  heading in software with the requested heading. A fault or mismatch offers
+  a retry of that verification position; declining aborts installation.
   Each verification uses the median of the configured `--samples` readings so
   a single transient conversion does not cause a false failure. At most one
   sample may decode incorrectly; two or more prevent installation so persistent
@@ -478,7 +479,7 @@ compatibility.
   numbers of measured and inferred positions, ADC full-scale range and assumed
   supply voltage. `metadata.nominal_electrical_offset_deg` records the fitted
   nominal electrical pattern offset in degrees, not a measured physical mounting
-  angle; it is `null` when all 16 positions are measured without a fit. `read`
+  angle; it is `null` for a poor or ambiguous all-position fit. `read`
   uses saved hardware settings unless the corresponding command-line option is
   supplied. Readers still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
@@ -505,9 +506,16 @@ compatibility.
   is writable before prompting for positions.
 - Both modes print a results table with all 16 headings, whether each ratio was
   measured or inferred, the published ratio, the calibrated ratio and the
-  deviation. Eight-mark mode compares against the best-fit nominal rotation;
-  a measured mark more than 7 % from that published ratio produces a warning
-  recommending `--all-positions`.
+  deviation. Both modes try to match the nominal electrical pattern at discrete
+  offsets: 45° steps for eight marks and 22.5° steps for all 16. The reported
+  offset maps measured headings to nominal electrical headings, not necessarily
+  a physical mounting angle. The calibrated table already incorporates the
+  measured headings: do not apply that offset again. A poor or ambiguous
+  16-position fit is reported as uncertain and the comparison uses the
+  unrotated reference instead. A measured mark more than 7 % from its
+  published ratio in eight-mark mode produces a warning recommending
+  `--all-positions`. A fit is not proof of correct direction labels or of
+  manufacturer values.
 - **Inferred positions.** Between two marks the magnet closes both switches,
   so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
   NNE). With `ratio = gain × R / (R + pull-up)` that gives
@@ -564,9 +572,17 @@ compatibility.
     position's largest sample may each move at most half way from their median
     towards that threshold, the same 2× margin.
 
-  If any check fails, the command lists every offending pair, writes nothing
-  and exits with status 1. These thresholds are calculated choices. They haven't
-  been tuned against real vane noise.
+  If a check fails, the command reports the problem and offers suggested
+  positions to remeasure. Choose `suggested`, enter individual compass points
+  or degrees separated by commas (for example `NE` or `N,NE`), or press Enter
+  to cancel. A close pair does not identify which member is wrong; remeasure
+  either or both. For a failed inferred position, its measured neighbours are
+  suggested. If the checks cannot identify a culprit, choose manually. Other
+  samples remain in memory and all checks run again after each retry; they are
+  lost if the process exits. No missing primary mark is inferred from seven
+  readings. Cancellation or an unsuccessful verification leaves the existing
+  file untouched. These thresholds are calculated choices. They haven't been
+  tuned against real vane noise.
 - **The checks can't catch a mislabelled position.** If you point the vane at
   E when the prompt asks for NE, or the other way round, the table can still
   pass every check, and headings will then be wrong. The checks
