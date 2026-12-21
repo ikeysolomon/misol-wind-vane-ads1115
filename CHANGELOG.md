@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.9
+
+- Allow up to half of verification readings to decode differently, while
+  requiring the median to match and rejecting every short or open fault.
+- Offer immediate realignment when automatic captures disagree, improve targeted
+  retry suggestions, and clarify provisional-table fault diagnostics.
+- Update the one-unit field averages with the latest reported captures.
+
 ## 0.1.8
 
 - Tolerate a bounded 20% of transient samples in calibration noise bounds,

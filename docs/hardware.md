@@ -178,7 +178,7 @@ shows that the code matches the Argent datasheet, not that it matches your vane.
 ### Single-unit field observations
 
 The following is a **provisional descriptive summary**, not a manufacturer
-specification or a validated calibration. It uses four distinct user-provided
+specification or a validated calibration. It uses five distinct user-provided
 eight-position runs on one MISOL vane with a DFRobot DFR0553 ADS1115,
 a nominal 4.7 kΩ pull-up and A1 supply sensing, plus the reported retries.
 One repeated log was counted only once. The logs report each capture's median
@@ -192,17 +192,18 @@ Counts include retries and are not independent devices or experiments.
 
 | Heading | Included / reported captures | All-capture mean ratio | All-capture equivalent V | Filtered mean ratio | Filtered equivalent V |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| N | 4 / 6 | 0.8952 | 2.9543 V | 0.9622 | 3.1752 V |
-| NE | 3 / 5 | 0.9315 | 3.0740 V | 0.9319 | 3.0752 V |
-| E | 5 / 5 | 0.8747 | 2.8865 V | 0.8747 | 2.8865 V |
-| SE | 4 / 4 | 0.6343 | 2.0931 V | 0.6343 | 2.0931 V |
-| S | 4 / 5 | 0.1659 | 0.5473 V | 0.1754 | 0.5787 V |
-| SW | 5 / 6 | 0.3040 | 1.0031 V | 0.3186 | 1.0514 V |
-| W | 6 / 6 | 0.4545 | 1.4998 V | 0.4545 | 1.4998 V |
-| NW | 4 / 6 | 0.7952 | 2.6240 V | 0.7722 | 2.5483 V |
+| N | 5 / 8 | 0.9041 | 2.9834 V | 0.9621 | 3.1749 V |
+| NE | 3 / 6 | 0.9134 | 3.0141 V | 0.9319 | 3.0752 V |
+| E | 6 / 6 | 0.8747 | 2.8866 V | 0.8747 | 2.8866 V |
+| SE | 5 / 5 | 0.6343 | 2.0932 V | 0.6343 | 2.0932 V |
+| S | 5 / 6 | 0.1675 | 0.5526 V | 0.1754 | 0.5788 V |
+| SW | 6 / 7 | 0.3061 | 1.0100 V | 0.3186 | 1.0514 V |
+| W | 7 / 8 | 0.4478 | 1.4778 V | 0.4545 | 1.4998 V |
+| NW | 4 / 7 | 0.7887 | 2.6027 V | 0.7722 | 2.5483 V |
 
-Excluded capture medians were N: 0.7726, 0.7501; NE: 0.9622, 0.8998;
-S: 0.1278; SW: 0.2308; NW: 0.9321, 0.7501. The equivalent voltages are the
+Excluded capture medians were N: 0.7726, 0.7501, 0.8994;
+NE: 0.9622, 0.8998, 0.8226; S: 0.1278; SW: 0.2308; W: 0.4011;
+NW: 0.9321, 0.7501, 0.7498. The equivalent voltages are the
 unrounded mean ratios multiplied by 3.3 V; the actual sensed supply voltage
 was not logged, so these are **not measured voltages**. The reported headings
 and approximately 270° nominal electrical offset have not been independently
@@ -213,6 +214,14 @@ This table is documentation only: the driver does not use it as a default,
 fit, or calibration. For another manufacturer or an uncertain switch pattern,
 check electrical compatibility and measure all 16 positions using
 `--all-positions`.
+
+For this particular unit, the filtered means are within 0.0014 ratio of the
+nominal table at a 270° electrical offset. As a starting point, try
+`misol-vane read --nominal --supply-channel 1 --offset 90` and check north
+first; if north reads south, try `--offset -90`. Independently check all 16
+directions before relying on the result. Mounting and other vanes may differ.
+`--nominal` ignores an installed calibration, and the offset must be included
+on every command.
 
 **Checking your vane:** with the vane unplugged, measure the vane pair at N
 (≈33 kΩ), E (≈1 kΩ), S (≈3.9 kΩ) and W (≈120 kΩ). If any reading is far off,
@@ -515,11 +524,12 @@ The photo illustrates the setup, not a verified compass alignment.
   north-east, north-west, south-east and south-west and compares each decoded
   heading in software with the requested heading. A fault or mismatch offers
   a retry of that verification position; declining aborts installation.
-  Each verification uses the median of the configured `--samples` readings so
-  a single transient conversion does not cause a false failure. At most one
-  sample may decode incorrectly for small sample sets; otherwise up to 5% may
-  decode differently (two of the default 40). Differing readings are reported,
-  and any short or open fault prevents installation.
+  Each verification uses the median of the configured `--samples` readings.
+  Up to `--samples // 2` readings may decode differently (20 of the default
+  40), but the median must decode as the requested heading and any short or
+  open fault prevents installation. This permits an even 50/50 split if the
+  median matches; differing readings are reported and can indicate movement or
+  wiring trouble, which should be investigated before relying on the table.
   If all eight match, the
   operator must explicitly confirm installation. A rejection leaves the existing
   installed calibration untouched and makes setup exit without installing the
@@ -549,7 +559,10 @@ The photo illustrates the setup, not a verified compass alignment.
   seconds and stores the median. With at least 20 samples, if the retained
   readings still span more than 0.02 ratio after the transient allowance, it
   automatically captures that position once more before moving on. It combines
-  compatible earlier samples as described below. Guided setup uses the same
+  compatible earlier samples as described below. If the two capture medians
+  differ by more than `--min-separation`, it asks you to realign and remeasure
+  immediately; you can explicitly keep the latest capture or cancel instead.
+  Guided setup uses the same
   timing for each verification mark. On a supply fault, the partial window is discarded and
   the countdown and position are retried up to twice; a persistent fault
   aborts without replacing the calibration. The initial supply check is not
@@ -645,7 +658,9 @@ The photo illustrates the setup, not a verified compass alignment.
   or degrees separated by commas (for example `NE` or `N,NE`), or press Enter
   to cancel. A close pair does not identify which member is wrong; remeasure
   either or both. For a close pair, a uniquely supported nominal-model
-  candidate may narrow the suggestion to one measured position. For noise at
+  candidate may narrow the suggestion to one measured position; model residuals
+  can also indicate which contributor to a different close pair is more
+  discrepant. These are suggestions, not proof. For noise at
   an inferred position, the contributing measured inputs are suggested when
   identifiable, otherwise its measured neighbours are suggested. For a poor
   eight-mark fit, the model may suggest which positions
@@ -656,9 +671,12 @@ The photo illustrates the setup, not a verified compass alignment.
   The command reports excluded conflicting samples, which still count in
   short/open fault checks. The newest capture must independently satisfy the
   noise limits, so earlier quiet data cannot hide a noisy retry. A fault from
-  any captured window prevents installation; if it was resolved, restart after
-  checking the wiring. All captures remain in memory until the process exits,
-  and retries can be repeated.
+  any captured window prevents installation. Because fault thresholds depend on
+  the provisional table, an incorrectly recorded extreme position can make a
+  valid earlier reading look faulty; check the indicated position and wiring
+  and retry it in the same session. A genuine past fault may still require
+  restarting after the wiring is repaired. All captures remain in memory until
+  the process exits, and retries can be repeated.
 
   A primary median that differs substantially from a uniquely supported
   seven-reading nominal fit is also flagged even when the measured table
