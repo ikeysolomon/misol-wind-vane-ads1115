@@ -1005,6 +1005,133 @@ def test_setup_remeasures_only_selected_duplicate_positions(tmp_path, selection,
         assert table.match(vane_voltage((physical + rotation) % 360) / 3.3)[0] == physical
 
 
+@pytest.mark.parametrize("mode", ["accept", "decline", "verification_fails"])
+def test_setup_can_explicitly_infer_one_bad_primary_and_records_its_source(tmp_path, mode):
+    heading = 0.0
+    measured = []
+    verification = []
+    output = tmp_path / "vane.json"
+    output.write_text("existing")
+    selections = iter(["infer", ""])
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Positions to retry" in prompt:
+            assert "'infer'" in prompt
+            return next(selections)
+        if "Use the unmeasured model value" in prompt:
+            assert output.read_text() == "existing"
+            return "no" if mode == "decline" else "yes"
+        if "Retry this verification position" in prompt:
+            return "no"
+        if "Install the calibration?" in prompt:
+            return "yes"
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        if "Verification:" in prompt:
+            verification.append(heading)
+        else:
+            measured.append(heading)
+        return ""
+
+    def voltage():
+        actual = 45.0 if heading == 0.0 and not verification else heading
+        if mode == "verification_fails" and verification:
+            actual = 45.0
+        return vane_voltage((actual + 270.0) % 360)
+
+    out = io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3", "--eight-positions"],
+        adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    )
+    assert result == (0 if mode == "accept" else 1)
+    assert measured == list(CARDINAL_HEADINGS)
+    assert "Model inference available for N (0)" in out.getvalue()
+    assert "not a measurement" in out.getvalue()
+    if mode != "accept":
+        assert len(verification) == (0 if mode == "decline" else 1)
+        assert output.read_text() == "existing"
+        return
+    assert len(verification) == 8
+    data = json.loads(output.read_text())
+    assert data["metadata"]["positions_measured"] == 7
+    assert data["metadata"]["positions_inferred"] == 9
+    assert data["metadata"]["model_inferred_primary_headings_deg"] == [0]
+    table = DirectionTable.from_json(json.dumps(data))
+    for physical, _ in NOMINAL_RESISTANCES:
+        assert table.match(vane_voltage((physical + 270) % 360) / 3.3)[0] == physical
+
+
+def test_field_readings_offer_inference_but_reject_unsafe_inferred_table(tmp_path):
+    ratios = [0.7726, 0.8998, 0.8748, 0.6343, 0.1754, 0.3186, 0.4543, 0.7722]
+    values = dict(zip(CARDINAL_HEADINGS, ratios))
+    output = tmp_path / "vane.json"
+    output.write_text("existing")
+    heading = 0.0
+    selections = iter(["infer", ""])
+
+    def answer(prompt):
+        nonlocal heading
+        if "Positions to retry" in prompt:
+            return next(selections)
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        return ""
+
+    out = io.StringIO()
+    assert cli.main(
+        ["calibrate", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda _: FakeADC({0: lambda: values[heading] * 3.3}),
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 1
+    assert "Model inference available for N (0)" in out.getvalue()
+    assert "Model inference for N cannot pass the calibration checks" in out.getvalue()
+    assert "NNE (22.5) and E (90)" in out.getvalue()
+    assert output.read_text() == "existing"
+
+
+def test_field_readings_allow_multiple_targeted_retries_after_poor_fit(tmp_path):
+    first = dict(zip(CARDINAL_HEADINGS, [0.7726, 0.8998, 0.8748, 0.6343, 0.1754, 0.3186, 0.4543, 0.7722]))
+    retries = {0.0: [0.7501, 0.9622], 315.0: [0.9321, 0.7722], 45.0: [0.9324]}
+    counts = dict.fromkeys(CARDINAL_HEADINGS, 0)
+    selections = iter(["suggested", "suggested", "NE"])
+    prompts = []
+    heading = 0.0
+
+    def answer(prompt):
+        nonlocal heading
+        if "Positions to retry" in prompt:
+            prompts.append(prompt)
+            return next(selections)
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        counts[heading] += 1
+        return ""
+
+    def voltage():
+        attempt = counts[heading] - 2
+        ratio = first[heading] if attempt < 0 else retries[heading][attempt]
+        return ratio * 3.3
+
+    output = tmp_path / "vane.json"
+    out = io.StringIO()
+    assert cli.main(
+        ["calibrate", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
+        sleep=lambda _: None, out=out, err=io.StringIO(),
+    ) == 0
+    assert len(prompts) == 3
+    assert counts == {0.0: 3, 45.0: 2, 90.0: 1, 135.0: 1, 180.0: 1, 225.0: 1, 270.0: 1, 315.0: 3}
+    assert "Model inference unavailable: no uniquely supported seven-reading fit" in out.getvalue()
+    assert "The nominal model suggests checking these positions" in out.getvalue()
+    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 270
+
+
 def test_calibrate_retries_one_of_two_duplicate_positions_in_all_position_mode(tmp_path):
     rotation = 22.5
     headings = [h for h, _ in NOMINAL_RESISTANCES]
@@ -1190,7 +1317,7 @@ def test_setup_rejects_intermediate_marks_without_overwriting_calibration(tmp_pa
         err=io.StringIO(),
     )
     assert result == 1
-    assert "rerun with --all-positions" in out.getvalue()
+    assert "use --all-positions" in out.getvalue()
     assert output.read_text() == "existing calibration"
 
 
@@ -1997,7 +2124,7 @@ def test_cardinal_calibration_rejects_intermediate_switch_positions(rotation):
         (heading, [divider_ratio(nominal[(heading + rotation) % 360], DEFAULT_PULLUP_OHMS)] * 3)
         for heading in CARDINAL_HEADINGS
     ]
-    with pytest.raises(CalibrationError, match="rerun with --all-positions"):
+    with pytest.raises(CalibrationError, match="use --all-positions"):
         calibrated_table_from_cardinals(measurements)
 
 

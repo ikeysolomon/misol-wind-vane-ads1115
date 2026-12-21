@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.5** release:
+1. Download and review the installer for the current **v0.1.6** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.5/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.6/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -95,6 +95,10 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
    If calibration rejects a measurement, retry selected positions without
    repeating all the others.
+
+   Setup can also offer an explicitly confirmed model estimate for one
+   primary position when the other seven support it.
+   The estimate is not a measurement and requires independent verification.
 
 4. Confirm the readings:
 

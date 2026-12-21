@@ -545,6 +545,15 @@ def _fit_gain_with_residual(
     pullup_ohms: float,
     rotation: float,
 ) -> tuple[float, float]:
+    residual, gain, _ = _fit_nominal_model(measured, pullup_ohms, rotation)
+    return residual, gain
+
+
+def _fit_nominal_model(
+    measured: Sequence[tuple[float, float]],
+    pullup_ohms: float,
+    rotation: float,
+) -> tuple[float, float, float]:
     nominal = dict(NOMINAL_RESISTANCES)
     q = [pullup_ohms / nominal[(h + rotation) % 360.0] for h, _ in measured]
     r = [ratio for _, ratio in measured]
@@ -563,7 +572,8 @@ def _fit_gain_with_residual(
         if nearest == s:
             step /= 2.0
         s = nearest
-    return best(s)
+    residual, gain = best(s)
+    return residual, gain, math.exp(s)
 
 
 def _best_nominal_fit(
@@ -593,6 +603,45 @@ def full_table_nominal_rotation(table: DirectionTable, pullup_ohms: float) -> fl
     if rms > min(MAX_CARDINAL_FIT_RMS, 0.05 * span) or fits[1][0] - rms < 0.02 * span:
         return None
     return rotation
+
+
+def cardinal_model_candidates(
+    measurements: Sequence[tuple[float, Sequence[float]]],
+    pullup_ohms: float,
+) -> list[tuple[float, float, float, float, float, float]]:
+    """Rank omitted marks by RMS, heading, rotation, gain, scale and rotation-fit gap."""
+    pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
+    positions = _summarise(measurements)
+    if sorted(h for h, _, _, _ in positions) != list(CARDINAL_HEADINGS):
+        raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
+    values = [(h, mid) for h, mid, _, _ in positions]
+    candidates = []
+    for omitted in CARDINAL_HEADINGS:
+        remaining = [(heading, ratio) for heading, ratio in values if heading != omitted]
+        fits = sorted(
+            (math.sqrt(residual / len(remaining)), rotation, gain, scale)
+            for rotation in CARDINAL_HEADINGS
+            for residual, gain, scale in [_fit_nominal_model(remaining, pullup_ohms, rotation)]
+        )
+        rms, rotation, gain, scale = fits[0]
+        candidates.append((rms, omitted, rotation, gain, scale, fits[1][0] - rms))
+    return sorted(candidates)
+
+
+def inferred_cardinal_candidate(
+    pullup_ohms: float,
+    candidates: list[tuple[float, float, float, float, float, float]],
+) -> tuple[float, float, float] | None:
+    """Propose one model replacement; the complete table must still be validated."""
+    if len(candidates) < 2:
+        return None
+    rms, heading, rotation, gain, scale, rotation_gap = candidates[0]
+    if (rms > 0.015 or candidates[1][0] - rms < 0.005
+            or candidates[1][0] < 2 * rms or rotation_gap < 0.01):
+        return None
+    resistance = dict(NOMINAL_RESISTANCES)[(heading + rotation) % 360.0]
+    ratio = gain / (1.0 + scale * pullup_ohms / resistance)
+    return heading, ratio, rotation
 
 
 def calibrated_table_from_cardinals(
@@ -639,7 +688,7 @@ def calibrated_table_from_cardinals_with_rotation(
     if fit_rms > MAX_CARDINAL_FIT_RMS:
         raise CalibrationError([
             f"Eight-mark readings do not fit the nominal switch pattern "
-            f"(ratio RMS error {fit_rms:.4f}); rerun with --all-positions"
+            f"(ratio RMS error {fit_rms:.4f}); remeasure suspect positions or use --all-positions"
         ])
     by_heading = {h % 360.0: p for h, *p in measured}
     positions: list[_Position] = list(measured)

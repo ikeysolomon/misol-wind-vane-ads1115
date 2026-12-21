@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+
+- Suggest targeted retries for poor eight-mark fits and offer an explicitly
+  confirmed model estimate for one primary position when the other seven
+  support it; retain all calibration checks and record the estimate's source.
+
 ## 0.1.5
 
 - Retry selected failed calibration measurements and verification positions

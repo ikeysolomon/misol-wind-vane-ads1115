@@ -12,7 +12,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 
 from . import setup_display
 from .ads1115 import (
@@ -31,11 +31,13 @@ from .vane import (
     CalibrationError,
     DirectionTable,
     WindVane,
+    cardinal_model_candidates,
     calibrated_table,
     calibrated_table_from_cardinals_with_rotation,
     compass_point,
     divider_ratio,
     full_table_nominal_rotation,
+    inferred_cardinal_candidate,
     median,
 )
 
@@ -73,7 +75,10 @@ def _write_replacing(path: Path, text: str) -> None:
         raise
 
 
-def _calibration_metadata(args: argparse.Namespace, nominal_electrical_offset_deg: float | None) -> dict:
+def _calibration_metadata(
+    args: argparse.Namespace, nominal_electrical_offset_deg: float | None,
+    inferred_primary: set[float],
+) -> dict:
     all_positions = args.all_positions
     return {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -85,16 +90,18 @@ def _calibration_metadata(args: argparse.Namespace, nominal_electrical_offset_de
         "full_scale": args.full_scale,
         "supply_voltage": args.supply_voltage,
         "samples_per_position": args.samples,
-        "positions_measured": 16 if all_positions else 8,
-        "positions_inferred": 0 if all_positions else 8,
+        "positions_measured": (16 if all_positions else 8) - len(inferred_primary),
+        "positions_inferred": (0 if all_positions else 8) + len(inferred_primary),
+        "model_inferred_primary_headings_deg": sorted(inferred_primary),
         "nominal_electrical_offset_deg": nominal_electrical_offset_deg,
     }
 
 
 def _serialize_calibration(
-    args: argparse.Namespace, table: DirectionTable, nominal_electrical_offset_deg: float | None
+    args: argparse.Namespace, table: DirectionTable, nominal_electrical_offset_deg: float | None,
+    inferred_primary: set[float] | None = None,
 ) -> str:
-    metadata = _calibration_metadata(args, nominal_electrical_offset_deg)
+    metadata = _calibration_metadata(args, nominal_electrical_offset_deg, inferred_primary or set())
     data = json.loads(table.to_json())
     data["metadata"] = metadata
     return json.dumps(data, indent=2) + "\n"
@@ -174,7 +181,9 @@ def _write_results(
 
 def _retry_selection(
     error: ValueError, headings: list[float], input_fn: Callable[[str], str], out,
-) -> list[float]:
+    model_suggestions: set[float] | None = None,
+    inference: tuple[float, float, float] | None = None,
+) -> list[float] | Literal["infer"]:
     available = set(headings)
     suggested = set()
     if isinstance(error, CalibrationError):
@@ -185,16 +194,31 @@ def _retry_selection(
             elif len(headings) == len(CARDINAL_HEADINGS):
                 lower = (heading // 45.0) * 45.0
                 suggested.update((lower, (lower + 45.0) % 360.0))
+    if not suggested and model_suggestions:
+        suggested.update(model_suggestions)
+        out.write("The nominal model suggests checking these positions; this is not proof of error.\n")
     if suggested:
         labels = ", ".join(f"{compass_point(h)} ({h:g})" for h in headings if h in suggested)
         out.write(f"Suggested positions to remeasure: {labels}.\n")
     else:
         out.write("The checks could not identify specific positions; choose which to remeasure.\n")
-    out.write("Other measurements remain in memory. Enter compass points or degrees separated by commas.\n")
+    out.write("Other measurements remain in memory. You can retry repeatedly.\n")
+    out.write("Enter compass points or degrees separated by commas.\n")
+    if inference is not None:
+        heading, ratio, rotation = inference
+        out.write(
+            f"Model inference available for {compass_point(heading)} ({heading:g}): "
+            f"estimated ratio {ratio:.4f}, nominal offset {rotation:g} deg.\n"
+            "This is not a measurement; its noise and actual direction are unknown. "
+            "Independently verify all 16 headings before relying on the table.\n"
+        )
     while True:
-        answer = input_fn("Positions to retry ('suggested', or Enter to cancel): ").strip()
+        choices = "'suggested', 'infer', or Enter to cancel" if inference else "'suggested', or Enter to cancel"
+        answer = input_fn(f"Positions to retry ({choices}): ").strip()
         if not answer:
             return []
+        if answer.lower() == "infer" and inference is not None:
+            return "infer"
         if answer.lower() == "suggested" and suggested:
             return [heading for heading in headings if heading in suggested]
         selected = set()
@@ -393,6 +417,7 @@ def cmd_calibrate(
     out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples, **intro))
     out.flush()
     measurements = {}
+    inferred_primary: set[float] = set()
 
     def measure(heading: float) -> None:
         input_fn(f"Simulate a gust of wind from the {_direction_name(heading)} ({heading:g} deg). "
@@ -424,11 +449,57 @@ def cmd_calibrate(
             out.write(f"Calibration rejected; {args.output} not written:\n")
             for problem in problems:
                 out.write(f"  - {problem}\n")
+            inference = None
+            model_suggestions: set[float] = set()
             if not args.all_positions:
-                out.write("If the nominal switch pattern is uncertain, rerun with --all-positions.\n")
-            retry = _retry_selection(error, headings, input_fn, out)
+                out.write("Checking the seven-reading model for retry suggestions...\n")
+                out.flush()
+                try:
+                    candidates = cardinal_model_candidates(recorded, pullup_ohms(args))
+                    inference = inferred_cardinal_candidate(pullup_ohms(args), candidates)
+                    if candidates:
+                        best_rms = candidates[0][0]
+                        model_suggestions = {candidate[1] for candidate in candidates
+                                             if candidate[0] <= best_rms + 0.01}
+                except ValueError as model_error:
+                    out.write(f"Model inference unavailable: {model_error}\n")
+                if inference is None:
+                    out.write("Model inference unavailable: no uniquely supported seven-reading fit.\n")
+                out.write("If the nominal switch pattern is uncertain, use --all-positions.\n")
+            retry = _retry_selection(error, headings, input_fn, out, model_suggestions, inference)
             if not retry:
                 return 1
+            if retry == "infer":
+                assert inference is not None
+                heading, ratio, model_rotation = inference
+                replacement = [
+                    (h, [ratio] * len(samples) if h == heading else samples)
+                    for h, samples in recorded
+                ]
+                try:
+                    inferred_table, inferred_rotation = calibrated_table_from_cardinals_with_rotation(
+                        replacement, min_separation=args.min_separation, pullup_ohms=pullup_ohms(args),
+                    )
+                    if inferred_rotation != model_rotation:
+                        raise ValueError("the inferred table selects a different nominal rotation")
+                except ValueError as inference_error:
+                    out.write(
+                        f"Model inference for {compass_point(heading)} cannot pass the "
+                        f"calibration checks: {inference_error}\n"
+                        "No reading was replaced. Remeasure the indicated positions.\n"
+                    )
+                    continue
+                answer = input_fn(
+                    f"Use the unmeasured model value for {compass_point(heading)} "
+                    "[y/N]: "
+                ).strip().lower()
+                if answer not in ("y", "yes"):
+                    out.write("Model inference not used; the recorded readings are unchanged.\n")
+                    continue
+                table, rotation = inferred_table, inferred_rotation
+                inferred_primary.add(heading)
+                out.write(f"Using an unmeasured model value for {compass_point(heading)}.\n")
+                break
             for heading in retry:
                 measure(heading)
     if rotation is not None:
@@ -443,8 +514,8 @@ def cmd_calibrate(
         return 1
     if interactive_setup:
         setup_display.heading(out, 5, "Install calibration")
-    _write_replacing(args.output, _serialize_calibration(args, table, rotation))
-    far = _write_results(out, table, set(headings), pullup_ohms(args), rotation)
+    _write_replacing(args.output, _serialize_calibration(args, table, rotation, inferred_primary))
+    far = _write_results(out, table, set(headings) - inferred_primary, pullup_ohms(args), rotation)
     if far and not args.all_positions:
         marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)
         out.write(

@@ -479,7 +479,9 @@ compatibility.
   numbers of measured and inferred positions, ADC full-scale range and assumed
   supply voltage. `metadata.nominal_electrical_offset_deg` records the fitted
   nominal electrical pattern offset in degrees, not a measured physical mounting
-  angle; it is `null` for a poor or ambiguous all-position fit. `read`
+  angle; it is `null` for a poor or ambiguous all-position fit. If a primary
+  mark is modelled, `metadata.model_inferred_primary_headings_deg` records it,
+  and the measured and inferred position counts reflect it. `read`
   uses saved hardware settings unless the corresponding command-line option is
   supplied. Readers still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
@@ -577,12 +579,27 @@ compatibility.
   or degrees separated by commas (for example `NE` or `N,NE`), or press Enter
   to cancel. A close pair does not identify which member is wrong; remeasure
   either or both. For a failed inferred position, its measured neighbours are
-  suggested. If the checks cannot identify a culprit, choose manually. Other
+  suggested. For a poor eight-mark fit, the model may suggest which positions
+  to check; those suggestions do not prove which readings are wrong. Choose
+  manually if needed. Other
   samples remain in memory and all checks run again after each retry; they are
-  lost if the process exits. No missing primary mark is inferred from seven
-  readings. Cancellation or an unsuccessful verification leaves the existing
-  file untouched. These thresholds are calculated choices. They haven't been
-  tuned against real vane noise.
+  lost if the process exits, and retries can be repeated.
+
+  In eight-mark mode, if seven readings fit the nominal electrical pattern and
+  identify one uniquely better candidate, the prompt also offers `infer`. It
+  shows the candidate heading, modelled ratio and offset. The complete table
+  must still pass the original separation, noise and fault checks; if it does
+  not, nothing is replaced and you can retry. If it passes, explicit consent
+  is required. The modelled primary has **no measured noise bounds**; checks
+  cannot establish its actual value or detect every wrong mark. Setup still
+  verifies all eight primary headings, including the modelled one; standalone
+  `calibrate` has no live verification. Independently check all 16 headings
+  before relying on either result. The seven-reading fit uses conservative
+  RMS and ambiguity heuristics, not a guarantee or a hardware-validated
+  confidence measure. No thresholds are relaxed automatically. Cancellation
+  or unsuccessful verification leaves the existing file untouched. These
+  thresholds are calculated choices and have not been tuned against real
+  vane noise.
 - **The checks can't catch a mislabelled position.** If you point the vane at
   E when the prompt asks for NE, or the other way round, the table can still
   pass every check, and headings will then be wrong. The checks
