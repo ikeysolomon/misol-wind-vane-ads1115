@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7
+
+- Improve one-pass calibration with clearer positioning and sample-range
+  feedback, bounded transient tolerance, and a model warning for a suspect
+  primary median even when the table passes its ordinary checks.
+- Increase the default to 40 samples over five seconds; continue to reject
+  short/open faults and require verification before guided setup installs a table.
+
 ## 0.1.6
 
 - Suggest targeted retries for poor eight-mark fits and offer an explicitly

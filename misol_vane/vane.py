@@ -372,7 +372,7 @@ class WindVane:
 # of the nominal closest gap (ENE/E, 0.0161). A vane whose closest pair has
 # shrunk below that is suspect even when the samples look quiet.
 DEFAULT_MIN_SEPARATION = 0.007
-# Every sample must sit within this fraction of the gap from its own median.
+# Retained samples must sit within this fraction of the gap from their median.
 # Half the gap is the decision boundary, so 0.25 leaves a 2x margin.
 NOISE_FRACTION = 0.25
 # The short and open thresholds are themselves the decision boundaries, so
@@ -381,7 +381,12 @@ OUTER_FRACTION = 0.5
 # The noise checks compare each position's spread with its gaps; one sample
 # has no spread, so it would pass them whatever the real noise.
 MIN_CALIBRATION_SAMPLES = 2
-DEFAULT_CALIBRATION_SAMPLES = 24
+DEFAULT_CALIBRATION_SAMPLES = 40
+
+
+def calibration_transient_budget(samples: int) -> int:
+    """Maximum samples excluded from noise bounds, at most five percent."""
+    return samples // 20
 
 
 class CalibrationError(ValueError):
@@ -411,10 +416,12 @@ def calibrated_table(
     """Build a table from ``(heading_deg, [ratios...])`` captured at each position.
 
     Raises :class:`CalibrationError` when two neighbouring positions are closer
-    than ``min_separation`` in ratio, when a position's samples stray more than
+    than ``min_separation`` in ratio, when retained samples stray more than
     a quarter of the gap towards a neighbour, or when the lowest or highest
     position's samples stray more than half way towards the short or open
-    threshold. A mislabelled position can still pass every check.
+    threshold. Up to 5% of each position's samples, furthest from its median,
+    are excluded from noise bounds; all samples remain in the median and any
+    short or open fault rejects the table. A mislabelled position can still pass.
 
     Raises :class:`ValueError` when ``min_separation`` isn't a finite positive
     number or a position has fewer than ``MIN_CALIBRATION_SAMPLES`` samples,
@@ -424,6 +431,7 @@ def calibrated_table(
     positions = _summarise(measurements)
     _check_measured_separation(positions, min_separation)
     table = DirectionTable((h, m) for h, m, _, _ in positions)
+    check_calibration_faults(measurements, table)
     _check_positions(positions, table, min_separation)
     return table
 
@@ -442,8 +450,35 @@ def _summarise(measurements: Sequence[tuple[float, Sequence[float]]]) -> list[_P
                 f"{MIN_CALIBRATION_SAMPLES} are needed to measure noise")
         # One NaN would make sorted(), min() and max() quietly wrong.
         ratios = [finite_number(r, f"sample at {heading:g} degrees") for r in ratios]
-        positions.append((heading, median(ratios), min(ratios), max(ratios)))
+        mid = median(ratios)
+        retained = sorted(ratios, key=lambda value: abs(value - mid))[
+            :len(ratios) - calibration_transient_budget(len(ratios))
+        ]
+        positions.append((heading, mid, min(retained), max(retained)))
     return positions
+
+
+def check_calibration_faults(
+    measurements: Sequence[tuple[float, Sequence[float]]], table: DirectionTable,
+) -> None:
+    """Reject every measured short or open, including excluded noise samples."""
+    problems = []
+    headings: set[float] = set()
+    for heading, samples in measurements:
+        counts = {"short": 0, "open": 0}
+        for sample in samples:
+            _, fault = table.match(sample)
+            if fault in counts:
+                counts[fault] += 1
+        for fault, count in counts.items():
+            if count:
+                problems.append(
+                    f"{compass_point(heading)} ({heading:g}): {count} of {len(samples)} "
+                    f"samples report a {fault} fault"
+                )
+                headings.add(heading)
+    if problems:
+        raise CalibrationError(problems, headings)
 
 
 def _check_measured_separation(positions: list[_Position], min_separation: float) -> None:
@@ -653,7 +688,7 @@ def calibrated_table_from_cardinals(
 
     Each in-between position is inferred with :func:`between_ratio`, using a
     gain fitted to the best of eight nominal rotations. Its noise bounds come
-    from its neighbours' lowest and highest samples. Every check in :func:`calibrated_table`
+    from its neighbours' retained samples. Every check in :func:`calibrated_table`
     runs on all 16 positions. The inference assumes a vane wired like the
     nominal one, with resistors within a few percent of their nominal values.
     """
@@ -704,5 +739,6 @@ def calibrated_table_from_cardinals_with_rotation(
         positions.append((heading + 22.5, mid, low, high))
     _check_measured_separation(positions, min_separation)
     table = DirectionTable((h, m) for h, m, _, _ in positions)
+    check_calibration_faults(measurements, table)
     _check_positions(positions, table, min_separation)
     return table, rotation

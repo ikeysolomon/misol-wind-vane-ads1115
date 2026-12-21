@@ -466,8 +466,9 @@ compatibility.
   a retry of that verification position; declining aborts installation.
   Each verification uses the median of the configured `--samples` readings so
   a single transient conversion does not cause a false failure. At most one
-  sample may decode incorrectly; two or more prevent installation so persistent
-  intermittent wiring faults are not hidden by the median.
+  sample may decode incorrectly for small sample sets; otherwise up to 5% may
+  decode differently (two of the default 40). Differing readings are reported,
+  and any short or open fault prevents installation.
   If all eight match, the
   operator must explicitly confirm installation. A rejection leaves the existing
   installed calibration untouched and makes setup exit without installing the
@@ -481,14 +482,16 @@ compatibility.
   nominal electrical pattern offset in degrees, not a measured physical mounting
   angle; it is `null` for a poor or ambiguous all-position fit. If a primary
   mark is modelled, `metadata.model_inferred_primary_headings_deg` records it,
-  and the measured and inferred position counts reflect it. `read`
+  and the measured and inferred position counts reflect it.
+  `metadata.noise_transient_budget_per_position` records how many samples
+  could be excluded from each noise bound. `read`
   uses saved hardware settings unless the corresponding command-line option is
   supplied. Readers still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
-  compass and a means of blowing air to set each heading), then asks you
-  to simulate a gust of wind from each direction (for example "Simulate a
-  gust of wind from the south". After Enter it displays a three-second
-  countdown, then takes `--samples` readings (default 24) evenly over three
+  compass and a way to set each heading), then asks you to point the vane
+  into wind from each direction (for example, from the south). After Enter it
+  displays a three-second
+  countdown, then takes `--samples` readings (default 40) evenly over five
   seconds and stores the median. Guided setup uses the same timing for each
   verification mark. On a supply fault, the partial window is discarded and
   the countdown and position are retried up to twice; a persistent fault
@@ -501,9 +504,11 @@ compatibility.
 
   On success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
-- Calibration needs a compass and a means of blowing air, such as a fan or a
-  hair dryer on cold. A vane points into the wind, so blow from the requested
-  heading.
+- Calibration needs a compass. Blow gently from the requested heading, or
+  gently hold the vane pointer facing that heading without moving the housing
+  or forcing the mechanism. Each capture reports its median and full sample
+  range; large swings can indicate movement or wiring trouble. More samples
+  alone do not correct a vane held at the wrong mark.
 - If `--output` is a symlink, calibration verifies that the target directory
   is writable before prompting for positions.
 - Both modes print a results table with all 16 headings, whether each ratio was
@@ -533,7 +538,7 @@ compatibility.
   If it fails, or if the measured marks correspond to intermediate switch
   positions, use `--all-positions`. A 3 % supply error is enough to misplace an in-between position
   without this step. The inferred position's noise bounds come from its
-  neighbours' lowest and highest samples, and all 16 positions then go through
+  neighbours' retained sample ranges, and all 16 positions then go through
   the checks below. The inference assumes the vane's resistors are within a
   few percent of nominal; in simulation it held with ±2 % resistor tolerance,
   supply error from −5 % to +3 % and ±5 % pull-up error. The tests pin ±3 %
@@ -553,8 +558,8 @@ compatibility.
 - `calibrate --samples` below 2 is rejected, because one reading has no spread
   and would pass the noise and fault-margin checks below whatever the real
   noise. Guided `setup` requires at least 3 readings because its verification
-  uses a median and tolerates at most one transient sample. Two is only the
-  low-level calibration minimum: **24 is the recommended setting**, not merely
+  uses a median and tolerates a bounded number of transient samples. Two is only the
+  low-level calibration minimum: **40 is the recommended setting**, not merely
   a convenient default.
   `--min-separation` must be
   a finite number greater than 0, since 0 or less would switch that check off.
@@ -565,14 +570,18 @@ compatibility.
     about 185 counts on ±4.096 V, and 44 % of the nominal closest gap (ENE/E,
     0.0161). A smaller gap means the vane differs markedly from the nominal
     table, or two marks were recorded at the same position;
-  - **noise margin:** no sample may stray more than a quarter of the gap from its
-    own median towards its neighbour. Half the gap is the decision boundary, so
-    this leaves a 2× margin over the noise actually seen during calibration;
+  - **noise margin:** after excluding up to 5% of each position's samples
+    furthest from its median (two of 40, one of 24, none below 20), retained
+    samples may not stray more than a quarter of the gap towards a neighbour.
+    All samples still contribute to the median. Exceeding the margin is
+    reported even when the transient budget allows calibration to continue;
   - **fault margins:** the short and open thresholds are derived from the
     calibrated table (half the lowest ratio; half way from the highest ratio
-    to 1). The lowest-ratio position's smallest sample and the highest-ratio
-    position's largest sample may each move at most half way from their median
-    towards that threshold, the same 2× margin.
+    to 1). The lowest-ratio position's retained smallest sample and the highest-ratio
+    position's retained largest sample may each move at most half way from
+    their median towards that threshold. Every sample, including those
+    excluded from the noise bounds, is checked for short or open faults;
+    any such fault prevents installation.
 
   If a check fails, the command reports the problem and offers suggested
   positions to remeasure. Choose `suggested`, enter individual compass points
@@ -585,6 +594,11 @@ compatibility.
   samples remain in memory and all checks run again after each retry; they are
   lost if the process exits, and retries can be repeated.
 
+  A primary median that differs substantially from a uniquely supported
+  seven-reading nominal fit is also flagged even when the measured table
+  passes the checks. The model may be wrong: choose a remeasurement, an
+  explicitly confirmed model estimate, or `keep` to retain the measured table.
+
   In eight-mark mode, if seven readings fit the nominal electrical pattern and
   identify one uniquely better candidate, the prompt also offers `infer`. It
   shows the candidate heading, modelled ratio and offset. The complete table
@@ -596,7 +610,8 @@ compatibility.
   `calibrate` has no live verification. Independently check all 16 headings
   before relying on either result. The seven-reading fit uses conservative
   RMS and ambiguity heuristics, not a guarantee or a hardware-validated
-  confidence measure. No thresholds are relaxed automatically. Cancellation
+  confidence measure. The minimum separation and fault thresholds are not
+  relaxed. Cancellation
   or unsuccessful verification leaves the existing file untouched. These
   thresholds are calculated choices and have not been tuned against real
   vane noise.
