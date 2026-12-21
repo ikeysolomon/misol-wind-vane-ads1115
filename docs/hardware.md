@@ -594,7 +594,7 @@ The photo illustrates the setup, not a verified compass alignment.
     S, SW, W, NW) and installs the published table rotated by the offset the
     marks vote for (see *Rotation vote* below);
   - **`--all-positions`:** measures all 16 marks and records your own values.
-    Use it for a vane that is not the published type.
+    Use it when you prefer every position measured.
 
   On success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
@@ -636,8 +636,16 @@ The photo illustrates the setup, not a verified compass alignment.
     suggests checking those or using `--all-positions`.
   - A short or open reading in any captured window always stops setup. Noise
     does not: the vote uses each mark's median.
-  - A vane that is not the published type will not vote consistently; use
-    `--all-positions`, which records your own values.
+  - A vane that is not the published type will not vote consistently. When at
+    least 4 of the 8 marks match no published position, the retry prompt also
+    offers `measured`: the table is built from the 8 measured medians, and each
+    in-between position is its two neighbouring switches in parallel,
+    `1/ratio = 1/ratio_a + 1/ratio_b − 1`, which holds for any eight-switch
+    ring whatever its resistor values. Only separation (default 0.007) and
+    short/open faults are checked, and the metadata records
+    `table_source: "measured_marks_inferred_between"` with 8 measured and 8
+    inferred positions. Check a few headings afterwards. `--all-positions`
+    measures every position instead.
 - **`--all-positions` results.** It prints a table with all 16 headings, the
   published ratio, the calibrated ratio and the deviation, and tries to match
   the nominal electrical pattern at 22.5° steps. The reported offset maps

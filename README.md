@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.13** release:
+1. Download and review the installer for the current **v0.1.14** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.13/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.14/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -101,9 +101,14 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    If fewer than 6 marks agree, setup names the marks to redo (`suggested`)
    and keeps the others. A mark that matches no published position does not
    vote. If most marks match nothing, the vane is probably not the published
-   type, or the pull-up value or supply-sense jumper is wrong; check those, or
-   measure all 16 directions with `misol-vane setup --bus 1 --all-positions`,
-   which records your own values. A short or open reading always stops setup.
+   type (or the pull-up value or supply-sense jumper is wrong; check those
+   first). Setup then offers `measured`: it builds the table from your 8
+   measured marks and infers the other 8 as each pair of neighbouring switches
+   in parallel, which holds for any eight-switch vane whatever its resistor
+   values. Those 8 positions are inferred, not measured, so check a few headings
+   afterwards. To measure all 16 directions instead, use
+   `misol-vane setup --bus 1 --all-positions`. A short or open reading always
+   stops setup.
 
    Passing does not prove the marks were placed correctly. A mark placed more
    than about 11° off can vote one step (22.5°) away. After setup, point the

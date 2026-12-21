@@ -965,6 +965,92 @@ def test_completing_all_positions_still_checks_original_fault_samples(tmp_path):
     assert "N (0): 1 of 3 samples report a open fault" in out.getvalue()
 
 
+def _measured_marks_setup(tmp_path, ratio_for, answers):
+    output = tmp_path / "calibration.json"
+    output.write_text("existing")
+    heading = 0.0
+    measured = []
+    prompts = []
+    choices = iter(answers)
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Positions to retry" in prompt:
+            prompts.append(prompt)
+            return next(choices)
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
+        measured.append(heading)
+        return ""
+
+    out = io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda _: FakeADC({0: lambda: ratio_for(heading) * 3.3}),
+        address_scanner=lambda _: [0x48], input_fn=answer, sleep=lambda _: None,
+        out=out, err=io.StringIO(),
+    )
+    return result, output, measured, prompts, out.getvalue()
+
+
+def test_setup_builds_from_the_eight_marks_for_a_vane_that_is_not_the_published_type(tmp_path):
+    result, output, measured, prompts, text = _measured_marks_setup(
+        tmp_path, lambda h: UNLISTED_RATIOS[h], ["measured"],
+    )
+    assert result == 0
+    assert measured == list(CARDINAL_HEADINGS)
+    assert "'measured'" in prompts[0]
+    assert "inferred" in text and "not measured" in text
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["table_source"] == "measured_marks_inferred_between"
+    assert (metadata["positions_measured"], metadata["positions_inferred"]) == (8, 8)
+    assert metadata["nominal_electrical_offset_deg"] is None
+    table = DirectionTable.from_json(output.read_text())
+    for heading in CARDINAL_HEADINGS:
+        neighbour = (heading + 45.0) % 360.0
+        assert table.match(UNLISTED_RATIOS[heading])[0] == heading
+        between = between_ratio(UNLISTED_RATIOS[heading], UNLISTED_RATIOS[neighbour])
+        assert table.match(between)[0] == heading + 22.5
+
+
+def test_measured_marks_option_is_not_offered_for_a_published_vane_with_a_split_vote(tmp_path):
+    # Three marks half a step off: most marks still match the published table.
+    wrong = {45.0, 135.0, 225.0}
+    result, _, _, prompts, _ = _measured_marks_setup(
+        tmp_path,
+        lambda h: vane_voltage((h + (22.5 if h in wrong else 0.0) + 270.0) % 360) / 3.3,
+        [""],
+    )
+    assert result == 1
+    assert "'measured'" not in prompts[0]
+
+
+def test_measured_marks_option_still_refuses_duplicates_and_faults(tmp_path):
+    result, output, _, _, text = _measured_marks_setup(
+        tmp_path, lambda h: UNLISTED_RATIOS[270.0 if h == 225.0 else h], ["measured", ""],
+    )
+    assert result == 1
+    assert output.read_text() == "existing"
+    assert "Cannot build a table from these marks" in text
+    assert "SW (225) and W (270) are only 0.0000 apart" in text
+
+    reads = {"n": 0}
+
+    def with_open_sample(h):
+        reads["n"] += 1
+        return 1.0 if (h == 0.0 and reads["n"] == 3) else UNLISTED_RATIOS[h]
+
+    result, output, _, _, text = _measured_marks_setup(tmp_path, with_open_sample, ["measured", ""])
+    assert result == 1
+    assert output.read_text() == "existing"
+    assert "N (0): 1 of 3 samples report a open fault" in text
+
+
 @pytest.mark.parametrize("option,total", [([], 8), (["--eight-positions"], 8), (["--all-positions"], 16)])
 @pytest.mark.parametrize("verify", [False, True])
 def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option, total, verify):

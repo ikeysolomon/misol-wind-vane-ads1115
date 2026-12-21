@@ -821,6 +821,11 @@ class RotationVote:
     disagreeing: tuple[float, ...]
 
     @property
+    def unmatched_count(self) -> int:
+        """How many marks matched no published position and so did not vote."""
+        return sum(1 for m in self.marks if m.offset is None)
+
+    @property
     def max_difference(self) -> float | None:
         """Largest ratio difference from the published value among agreeing marks."""
         diffs = [abs(m.ratio - m.published_ratio) for m in self.marks
@@ -911,3 +916,40 @@ def rotation_vote(
         tuple(marks), winner, agreeing, runner_up,
         rotated_published_table(winner, pullup_ohms), (), tuple(sorted(dissenting)),
     )
+
+
+def table_from_measured_marks(
+    measurements: Sequence[tuple[float, Sequence[float]]],
+    min_separation: float = DEFAULT_MIN_SEPARATION,
+) -> DirectionTable:
+    """Build a 16-position table from the eight main marks alone.
+
+    For a vane that is not the published type. Each in-between position is the
+    two neighbouring switches in parallel, which holds for any eight-switch ring
+    whatever its resistor values: ``1/ratio = 1/ratio_a + 1/ratio_b - 1``, with
+    ratios taken against the measured supply. Only separation and short/open
+    faults are checked; the in-between values are inferred, not measured.
+    """
+    min_separation = finite_number(min_separation, "min_separation", positive=True)
+    measured = _summarise(measurements)
+    if sorted(h % 360.0 for h, _, _, _ in measured) != list(CARDINAL_HEADINGS):
+        raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
+    for heading, mid, _, _ in measured:
+        if not 0.0 < mid < 1.0:
+            raise ValueError(f"ratios must be between 0 and 1, not {mid:.4f} at {heading:g} degrees")
+    _check_measured_separation(measured, min_separation)
+    by_heading = {h % 360.0: mid for h, mid, _, _ in measured}
+    positions: list[_Position] = list(measured)
+    for heading in CARDINAL_HEADINGS:
+        neighbour = (heading + 45.0) % 360.0
+        try:
+            mid = between_ratio(by_heading[heading], by_heading[neighbour])
+        except ValueError as error:
+            raise CalibrationError(
+                [f"{compass_point(heading + 22.5)}: {error}"], [heading, neighbour],
+            ) from None
+        positions.append((heading + 22.5, mid, mid, mid))
+    _check_measured_separation(positions, min_separation)
+    table = DirectionTable((h, m) for h, m, _, _ in positions)
+    check_calibration_faults(measurements, table)
+    return table

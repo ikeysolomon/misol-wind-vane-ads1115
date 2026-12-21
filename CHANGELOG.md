@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.14
+
+- A vane that is not the published type no longer has to measure all 16
+  positions. When most of the eight marks match no published position, setup
+  offers `measured`: the table is built from the 8 measured marks and each
+  in-between position is inferred as its two neighbouring switches in parallel
+  (valid for any eight-switch vane). Only separation and short/open faults are
+  checked; the saved metadata records the inferred positions.
+- Rotation-vote wording now points to `measured` instead of only
+  `--all-positions`.
+
 ## 0.1.13
 
 - Eight-position calibration now finds the rotation of the published resistor

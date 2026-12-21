@@ -104,3 +104,21 @@ def test_rotated_table_matches_published_values_for_the_pull_up():
     table = rotated_published_table(90.0, 10_000.0)
     expected = divider_ratio(dict(NOMINAL_RESISTANCES)[90.0], 10_000.0)
     assert dict(table.entries)[0.0] == pytest.approx(expected)
+
+
+def test_table_from_measured_marks_infers_in_between_positions_in_parallel():
+    from misol_vane.vane import between_ratio, table_from_measured_marks
+
+    ratios = dict(zip(CARDINAL_HEADINGS, [0.2031, 0.2748, 0.3597, 0.427, 0.5182, 0.6093, 0.693, 0.7981]))
+    table = table_from_measured_marks([(h, [r] * 5) for h, r in ratios.items()])
+    entries = dict(table.entries)
+    assert len(entries) == 16
+    for heading, ratio in ratios.items():
+        assert entries[heading] == pytest.approx(ratio)
+        neighbour = ratios[(heading + 45.0) % 360.0]
+        assert entries[heading + 22.5] == pytest.approx(between_ratio(ratio, neighbour))
+
+
+def test_unmatched_count_reports_marks_that_do_not_vote():
+    ratios = [(h, [0.2031] * 5) for h in CARDINAL_HEADINGS[:5]] + marks(0.0)[5:]
+    assert rotation_vote(ratios).unmatched_count == 5

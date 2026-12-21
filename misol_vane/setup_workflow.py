@@ -44,6 +44,7 @@ from .vane import (
     full_table_nominal_rotation,
     median,
     rotation_vote,
+    table_from_measured_marks,
 )
 
 def _write_replacing(path: Path, text: str) -> None:
@@ -83,6 +84,7 @@ def _write_replacing(path: Path, text: str) -> None:
 def _calibration_metadata(
     args: argparse.Namespace, nominal_electrical_offset_deg: float | None,
     inferred_primary: set[float], vote: RotationVote | None = None,
+    inferred_from_marks: bool = False,
 ) -> dict:
     all_positions = args.all_positions
     metadata = {
@@ -104,6 +106,8 @@ def _calibration_metadata(
             "passed" if args.command == "setup" and getattr(args, "verify", False) else "not_performed"
         ),
     }
+    if inferred_from_marks:
+        metadata["table_source"] = "measured_marks_inferred_between"
     if vote is not None and vote.rotation is not None:
         metadata["table_source"] = "published_rotated"
         metadata["rotation_vote"] = {
@@ -128,8 +132,11 @@ def _serialize_calibration(
     samples_used: dict[float, int] | None = None,
     samples_recorded: dict[float, int] | None = None,
     vote: RotationVote | None = None,
+    inferred_from_marks: bool = False,
 ) -> str:
-    metadata = _calibration_metadata(args, nominal_electrical_offset_deg, inferred_primary or set(), vote)
+    metadata = _calibration_metadata(
+        args, nominal_electrical_offset_deg, inferred_primary or set(), vote, inferred_from_marks,
+    )
     data = json.loads(table.to_json())
     data["metadata"] = metadata
     if samples_used is not None and samples_recorded is not None:
@@ -276,7 +283,8 @@ def _retry_selection(
     inference: tuple[float, float, float] | None = None,
     allow_keep: bool = False,
     model_errors: dict[float, float] | None = None,
-) -> list[float] | Literal["infer", "keep", "all"]:
+    allow_measured: bool = False,
+) -> list[float] | Literal["infer", "keep", "all", "measured"]:
     available = set(headings)
     can_complete_all = available == set(CARDINAL_HEADINGS)
     suggested = set()
@@ -337,10 +345,18 @@ def _retry_selection(
             "Enter 'all' to measure the eight remaining directions without repeating these eight. "
             "Conflicting readings may still need a retry.\n"
         )
+    if allow_measured:
+        out.write(
+            "Most marks match no published position, so this vane is probably not the published type. "
+            "Enter 'measured' to build the table from your 8 measured marks; the other 8 positions are "
+            "inferred from them (each is its two neighbouring switches in parallel), not measured.\n"
+        )
     while True:
         choices = ["'suggested'"]
         if can_complete_all:
             choices.append("'all'")
+        if allow_measured:
+            choices.append("'measured'")
         if inference:
             choices.append("'infer'")
         if allow_keep:
@@ -355,6 +371,8 @@ def _retry_selection(
             return "keep"
         if answer.lower() == "all" and can_complete_all:
             return "all"
+        if answer.lower() == "measured" and allow_measured:
+            return "measured"
         if answer.lower() == "suggested" and suggested:
             return [heading for heading in headings if heading in suggested]
         selected = set()
@@ -582,7 +600,8 @@ def cmd_calibrate(
             positions="the 8 main marks (N, NE, E, SE, S, SW, W, NW)",
             inferred="\nFrom these, setup finds how far this vane's resistor ladder is rotated"
                      "\nfrom the published one and installs the published table rotated to match."
-                     "\nIf your vane is not the published type, measure all 16 with --all-positions.",
+                     "\nIf your vane is not the published type, setup offers to build the table from"
+                     "\nthese 8 marks instead, or you can measure all 16 with --all-positions.",
         )
     interactive_setup = args.command == "setup"
     if interactive_setup:
@@ -698,6 +717,7 @@ def cmd_calibrate(
 
     while True:
         vote: RotationVote | None = None
+        inferred_from_marks = False
         try:
             recorded = [(heading, measurements[heading]) for heading in headings]
             if args.all_positions:
@@ -717,9 +737,29 @@ def cmd_calibrate(
             out.write(f"Calibration rejected; {args.output} not written:\n")
             for problem in problems:
                 out.write(f"  - {problem}\n")
-            retry = _retry_selection(error, headings, input_fn, out)
+            retry = _retry_selection(
+                error, headings, input_fn, out,
+                allow_measured=(
+                    vote is not None and vote.rotation is None and vote.unmatched_count >= 4
+                ),
+            )
             if not retry:
                 return 1
+            if retry == "measured":
+                try:
+                    table = table_from_measured_marks(recorded, args.min_separation)
+                    check_capture_faults(table)
+                except ValueError as build_error:
+                    out.write(f"Cannot build a table from these marks: {build_error}\n"
+                              "Remeasure the marks named above.\n")
+                    continue
+                rotation = None
+                inferred_from_marks = True
+                out.write(
+                    "Installing a table from your 8 measured marks. The other 8 positions are inferred "
+                    "(two neighbouring switches in parallel), not measured; check a few headings after setup.\n"
+                )
+                break
             if retry == "all":
                 all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
                 remaining = [heading for heading in all_headings if heading not in measurements]
@@ -775,6 +815,7 @@ def cmd_calibrate(
         args.output,
         _serialize_calibration(
             args, table, rotation, inferred_primary, samples_used, samples_recorded, vote,
+            inferred_from_marks,
         ),
     )
     if vote is None:
