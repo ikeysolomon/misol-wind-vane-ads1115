@@ -23,6 +23,7 @@ from .ads1115 import (
     scan_i2c_addresses,
 )
 from .cli_config import SupplyFaultError, build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
+from .diagnose import collect_diagnostics, format_report
 from .setup_workflow import (
     check_setup_connection,
     cmd_calibrate,
@@ -303,6 +304,29 @@ def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
     return 0
 
 
+def cmd_diagnose(
+    args: argparse.Namespace, argv: Sequence[str], adc_factory, address_scanner,
+    sleep: Callable[[float], None], out,
+) -> int:
+    notes = io.StringIO()
+    problems: list[str] = []
+    if not prepare_read(args, argv, notes):
+        # A broken calibration file is itself something to report.
+        problems.append(notes.getvalue().strip())
+        notes = io.StringIO()
+        args._loaded_table = None
+        args._table_path = None
+    ratio_to_supply = args.supply_voltage / REFERENCE_SUPPLY_VOLTS
+    limits = (REFERENCE_SUPPLY_MIN_VOLTS * ratio_to_supply, REFERENCE_SUPPLY_MAX_VOLTS * ratio_to_supply)
+    report = collect_diagnostics(
+        args, adc_factory, address_scanner, sleep, limits,
+        [line for line in notes.getvalue().splitlines() if line],
+    )
+    report["warnings"] = problems + report["warnings"]
+    out.write(json.dumps(report, indent=2) + "\n" if args.json else format_report(report))
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     adc_factory: Callable[[argparse.Namespace], object] = make_adc,
@@ -330,6 +354,9 @@ def main(
             f"--full-scale {args.full_scale:g} must exceed --supply-voltage {args.supply_voltage:g}; "
             "otherwise the ADC clips"
         )
+
+    if args.command == "diagnose":
+        return cmd_diagnose(args, raw_argv, adc_factory, address_scanner, sleep, out)
 
     if args.command == "setup":
         try:

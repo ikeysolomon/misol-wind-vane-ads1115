@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.13
+
+- Eight-position calibration now finds the rotation of the published resistor
+  ladder by a per-mark vote instead of fitting a model to your readings. Each
+  mark matches its median to the nearest published position and votes for the
+  rotation that implies; with at least 6 of 8 in agreement, setup installs the
+  published table rotated to match, prints every mark's vote and names the
+  marks that disagreed. Marks are judged independently, so redoing one never
+  re-judges the others. Noise, close pairs and model-fit rejections no longer
+  apply in this mode; a short or open reading still stops setup. The `infer`
+  and `keep` retry options are removed. Use `--all-positions` for a vane that
+  is not the published type.
+- Add `misol-vane diagnose`: one command that reports versions, I²C addresses,
+  ADC configuration, per-channel voltages with raw counts, the measured supply
+  minimum and maximum, and calibration provenance, with a warnings list, for bug
+  reports and reproducing a build. `--json` gives a machine-readable report.
+- Print the installed version at the start of `setup` and `calibrate`, so a
+  stale installation is obvious in pasted output.
+
 ## 0.1.12
 
 - Allow an eight-position calibration to continue by measuring the other eight

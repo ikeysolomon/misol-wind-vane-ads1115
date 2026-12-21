@@ -98,10 +98,19 @@ warn, wait 0.1 seconds and restart the entire reading or average; a wedged bus
 may still require intervention. Calibration retries a position up to twice on a
 supply fault, discarding the partial window.
 
-When reporting a hardware issue, include the Pi model/OS, ADC revision, I²C
-address, pull-up, supply-sensing setup, calibration mode, voltages and any
-wrong headings. Include `misol-vane --version` and, for an installer
-installation, the commit from:
+When reporting a hardware issue, run `misol-vane diagnose` and paste its output.
+It reports the software and Python versions, I²C bus and detected addresses,
+the ADC configuration register, each channel's voltage range with raw ADC
+counts, the measured supply minimum and maximum, and the installed
+calibration's provenance (measured versus inferred positions, offset,
+verification, closest pair). It uses the saved calibration's hardware settings
+and still reports when the ADC cannot be opened or the calibration file is
+invalid, listing each problem under "Warnings". Options: `--samples N` and
+`--interval SECONDS` (readings per channel, default 20 at 0.05 s), `--table
+PATH` or `--nominal` to choose the table, and `--json` for a machine-readable
+report. It exits 0 whenever the report was produced, so read the warnings.
+Also include the Pi model/OS, ADC revision, pull-up, calibration mode and any
+wrong headings, and, for an installer installation, the commit from:
 
 ```sh
 cat "${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}/.misol-vane-source-commit"
@@ -484,8 +493,9 @@ force the shaft. For `--all-positions`, add the intermediate 22.5° marks.
 The photo illustrates the setup, not a verified compass alignment.
 
 - `misol-vane setup --supply-channel 1 --eight-positions` is a guided path for
-  a new install. It measures the eight primary marks and infers the eight
-  intermediate positions from the resistor network. The eight-position mode is
+  a new install. It measures the eight primary marks, finds by a per-mark vote
+  how far the published resistor ladder is rotated against them, and installs
+  the published table rotated to match. The eight-position mode is
   also the default when neither position option is given. `--all-positions`
   can instead measure every position. If eight-position calibration is
   rejected, enter `all` at the retry prompt to measure the remaining eight
@@ -548,18 +558,20 @@ The photo illustrates the setup, not a verified compass alignment.
 - Calibration files include UTC date, I²C bus and address, vane and
   supply-sensing channels, pull-up resistance, samples per position, and the
   numbers of measured and inferred positions, ADC full-scale range and assumed
-  supply voltage. `metadata.nominal_electrical_offset_deg` records the fitted
-  nominal electrical pattern offset in degrees, not a measured physical mounting
-  angle; it is `null` for a poor or ambiguous all-position fit. If a primary
-  mark is modelled, `metadata.model_inferred_primary_headings_deg` records it,
-  and the measured and inferred position counts reflect it.
+  supply voltage. `metadata.nominal_electrical_offset_deg` records the
+  rotation of the published table in degrees (the vote's winner in
+  eight-position mode, the fitted offset in `--all-positions` mode), not a
+  measured physical mounting angle; it is `null` for a poor or ambiguous
+  all-position fit. An eight-position table also records
+  `metadata.table_source: "published_rotated"` and `metadata.rotation_vote`
+  (the rotation, how many of the marks agreed, the disagreeing headings, the
+  largest difference from published, and each mark's ratio and vote).
   `metadata.live_verification` is `passed` when setup's optional live check
   passed, or `not_performed` when no live check was run.
   `metadata.noise_transient_budget_per_position` records the noise budget for
   one capture. Per-heading `samples_used_by_heading`,
   `samples_recorded_by_heading` and `noise_transient_budgets_by_heading`
-  record the actual counts after retries; a modelled primary has zero samples
-  used in its noise bounds. `read`
+  record the actual counts after retries. `read`
   uses saved hardware settings unless the corresponding command-line option is
   supplied. Readers still accept older JSON files without this metadata.
 - `misol-vane calibrate --output vane.json` first prints what you need (a
@@ -579,9 +591,10 @@ The photo illustrates the setup, not a verified compass alignment.
   aborts without replacing the calibration. The initial supply check is not
   retried. Either mode writes all 16 headings:
   - **`--eight-positions` (default):** measures the 8 main marks (N, NE, E, SE,
-    S, SW, W, NW) and infers the 8 in-between ones (NNE, ENE, ESE, SSE, SSW,
-    WSW, WNW, NNW);
-  - **`--all-positions`:** measures all 16 marks and infers nothing.
+    S, SW, W, NW) and installs the published table rotated by the offset the
+    marks vote for (see *Rotation vote* below);
+  - **`--all-positions`:** measures all 16 marks and records your own values.
+    Use it for a vane that is not the published type.
 
   On success it prints the `misol-vane read --table` command to use. It stores
   the median ratio, averaging the two middle samples when the count is even.
@@ -592,50 +605,47 @@ The photo illustrates the setup, not a verified compass alignment.
   alone do not correct a vane held at the wrong mark.
 - If `--output` is a symlink, calibration verifies that the target directory
   is writable before prompting for positions.
-- Both modes print a results table with all 16 headings, whether each ratio was
-  measured or inferred, the published ratio, the calibrated ratio and the
-  deviation. Both modes try to match the nominal electrical pattern at discrete
-  offsets: 45° steps for eight marks and 22.5° steps for all 16. The reported
-  offset maps measured headings to nominal electrical headings, not necessarily
-  a physical mounting angle. The calibrated table already incorporates the
-  measured headings: do not apply that offset again. A poor or ambiguous
-  16-position fit is reported as uncertain and the comparison uses the
-  unrotated reference instead. A measured mark more than 7 % from its
-  published ratio in eight-mark mode produces a warning recommending
-  `--all-positions`. A fit is not proof of correct direction labels or of
-  manufacturer values.
-- **Inferred positions.** Between two marks the magnet closes both switches,
-  so the vane's resistance is theirs in parallel (33 kΩ ∥ 8.2 kΩ = 6.57 kΩ for
-  NNE). With `ratio = gain × R / (R + pull-up)` that gives
-  `1/ratio = 1/ratio_a + 1/ratio_b − 1/gain`, whatever the pull-up value.
-  `gain` is 1 when the supply is exact. It is estimated by a least-squares fit
-  of the 8 medians to the nominal resistances, with the pull-up scale left
-  free. The fit tries all eight 45° rotations and selects the smallest
-  residual; the reported offset maps each measured heading to its nominal
-  electrical heading and is not a measured physical mounting angle. It assumes
-  the sampled marks are the individual-switch positions. The fit is rejected
-  when its root-mean-square ratio error exceeds 0.05; this conservative
-  heuristic can reject an unusual vane and cannot prove that a fit is correct.
-  If it fails, or if the measured marks correspond to intermediate switch
-  positions, use `--all-positions`. A 3 % supply error is enough to misplace an in-between position
-  without this step. The inferred position's noise bounds come from its
-  neighbours' retained sample ranges, and all 16 positions then go through
-  the checks below. The inference assumes the vane's resistors are within a
-  few percent of nominal; in simulation it held with ±2 % resistor tolerance,
-  supply error from −5 % to +3 % and ±5 % pull-up error. The tests pin ±3 %
-  supply error with ±5 % pull-up error. A supply reading about 4 % or more high
-  (possible only without the A1 jumper) puts W's ratio above 1, so calibration
-  is rejected with an error rather than writing a wrong table.
-- **Deviation warning.** After writing the table it prints each heading's
-  published ratio, your ratio and the deviation, marked measured or inferred.
-  If any measured mark is more than 7 % from its published ratio, it warns
-  that the inferred positions may be wrong and suggests `--all-positions`.
-  Earlier simulations of the unrotated fit found that 7 % warned on about 1 %
-  of builds within tolerance. For vanes with up to ±25 % resistor error it
-  warned on 94 % of passing calibrations and missed 3 of 122 that misdecoded a
-  heading; a 10 % threshold missed 22 of 133. These figures have not been
-  revalidated for the rotation-aware fit. The warning can miss errors; use
-  `--all-positions` to measure all 16 marks if the inference is uncertain.
+- **Rotation vote (`--eight-positions`, the default).** The vane's resistor
+  ladder is the published one (Argent 80422, SparkFun SEN-15901, Fine Offset),
+  so setup only needs the rotation of that table against your marks. Each
+  mark's median ratio is matched to the nearest published ratio for your
+  pull-up, but only if it is within 0.008 (half the published closest gap of
+  0.0161); a mark farther away does not vote. The mark's vote is the difference
+  between that published position's heading and the mark's heading. Votes are
+  therefore multiples of 22.5°. If at least 6 of the 8 marks name the same
+  rotation and no other rotation ties, setup installs the published table
+  rotated by it. Setup prints each mark's measured ratio, the published position
+  it matched, its vote and its difference, then the winning rotation, the number
+  agreeing, the largest difference among agreeing marks, any disagreeing marks
+  (which are not used) and any runner-up rotation. The saved metadata records
+  `table_source: "published_rotated"` and a `rotation_vote` summary. The
+  reported offset maps a physical heading to the published electrical heading;
+  the table already incorporates it, so do not apply it again.
+  - Marks are judged independently, so remeasuring one never changes another's
+    vote. If fewer than 6 agree, setup names the disagreeing marks; choose
+    `suggested` to redo only those.
+  - A mark placed more than about 11° from where you intended can vote one
+    step (22.5°) away, and the vote cannot tell which of two inconsistent runs
+    had the marks in the right place. Six agreeing marks is therefore the
+    minimum; a vote with a runner-up deserves a check at a known mark with
+    `misol-vane read` after setup.
+  - Only the table's ratios come from the published values; your supply
+    sensing and pull-up value scale them. A wrong pull-up selection, or no
+    supply-sense jumper with a supply that differs from `--supply-voltage`, can
+    move every ratio beyond 0.008, so no mark votes. Setup then says so and
+    suggests checking those or using `--all-positions`.
+  - A short or open reading in any captured window always stops setup. Noise
+    does not: the vote uses each mark's median.
+  - A vane that is not the published type will not vote consistently; use
+    `--all-positions`, which records your own values.
+- **`--all-positions` results.** It prints a table with all 16 headings, the
+  published ratio, the calibrated ratio and the deviation, and tries to match
+  the nominal electrical pattern at 22.5° steps. The reported offset maps
+  measured headings to nominal electrical headings, not necessarily a physical
+  mounting angle. The calibrated table already incorporates the measured
+  headings: do not apply that offset again. A poor or ambiguous fit is reported
+  as uncertain and the comparison uses the unrotated reference instead. A fit is
+  not proof of correct direction labels or of manufacturer values.
 - `calibrate --samples` below 2 is rejected, because one reading has no spread
   and would pass the noise and fault-margin checks below whatever the real
   noise. Guided `setup` requires at least 3 readings, including when optional
@@ -644,7 +654,8 @@ The photo illustrates the setup, not a verified compass alignment.
   a convenient default.
   `--min-separation` must be
   a finite number greater than 0, since 0 or less would switch that check off.
-- Before it writes the file, it checks that the table can be used:
+- In `--all-positions` mode, before it writes the file, it checks that the
+  table can be used:
   - headings are unique and ratios lie strictly between 0 and 1;
   - **minimum separation:** neighbouring positions, in ratio order, must be at
     least `--min-separation` apart (default 0.007). That is 23 mV at 3.3 V,
@@ -667,50 +678,19 @@ The photo illustrates the setup, not a verified compass alignment.
   If a check fails, the command reports the problem and offers suggested
   positions to remeasure. Choose `suggested`, enter individual compass points
   or degrees separated by commas (for example `NE` or `N,NE`), or press Enter
-  to cancel. A close pair does not identify which member is wrong; remeasure
-  either or both. For a close pair, a uniquely supported nominal-model
-  candidate may narrow the suggestion to one measured position; model residuals
-  can also indicate which contributor to a different close pair is more
-  discrepant. These are suggestions, not proof. For noise at
-  an inferred position, the contributing measured inputs are suggested when
-  identifiable, otherwise its measured neighbours are suggested. For a poor
-  eight-mark fit, the model may suggest which positions
-  to check; those suggestions do not prove which readings are wrong. Choose
-  manually if needed. Each retry retains its complete new capture and combines
-  it with earlier samples for that heading within one quarter of
-  `--min-separation`, capped at 0.00175 ratio, of the new capture's median.
-  The command reports excluded conflicting samples, which still count in
-  short/open fault checks. The newest capture must independently satisfy the
-  noise limits, so earlier quiet data cannot hide a noisy retry. A fault from
+  to cancel. In eight-position mode the suggestions are the marks that
+  disagreed with the vote; in `--all-positions` mode a close pair does not
+  identify which member is wrong, so remeasure either or both. Each retry
+  retains its complete new capture and combines it with earlier samples for
+  that heading within one quarter of `--min-separation`, capped at 0.00175
+  ratio, of the new capture's median. The command reports excluded conflicting
+  samples, which still count in short/open fault checks. A fault from
   any captured window prevents installation. Because fault thresholds depend on
   the provisional table, an incorrectly recorded extreme position can make a
   valid earlier reading look faulty; check the indicated position and wiring
   and retry it in the same session. A genuine past fault may still require
   restarting after the wiring is repaired. All captures remain in memory until
   the process exits, and retries can be repeated.
-
-  A primary median that differs substantially from a uniquely supported
-  seven-reading nominal fit is also flagged even when the measured table
-  passes the checks. The model may be wrong: choose a remeasurement, an
-  explicitly confirmed model estimate, or `keep` to retain the measured table.
-
-  In eight-mark mode, if seven readings fit the nominal electrical pattern and
-  identify one uniquely better candidate, the prompt also offers `infer`. It
-  shows the candidate heading, modelled ratio and offset. The complete table
-  must still pass the original separation, noise and fault checks; if it does
-  not, nothing is replaced and you can retry. If it passes, explicit consent
-  is required. The modelled primary has **no measured noise bounds**; checks
-  cannot establish its actual value or detect every wrong mark. With
-  `setup --verify`, all eight primary headings, including the modelled one,
-  are checked; default setup and standalone `calibrate` do not run this check.
-  Independently check all 16 headings
-  before relying on either result. The seven-reading fit uses conservative
-  RMS and ambiguity heuristics, not a guarantee or a hardware-validated
-  confidence measure. The minimum separation and fault thresholds are not
-  relaxed. Cancellation
-  or unsuccessful verification leaves the existing file untouched. These
-  thresholds are calculated choices and have not been tuned against real
-  vane noise.
 - **The checks can't catch a mislabelled position.** If you point the vane at
   E when the prompt asks for NE, or the other way round, the table can still
   pass every check, and headings will then be wrong. The checks
@@ -721,7 +701,7 @@ The photo illustrates the setup, not a verified compass alignment.
 - Calibrate with the housing fixed in its installed orientation, using a
   compass to find each heading. Measuring all 16 positions works without
   assuming a particular mounting direction. The eight-mark mode additionally
-  relies on the individual-switch and nominal-pattern assumptions above.
+  relies on the vane having the published resistor ladder.
   The resulting table accounts for that orientation; if the housing is
   rotated afterwards, recalibrate or correct the measured rotation with
   `--offset`.

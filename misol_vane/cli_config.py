@@ -177,6 +177,21 @@ def build_parser() -> argparse.ArgumentParser:
                       type=_finite(int, 0, True, "a non-negative whole number"), metavar="N",
                       help="override --retries for I2C errors or conversion timeouts")
 
+    diagnose = sub.add_parser(
+        "diagnose", parents=[hw, divider], allow_abbrev=False,
+        help="print a hardware and calibration report to include in bug reports",
+    )
+    diagnose_table = diagnose.add_mutually_exclusive_group()
+    diagnose_table.add_argument("--table", type=Path,
+                                help="calibration JSON to report on (default: the installed one)")
+    diagnose_table.add_argument("--nominal", action="store_true",
+                                help="ignore the installed calibration and use the nominal table")
+    diagnose.add_argument("--samples", type=_positive_int, default=20,
+                          help="readings taken from each channel (default 20)")
+    diagnose.add_argument("--interval", type=_non_negative_float, default=0.05,
+                          help="seconds between readings (default 0.05)")
+    diagnose.add_argument("--json", action="store_true", help="print the report as JSON")
+
     sub.add_parser(
         "table",
         parents=[divider],

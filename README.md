@@ -55,11 +55,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.12** release:
+1. Download and review the installer for the current **v0.1.13** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.12/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.13/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -86,28 +86,31 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    blow steadily **from** each requested compass direction, or gently hold
    the pointer facing that direction. Setup measures eight directions, taking
    40 readings over five seconds at each; a severely unstable capture is
-   sampled once more before moving on. It infers the other eight and, if its
-   checks pass, asks to install without repeating the measurements. This is
-   also the default if the option is omitted. Add `--verify` to revisit the
-   measured directions before installation.
+   sampled once more before moving on.
 
-   Inference assumes the vane matches the nominal switch and resistor pattern;
-   it can produce incorrect intermediate headings. To measure all 16 directions
-   instead, use `misol-vane setup --bus 1 --all-positions`.
-   This is preferable if the vane's electrical pattern is uncertain.
-   Passing calibration checks does not prove that the marks were labelled
-   correctly; check directions independently before relying on the table.
+   Most MISOL, Argent 80422, SparkFun and Fine Offset vanes share one resistor
+   ladder (the *published* table), so setup only has to find how far yours is
+   rotated against your marks. Each mark's median is matched to the nearest
+   published position, and that mark votes for the rotation it implies. If at
+   least 6 of the 8 marks agree, setup installs the published table rotated to
+   match and asks you to confirm. It prints each mark's vote and names any
+   mark that disagreed. Marks are judged independently, so redoing one never
+   changes another's vote. Add `--verify` to revisit the measured directions
+   before installation.
 
-   If calibration rejects a measurement, retry selected positions without
-   repeating all the others. Compatible earlier samples are combined with a
-   retry; conflicting readings are reported rather than silently mixed.
-   In eight-position mode, enter `all` at the retry prompt to measure the
-   remaining eight directions without restarting. Conflicting readings can
-   still require a retry.
+   If fewer than 6 marks agree, setup names the marks to redo (`suggested`)
+   and keeps the others. A mark that matches no published position does not
+   vote. If most marks match nothing, the vane is probably not the published
+   type, or the pull-up value or supply-sense jumper is wrong; check those, or
+   measure all 16 directions with `misol-vane setup --bus 1 --all-positions`,
+   which records your own values. A short or open reading always stops setup.
 
-   Setup can also offer an explicitly confirmed model estimate for one
-   primary position when the other seven support it.
-   The estimate is not a measurement and requires independent verification.
+   Passing does not prove the marks were placed correctly. A mark placed more
+   than about 11° off can vote one step (22.5°) away. After setup, point the
+   vane at a known mark and check `misol-vane read`.
+
+   Enter `all` at the retry prompt to measure the remaining eight directions
+   without restarting; these are then checked as measured values.
 
    One way to keep direction references visible is to mark the compass points
    in chalk around the vane, as shown below. Establish north with a compass
@@ -144,6 +147,13 @@ misol-vane read --interval 1
 Press Ctrl+C to stop. Use `misol-vane read --count 1` for one reading. The
 saved calibration and hardware settings are used automatically; if no
 calibration is found, the command warns that the nominal table is uncalibrated.
+
+### Reporting a problem
+
+Run `misol-vane diagnose` and paste the output into your report. It collects the
+versions, I²C addresses, ADC configuration, per-channel voltages and raw counts,
+measured supply range and calibration details in one place. See
+[reporting a hardware issue](docs/hardware.md#installation-and-command-reference).
 
 ## Python
 

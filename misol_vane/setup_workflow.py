@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Literal
 
-from . import setup_display
+from . import __version__, setup_display
 from .ads1115 import (
     ADS1115Error,
     CONFIG_SANITY_MASK,
@@ -33,18 +33,17 @@ from .vane import (
     OUTER_FRACTION,
     CalibrationError,
     DirectionTable,
+    RotationVote,
     WindVane,
     calibration_transient_budget,
-    cardinal_model_candidates,
     calibrated_table,
-    calibrated_table_from_cardinals_with_rotation,
     compass_point,
     check_calibration_capture_noise,
     check_calibration_faults,
     divider_ratio,
     full_table_nominal_rotation,
-    inferred_cardinal_candidate,
     median,
+    rotation_vote,
 )
 
 def _write_replacing(path: Path, text: str) -> None:
@@ -83,10 +82,10 @@ def _write_replacing(path: Path, text: str) -> None:
 
 def _calibration_metadata(
     args: argparse.Namespace, nominal_electrical_offset_deg: float | None,
-    inferred_primary: set[float],
+    inferred_primary: set[float], vote: RotationVote | None = None,
 ) -> dict:
     all_positions = args.all_positions
-    return {
+    metadata = {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "bus": args.bus,
         "i2c_address": args.address,
@@ -105,6 +104,22 @@ def _calibration_metadata(
             "passed" if args.command == "setup" and getattr(args, "verify", False) else "not_performed"
         ),
     }
+    if vote is not None and vote.rotation is not None:
+        metadata["table_source"] = "published_rotated"
+        metadata["rotation_vote"] = {
+            "rotation_deg": vote.rotation,
+            "agreeing_marks": vote.agreeing,
+            "marks": len(vote.marks),
+            "disagreeing_headings_deg": list(vote.disagreeing),
+            "largest_difference_from_published": (
+                None if vote.max_difference is None else round(vote.max_difference, 5)
+            ),
+            "marks_detail": [
+                {"heading_deg": m.heading, "ratio": round(m.ratio, 5), "rotation_deg": m.offset}
+                for m in vote.marks
+            ],
+        }
+    return metadata
 
 
 def _serialize_calibration(
@@ -112,8 +127,9 @@ def _serialize_calibration(
     inferred_primary: set[float] | None = None,
     samples_used: dict[float, int] | None = None,
     samples_recorded: dict[float, int] | None = None,
+    vote: RotationVote | None = None,
 ) -> str:
-    metadata = _calibration_metadata(args, nominal_electrical_offset_deg, inferred_primary or set())
+    metadata = _calibration_metadata(args, nominal_electrical_offset_deg, inferred_primary or set(), vote)
     data = json.loads(table.to_json())
     data["metadata"] = metadata
     if samples_used is not None and samples_recorded is not None:
@@ -142,6 +158,7 @@ rejected, you can retry selected positions with steadier, gentler airflow.
 
 SETUP_SPLASH = """\
 Custom MISOL weather-vane ADS1115 Raspberry Pi integration driver installer
+Version {version}
 
 This tool checks the vane connection, scans the I2C bus, calibrates each wind
 direction through the ADS1115 you select, and installs the calibration.
@@ -163,6 +180,40 @@ def _read_command(args: argparse.Namespace) -> str:
 
 # Chosen from simulations of the original unrotated fit; see docs/hardware.md.
 DEVIATION_WARNING = 0.07
+
+
+def _write_vote(out, vote: RotationVote) -> None:
+    out.write("\nEach mark names the rotation of the published table it matches:\n\n")
+    out.write("|   Mark | Point | Measured | Matches published | Rotation | Difference |\n")
+    out.write("|-------:|:-----:|---------:|------------------:|---------:|-----------:|\n")
+    for mark in vote.marks:
+        if mark.offset is None or mark.published_ratio is None or mark.published_heading is None:
+            matched, offset, difference = "no match", "-", "-"
+        else:
+            matched = f"{mark.published_heading:g} deg"
+            offset = f"{mark.offset:g} deg"
+            difference = f"{mark.ratio - mark.published_ratio:+.4f}"
+        out.write(
+            f"| {mark.heading:4.0f}   | {compass_point(mark.heading):>3}   | {mark.ratio:.4f}   "
+            f"| {matched:>17} | {offset:>8} | {difference:>10} |\n"
+        )
+    if vote.rotation is not None:
+        out.write(
+            f"\nRotation {vote.rotation:g} deg: {vote.agreeing} of {len(vote.marks)} marks agree"
+            + (f"; largest difference from published {vote.max_difference:.4f}"
+               if vote.max_difference is not None else "")
+            + ".\n"
+        )
+        if vote.disagreeing:
+            names = ", ".join(f"{compass_point(h)} ({h:g})" for h in vote.disagreeing)
+            out.write(f"Disagreeing marks, not used: {names}.\n")
+        if vote.runner_up is not None:
+            out.write(
+                f"Another rotation, {vote.runner_up[0]:g} deg, appears on {vote.runner_up[1]} "
+                "mark(s); check that those marks sit where you intended.\n"
+            )
+    else:
+        out.write(f"\nBest agreement: {vote.agreeing} of {len(vote.marks)} marks.\n")
 
 
 def _write_results(
@@ -529,17 +580,19 @@ def cmd_calibrate(
         headings = list(CARDINAL_HEADINGS)
         intro = dict(
             positions="the 8 main marks (N, NE, E, SE, S, SW, W, NW)",
-            inferred="\nThe 8 positions in between are worked out from these."
-                     "\nThis assumes the 8 marks are individual-switch positions."
-                     "\nIf unsure, measure all 16 with --all-positions.",
+            inferred="\nFrom these, setup finds how far this vane's resistor ladder is rotated"
+                     "\nfrom the published one and installs the published table rotated to match."
+                     "\nIf your vane is not the published type, measure all 16 with --all-positions.",
         )
     interactive_setup = args.command == "setup"
     if interactive_setup:
         setup_display.heading(out, 3, "Measure directions", 5 if args.verify else 4)
         setup_display.progress(out, "Calibration", 0, len(headings))
+    else:
+        out.write(f"misol-vane {__version__}\n")
     out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples, **intro))
     budget = calibration_transient_budget(args.samples)
-    if budget:
+    if budget and args.all_positions:
         out.write(
             f"Noise bounds allow up to {budget} transient sample(s) per position "
             "(37.5% maximum). Each capture's samples count toward its median; "
@@ -614,19 +667,24 @@ def cmd_calibrate(
                 continue
             return True
 
+    def check_capture_faults(table: DirectionTable) -> None:
+        all_samples = [(heading, samples) for heading, windows in captures.items() for samples in windows]
+        try:
+            check_calibration_faults(all_samples, table)
+        except CalibrationError as error:
+            if not any(len(windows) > 1 for windows in captures.values()):
+                raise
+            raise CalibrationError(
+                [*error.problems, "All captured windows are checked for faults. "
+                 "Fault thresholds depend on the provisional table; a wrong position "
+                 "can also cause an earlier reading to appear faulty. Recheck the "
+                 "indicated position and wiring, then retry; restart if a wiring fault persists."],
+                error.headings,
+            ) from None
+
     def check_captures(table: DirectionTable, modelled: float | None = None) -> None:
         if any(len(windows) > 1 for windows in captures.values()):
-            all_samples = [(heading, samples) for heading, windows in captures.items() for samples in windows]
-            try:
-                check_calibration_faults(all_samples, table)
-            except CalibrationError as error:
-                raise CalibrationError(
-                    [*error.problems, "All captured windows are checked for faults. "
-                     "Fault thresholds depend on the provisional table; a wrong position "
-                     "can also cause an earlier reading to appear faulty. Recheck the "
-                     "indicated position and wiring, then retry; restart if a wiring fault persists."],
-                    error.headings,
-                ) from None
+            check_capture_faults(table)
             latest = [
                 (heading, windows[-1]) for heading, windows in captures.items() if heading != modelled
             ]
@@ -639,8 +697,7 @@ def cmd_calibrate(
             setup_display.progress(out, "Calibration", index, len(headings))
 
     while True:
-        valid_table = False
-        candidates = None
+        vote: RotationVote | None = None
         try:
             recorded = [(heading, measurements[heading]) for heading in headings]
             if args.all_positions:
@@ -648,67 +705,21 @@ def cmd_calibrate(
                 rotation = full_table_nominal_rotation(table, pullup_ohms(args))
                 check_captures(table)
             else:
-                table, rotation = calibrated_table_from_cardinals_with_rotation(
-                    recorded, min_separation=args.min_separation, pullup_ohms=pullup_ohms(args))
-                check_captures(table)
-                valid_table = True
-                out.write("Checking the captured measurements against the seven-reading model...\n")
-                out.flush()
-                candidates = cardinal_model_candidates(recorded, pullup_ohms(args))
-                candidate = inferred_cardinal_candidate(pullup_ohms(args), candidates)
-                if candidate is not None:
-                    heading, estimated, _ = candidate
-                    observed = median(measurements[heading])
-                    if abs(observed - estimated) > max(0.01, 0.07 * estimated):
-                        raise CalibrationError([
-                            f"{compass_point(heading)} ({heading:g}) median {observed:.4f} "
-                            f"differs from the seven-reading model {estimated:.4f}; "
-                            "this does not prove which value is correct"
-                        ], [heading])
+                vote = rotation_vote(recorded, pullup_ohms(args))
+                _write_vote(out, vote)
+                if vote.table is None or vote.rotation is None:
+                    raise CalibrationError(list(vote.problems), vote.disagreeing)
+                table, rotation = vote.table, vote.rotation
+                check_capture_faults(table)
             break
         except ValueError as error:
             problems = error.problems if isinstance(error, CalibrationError) else [str(error)]
-            status = "Calibration needs your choice" if valid_table else "Calibration rejected"
-            out.write(f"{status}; {args.output} not written:\n")
+            out.write(f"Calibration rejected; {args.output} not written:\n")
             for problem in problems:
                 out.write(f"  - {problem}\n")
-            inference = None
-            model_suggestions: set[float] = set()
-            model_errors = None
-            if not args.all_positions:
-                out.write("Checking the seven-reading model for retry suggestions...\n")
-                out.flush()
-                try:
-                    if candidates is None:
-                        candidates = cardinal_model_candidates(recorded, pullup_ohms(args))
-                    inference = inferred_cardinal_candidate(pullup_ohms(args), candidates)
-                    if candidates:
-                        best_rms = candidates[0][0]
-                        model_suggestions = {candidate[1] for candidate in candidates
-                                             if candidate[0] <= best_rms + 0.01}
-                        if inference is not None:
-                            _, _, model_rotation, gain, scale, _ = candidates[0]
-                            nominal = dict(NOMINAL_RESISTANCES)
-                            model_errors = {
-                                heading: abs(median(samples) - gain / (
-                                    1 + scale * pullup_ohms(args)
-                                    / nominal[(heading + model_rotation) % 360.0]
-                                ))
-                                for heading, samples in recorded
-                            }
-                except ValueError as model_error:
-                    out.write(f"Model inference unavailable: {model_error}\n")
-                if inference is None:
-                    out.write("Model inference unavailable: no uniquely supported seven-reading fit.\n")
-                out.write("If the nominal switch pattern is uncertain, use --all-positions.\n")
-            retry = _retry_selection(
-                error, headings, input_fn, out, model_suggestions, inference, valid_table, model_errors,
-            )
+            retry = _retry_selection(error, headings, input_fn, out)
             if not retry:
                 return 1
-            if retry == "keep":
-                out.write("Using the measured table without replacing any primary position.\n")
-                break
             if retry == "all":
                 all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
                 remaining = [heading for heading in all_headings if heading not in measurements]
@@ -724,54 +735,29 @@ def cmd_calibrate(
                 args.all_positions = True
                 headings = all_headings
                 continue
-            if retry == "infer":
-                assert inference is not None
-                heading, ratio, model_rotation = inference
-                replacement = [
-                    (h, [ratio] * len(samples) if h == heading else samples)
-                    for h, samples in recorded
-                ]
-                try:
-                    inferred_table, inferred_rotation = calibrated_table_from_cardinals_with_rotation(
-                        replacement, min_separation=args.min_separation, pullup_ohms=pullup_ohms(args),
-                    )
-                    check_calibration_faults(recorded, inferred_table)
-                    check_captures(inferred_table, heading)
-                    if inferred_rotation != model_rotation:
-                        raise ValueError("the inferred table selects a different nominal rotation")
-                except ValueError as inference_error:
-                    out.write(
-                        f"Model inference for {compass_point(heading)} cannot pass the "
-                        f"calibration checks: {inference_error}\n"
-                        "No reading was replaced. Remeasure the indicated positions.\n"
-                    )
-                    continue
-                answer = input_fn(
-                    f"Use the unmeasured model value for {compass_point(heading)} "
-                    "[y/N]: "
-                ).strip().lower()
-                if answer not in ("y", "yes"):
-                    out.write("Model inference not used; the recorded readings are unchanged.\n")
-                    continue
-                table, rotation = inferred_table, inferred_rotation
-                inferred_primary.add(heading)
-                out.write(f"Using an unmeasured model value for {compass_point(heading)}.\n")
-                break
+            assert isinstance(retry, list)
             for heading in retry:
                 if not measure(heading):
                     return 1
-    if rotation is not None:
+    if rotation is not None and args.all_positions:
         out.write(
             f"Best-fit nominal electrical pattern offset: {rotation:g} deg "
             "(measured heading plus offset gives nominal heading). "
             "The calibrated table already accounts for this; do not apply it again.\n"
         )
-    else:
+    elif rotation is None:
         out.write("No reliable nominal electrical pattern fit; published comparisons are unrotated.\n")
-    _warn_calibration_transients(
-        [(heading, samples) for heading, samples in recorded if heading not in inferred_primary],
-        table, out,
-    )
+    elif vote is not None:
+        out.write(
+            f"Installing the published table rotated by {rotation:g} deg "
+            "(a heading plus this offset gives the published position). "
+            "The table already accounts for this; do not apply it again.\n"
+        )
+    if args.all_positions:
+        _warn_calibration_transients(
+            [(heading, samples) for heading, samples in recorded if heading not in inferred_primary],
+            table, out,
+        )
     if interactive_setup and not args.verify:
         setup_display.heading(out, 4, "Install calibration", 4)
     if confirm_install is not None and not confirm_install(table):
@@ -787,17 +773,12 @@ def cmd_calibrate(
     }
     _write_replacing(
         args.output,
-        _serialize_calibration(args, table, rotation, inferred_primary, samples_used, samples_recorded),
+        _serialize_calibration(
+            args, table, rotation, inferred_primary, samples_used, samples_recorded, vote,
+        ),
     )
-    far = _write_results(out, table, set(headings) - inferred_primary, pullup_ohms(args), rotation)
-    if far and not args.all_positions:
-        marks = ", ".join(f"{compass_point(h)} ({h:g})" for h in far)
-        out.write(
-            f"WARNING: {marks} differ from the published values by more than "
-            f"{DEVIATION_WARNING:.0%}. The in-between positions are inferred assuming your\n"
-            "vane is close to the published table, so they may be wrong. Recalibrate with\n"
-            "--all-positions to measure all 16 positions.\n\n"
-        )
+    if vote is None:
+        _write_results(out, table, set(headings) - inferred_primary, pullup_ohms(args), rotation)
     out.write(
         f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"
         f"Read headings with it:\n  {_read_command(args)}\n"
@@ -813,7 +794,7 @@ def cmd_setup(
     address_scanner: Callable[[int], list[int]],
     err,
 ) -> bool:
-    out.write(SETUP_SPLASH + "\n")
+    out.write(SETUP_SPLASH.format(version=__version__) + "\n")
     setup_display.heading(out, 1, "Connect and configure", 5 if args.verify else 4)
     answer = input_fn(
         "Is the vane connected to the ADS1115 and powered? [y/N]: "

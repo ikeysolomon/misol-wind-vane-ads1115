@@ -784,3 +784,130 @@ def calibrated_table_from_cardinals_with_rotation(
     check_calibration_faults(measurements, table)
     _check_positions(positions, table, min_separation, noise_sources)
     return table, rotation
+
+
+# A mark votes only if its median is this close to a published position: half
+# the published closest gap (0.0161), so the nearest match is unambiguous.
+ROTATION_MATCH_TOLERANCE = 0.008
+# Of the eight marks, at least this many must name the same rotation.
+MIN_AGREEING_MARKS = 6
+
+
+@dataclass(frozen=True)
+class MarkVote:
+    """One mark's median and the rotation it implies, or None if it matches nothing."""
+
+    heading: float
+    ratio: float
+    published_heading: float | None
+    published_ratio: float | None
+    offset: float | None
+
+
+@dataclass(frozen=True)
+class RotationVote:
+    """Outcome of matching eight marks to the published table.
+
+    ``rotation`` and ``table`` are None unless enough marks agree; ``problems``
+    explains why not, and ``disagreeing`` lists the marks to redo.
+    """
+
+    marks: tuple[MarkVote, ...]
+    rotation: float | None
+    agreeing: int
+    runner_up: tuple[float, int] | None
+    table: DirectionTable | None
+    problems: tuple[str, ...]
+    disagreeing: tuple[float, ...]
+
+    @property
+    def max_difference(self) -> float | None:
+        """Largest ratio difference from the published value among agreeing marks."""
+        diffs = [abs(m.ratio - m.published_ratio) for m in self.marks
+                 if m.offset == self.rotation and m.published_ratio is not None]
+        return max(diffs) if diffs else None
+
+
+def rotated_published_table(
+    rotation: float, pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> DirectionTable:
+    """The published table with each heading's ratio taken ``rotation`` degrees along."""
+    published = dict(NOMINAL_RESISTANCES)
+    return DirectionTable(
+        (heading, divider_ratio(published[(heading + rotation) % 360.0], pullup_ohms))
+        for heading, _ in NOMINAL_RESISTANCES
+    )
+
+
+def rotation_vote(
+    measurements: Sequence[tuple[float, Sequence[float]]],
+    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> RotationVote:
+    """Let each of the eight marks name the rotation of the published table.
+
+    A mark's median is matched to the nearest published ratio; the difference
+    between that position and the mark's heading is its vote. Marks are judged
+    independently, so redoing one mark never changes another's vote.
+    """
+    pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
+    published = DirectionTable.from_resistances(pullup_ohms=pullup_ohms).entries
+    marks = []
+    for heading, ratios in measurements:
+        heading = finite_number(heading, "heading_deg") % 360.0
+        ratios = [finite_number(r, f"sample at {heading:g} degrees") for r in ratios]
+        if not ratios:
+            raise ValueError(f"{heading:g} degrees has no samples")
+        mid = median(ratios)
+        near_heading, near_ratio = min(published, key=lambda entry: abs(entry[1] - mid))
+        matched = abs(mid - near_ratio) <= ROTATION_MATCH_TOLERANCE
+        marks.append(MarkVote(
+            heading, mid,
+            near_heading if matched else None,
+            near_ratio if matched else None,
+            (near_heading - heading) % 360.0 if matched else None,
+        ))
+    if sorted(m.heading for m in marks) != list(CARDINAL_HEADINGS):
+        raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
+
+    counts: dict[float, int] = {}
+    for mark in marks:
+        if mark.offset is not None:
+            counts[mark.offset] = counts.get(mark.offset, 0) + 1
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    winner, agreeing = ranked[0] if ranked else (None, 0)
+    runner_up = ranked[1] if len(ranked) > 1 else None
+    unmatched = [m.heading for m in marks if m.offset is None]
+    dissenting = tuple(m.heading for m in marks if m.offset != winner)
+
+    problems: list[str] = []
+    if winner is None or agreeing < MIN_AGREEING_MARKS or (runner_up and runner_up[1] == agreeing):
+        problems.append(
+            f"Only {agreeing} of {len(marks)} marks agree on a rotation of the published table "
+            f"(need {MIN_AGREEING_MARKS}); redo the marks that disagree."
+        )
+        if unmatched:
+            published_table = DirectionTable(published)
+            faults = {
+                m.heading: published_table.match(m.ratio)[1] for m in marks if m.heading in unmatched
+            }
+            wiring = ", ".join(
+                f"{compass_point(h)} ({h:g}) reads {fault}" for h, fault in sorted(faults.items()) if fault
+            )
+            if wiring:
+                problems.append(f"{wiring}; check the vane wiring.")
+            others = sorted(h for h, fault in faults.items() if not fault)
+            if others:
+                names = ", ".join(f"{compass_point(h)} ({h:g})" for h in others)
+                problems.append(
+                    f"{names}: ratio matches no published position within {ROTATION_MATCH_TOLERANCE:g}. "
+                    "Check the mark, the pull-up value and the supply-sense jumper "
+                    "(--supply-channel); use --all-positions if this vane isn't the published type."
+                )
+    if problems:
+        return RotationVote(tuple(marks), None, agreeing, runner_up, None,
+                            tuple(problems), tuple(sorted(dissenting)))
+    assert winner is not None
+    return RotationVote(
+        tuple(marks), winner, agreeing, runner_up,
+        rotated_published_table(winner, pullup_ohms), (), tuple(sorted(dissenting)),
+    )
