@@ -423,7 +423,7 @@ def check_calibration_faults(
             if count:
                 problems.append(
                     f"{compass_point(heading)} ({heading:g}): {count} of {len(samples)} "
-                    f"samples report a {fault} fault"
+                    f"samples report {'an' if fault == FAULT_OPEN else 'a'} {fault} fault"
                 )
                 headings.add(heading)
     if problems:
@@ -493,7 +493,8 @@ def _circular_sd(angles: Sequence[float]) -> float:
     x = sum(math.cos(math.radians(a)) for a in angles) / len(angles)
     y = sum(math.sin(math.radians(a)) for a in angles) / len(angles)
     length = min(1.0, math.hypot(x, y))
-    return math.degrees(math.sqrt(-2.0 * math.log(max(length, 1e-12))))
+    # + 0.0 turns the -0.0 of a perfect agreement into 0.0.
+    return math.degrees(math.sqrt(-2.0 * math.log(max(length, 1e-12)))) + 0.0
 
 
 @dataclass(frozen=True)

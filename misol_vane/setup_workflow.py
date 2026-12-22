@@ -26,7 +26,6 @@ from .cli_config import (
 )
 from .vane import (
     CARDINAL_HEADINGS,
-    DEFAULT_PULLUP_OHMS,
     CalibrationError,
     DirectionTable,
     MarkEvidence,
@@ -505,7 +504,7 @@ def check_setup_connection(
     reading = make_vane(args, adc).read()
     if reading.fault:
         err.write(
-            f"Connection check failed: ADS1115 A{args.channel} reports a {reading.fault} "
+            f"Connection check failed: ADS1115 A{args.channel} reports {'an' if reading.fault == 'open' else 'a'} {reading.fault} "
             f"fault (ratio {reading.ratio:.4f}). Check the vane wiring before calibration.\n"
         )
         return False
@@ -557,7 +556,16 @@ def cmd_calibrate(
                 ).strip().lower()
                 if answer != "keep":
                     continue
-            captures.setdefault(heading, []).append(ratios)
+            windows = captures.setdefault(heading, [])
+            # A recording with no faults supersedes the faulty samples of earlier ones at this
+            # mark. Their good samples still count towards the rotation.
+            if all(vane.table.match(ratio)[1] is None for ratio in ratios):
+                windows[:] = [
+                    [ratio for ratio in window if vane.table.match(ratio)[1] is None]
+                    for window in windows
+                ]
+                windows[:] = [window for window in windows if window]
+            windows.append(ratios)
             last_capture[:] = [(heading, mid)]
             return
 
@@ -569,7 +577,7 @@ def cmd_calibrate(
             if not any(len(windows) > 1 for windows in captures.values()):
                 raise
             raise CalibrationError(
-                [*error.problems, "All captured windows are checked for faults. "
+                [*error.problems, "Faults stay recorded until the mark is redone without any. "
                  "Fault thresholds depend on the provisional table; a wrong position "
                  "can also cause an earlier reading to appear faulty. Recheck the "
                  "indicated position and wiring, then retry; restart if a wiring fault persists."],
@@ -764,15 +772,26 @@ def cmd_setup(
 
 def _select_setup_pullup(args: argparse.Namespace, out, input_fn: Callable[[str], str]) -> None:
     out.write("\nSelect the pull-up resistor fitted to the vane input:\n")
+    # --pullup, when given, is what pressing Enter selects.
+    preferred = pullup_ohms(args)
     for number, ohms in enumerate(PULLUP_CHOICES_OHMS, 1):
-        default = " (default)" if ohms == DEFAULT_PULLUP_OHMS else ""
+        default = " (default)" if ohms == preferred else ""
         out.write(f"  {number}. {ohms / 1000:g} kOhm{default}\n")
     custom_choice = len(PULLUP_CHOICES_OHMS) + 1
-    out.write(f"  {custom_choice}. Custom value\n")
+    if preferred in PULLUP_CHOICES_OHMS:
+        default_choice = PULLUP_CHOICES_OHMS.index(preferred) + 1
+        out.write(f"  {custom_choice}. Custom value\n")
+    else:
+        default_choice = custom_choice
+        out.write(f"  {custom_choice}. Custom value (default {preferred / 1000:g} kOhm)\n")
     while True:
-        selection = input_fn("Pull-up resistor number [2]: ").strip()
+        selection = input_fn(f"Pull-up resistor number [{default_choice}]: ").strip()
         if not selection:
-            choice = 2
+            if default_choice == custom_choice:
+                args.pullup = preferred
+                out.write(f"Using pull-up {preferred / 1000:g} kOhm in calibration calculations.\n")
+                break
+            choice = default_choice
         else:
             try:
                 choice = int(selection)

@@ -649,8 +649,8 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
     supply-sense jumper with a supply that differs from `--supply-voltage`, can
     move every ratio beyond 0.008, so nothing matches. Setup then says so and
     suggests checking those.
-  - A short or open reading in any captured window always stops setup. Noise
-    does not.
+  - A short or open reading stops setup until that mark is redone with no
+    faults. Noise does not.
   - A vane that is not the published type will not agree on a rotation. When at
     least 4 of the 8 marks match no published position, the redo prompt also
     offers `measured`: the table is built from the 8 measured medians, and each
