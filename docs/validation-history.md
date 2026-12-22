@@ -105,7 +105,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 
 1. **Board and driver.** Compare the board with the schematic: the regulator,
    R5–R8 marked 300 Ω (code `301` or `3000`), and any LED. Measure its supply
-   current at idle (see [Power consumption](#power-consumption)). Then tie A0 to
+   current at idle (see [Power consumption](hardware.md#power-consumption)). Then tie A0 to
    GND, then to the `+` pin, then to the middle of two equal resistors (for
    example 4.7 kΩ + 4.7 kΩ) across `+`/GND. Compare
    `misol-vane read --json --count 5` with a multimeter on the A0 signal pin.
@@ -128,7 +128,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Resistance table for Argent 80422 / SparkFun SEN-15901 | Datasheets; `test_nominal_table_matches_argent_published_voltages` | Published |
 | MISOL WH-SP-WD uses the same resistances | [bench resistance sweep](hardware.md#bench-resistance-sweep) | Best clockwise sweep: 7 of 8 readings within 0.7 % of expected values with a 90° offset; heading map provisional |
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
-| DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](hardware.md#hardware-validation) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
+| DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](#earlier-read-path-and-installer-tests-16-19-december-2026) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
 | Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
 | v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised in that run (see the 22 Dec end-to-end row) |
 | v0.1.0 installed-state `--setup` fast path launches on Pi 3B+ | 19 Dec 2026 immediate second installer invocation; answered `n` at first setup question | **Prompt launch confirmed:** no apt/fetch/pip work before prompt; calibration flow exercised in the later end-to-end run |
@@ -143,7 +143,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Driver register protocol | TI datasheet; `tests/test_ads1115.py` (simulated bus) | Tested in simulation only |
 | Calibration rotation estimate, redo of poor marks, separation and fault checks | `tests/test_vane.py`, `tests/test_rotation_estimate.py`, `tests/test_evidence.py`; [end-to-end run](#end-to-end-guided-setup-22-december-2026) | Tested; run once on a Pi |
 | Calibration detects a mislabelled position | — | **Not possible with ratio checks; verify headings by hand** |
-| Python package on Python 3.11 / 3.13 | CI (x86-64 runners); [installed-package Pi run](#hardware-validation) | Versions tested in CI; v0.1.0 installed-package reads and v0.2 guided setup tested on a Pi 3B+ |
+| Python package on Python 3.11 / 3.13 | CI (x86-64 runners); [installed-package Pi run](#earlier-read-path-and-installer-tests-16-19-december-2026) | Versions tested in CI; v0.1.0 installed-package reads and v0.2 guided setup tested on a Pi 3B+ |
 | Anemometer on RJ11 pins 2 and 3 | Argent datasheet (full kit's shared cable) | Published; not applicable to a standalone vane cable |
 | Standalone MISOL vane's RJ11 pinout | [bench resistance sweep](hardware.md#bench-resistance-sweep) | **Measured on one unit:** black–green varies with rotation; the other five pairs showed no continuity |
 | 100 nF capacitor helps on long cables | — | Untested; cutoff about 330 Hz, so it does not filter 50/60 Hz |
