@@ -620,8 +620,9 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
     some do not, it offers the same redo before installing (`n` installs
     without it). Only the poor marks are ever remeasured, and each redo's
     samples are added to that mark's earlier samples; the other marks are
-    untouched. Captures are weighted equally, so an earlier bad capture needs a
-    good one with more readings, or two good ones, to outvote it.
+    untouched. Captures are weighted by their readings, and an exact tie goes
+    to the newest capture, so a redo with at least as many readings as an
+    earlier bad capture wins; a smaller redo needs a second one.
   - **Evidence persists across runs.** After a setup run that does not finish,
     the per-mark counts of implied rotations are saved as
     `setup-evidence.json` beside `--output` (keyed on bus, address, channel,

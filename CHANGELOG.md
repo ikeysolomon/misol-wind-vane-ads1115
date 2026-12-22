@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.4
+
+- Setup now catches an unmoved vane. If a capture matches the previous mark's
+  reading (two marks 45° apart can never read the same), it asks you to move
+  the vane and record again, or `keep` to keep the reading. Fault readings are
+  not checked this way.
+- A redo now wins an exact tie against an earlier bad capture, so redoing a
+  poor mark with as many readings is enough. Setup evidence stores the newest
+  capture's counts (`latest`) for this; files without it still load.
+- The hardware-report issue template now asks for the setup output,
+  `misol-vane diagnose`, the vane model and how the marks were set.
+
 ## 0.2.3
 
 - Evidence from earlier `setup` runs is keyed on the assumed `--supply-voltage`

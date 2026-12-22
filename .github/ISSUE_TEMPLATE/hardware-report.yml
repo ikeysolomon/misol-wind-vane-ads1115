@@ -36,18 +36,49 @@ body:
       placeholder: "Bus 1, 0x48, 4.7 kOhm, A1 supply sensing"
     validations:
       required: true
+  - type: input
+    id: vane
+    attributes:
+      label: Wind vane make and model
+      placeholder: MISOL MS-WH-SP-WD (standalone, RJ11)
+    validations:
+      required: true
+  - type: textarea
+    id: setup_log
+    attributes:
+      label: Setup output
+      description: >-
+        Paste the terminal output of `misol-vane setup`, from the version line to "Setup complete"
+        (or to where it stopped). Include the per-mark table, the Rotation and Confidence lines
+        and any redo prompts. If setup was not run, say which command you used instead.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: diagnose
+    attributes:
+      label: Diagnose output
+      description: Output of `misol-vane diagnose`. It shows versions, I2C addresses, per-channel voltages and the saved calibration details.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: marks
+    attributes:
+      label: How the marks were set and what you checked afterwards
+      description: >-
+        How you found each direction (compass, phone, chalk marks), whether the vane was moved between
+        marks, and what `misol-vane read` showed when you turned it to a few known directions.
+    validations:
+      required: true
   - type: textarea
     id: calibration
     attributes:
-      label: Calibration and observations
-      description: Include calibration mode, voltages, expected headings and any incorrect readings.
-    validations:
-      required: true
+      label: Anything else you observed
+      description: Voltages, expected headings, incorrect readings, or retries.
   - type: textarea
     id: readings
     attributes:
-      label: JSON readings
+      label: JSON readings (optional)
       description: Output of `misol-vane read --json --count 20`
       render: json
-    validations:
-      required: true

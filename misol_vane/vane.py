@@ -503,13 +503,15 @@ class MarkEvidence:
     Each sample that lands on a published position names a rotation: that
     position's heading minus the mark's heading. Samples that match nothing, or
     read as a short or open fault, are counted separately. Evidence adds up
-    across captures and across runs.
+    across captures and across runs. ``latest`` keeps the newest capture's
+    counts so an exact tie goes to the more recent reading.
     """
 
     heading: float
     counts: tuple[tuple[float, int], ...] = ()
     unmatched: int = 0
     faults: tuple[tuple[str, int], ...] = ()
+    latest: tuple[tuple[float, int], ...] = ()
 
     @property
     def matched(self) -> int:
@@ -520,6 +522,7 @@ class MarkEvidence:
         return self.matched + self.unmatched + sum(count for _, count in self.faults)
 
     def merged(self, other: "MarkEvidence") -> "MarkEvidence":
+        """Add ``other``, a newer capture, to this evidence."""
         counts = dict(self.counts)
         for rotation, count in other.counts:
             counts[rotation] = counts.get(rotation, 0) + count
@@ -528,7 +531,7 @@ class MarkEvidence:
             faults[kind] = faults.get(kind, 0) + count
         return MarkEvidence(
             self.heading, tuple(sorted(counts.items())), self.unmatched + other.unmatched,
-            tuple(sorted(faults.items())),
+            tuple(sorted(faults.items())), other.latest,
         )
 
     def to_dict(self) -> dict:
@@ -536,6 +539,7 @@ class MarkEvidence:
             "counts": {f"{rotation:g}": count for rotation, count in self.counts},
             "unmatched": self.unmatched,
             "faults": dict(self.faults),
+            "latest": {f"{rotation:g}": count for rotation, count in self.latest},
         }
 
     @classmethod
@@ -549,16 +553,21 @@ class MarkEvidence:
                 raise ValueError(f"evidence counts must be whole numbers, not {value!r}")
             return value
 
-        counts = data.get("counts", {})
+        def rotations(items: object) -> tuple[tuple[float, int], ...]:
+            if not isinstance(items, dict):
+                raise ValueError("evidence counts and faults must be objects")
+            return tuple(sorted((finite_number(float(k), "rotation") % 360.0, count(v))
+                                for k, v in items.items()))
+
         faults = data.get("faults", {})
-        if not isinstance(counts, dict) or not isinstance(faults, dict):
+        if not isinstance(faults, dict):
             raise ValueError("evidence counts and faults must be objects")
         return cls(
             heading,
-            tuple(sorted((finite_number(float(k), "rotation") % 360.0, count(v))
-                         for k, v in counts.items())),
+            rotations(data.get("counts", {})),
             count(data.get("unmatched", 0)),
             tuple(sorted((str(k), count(v)) for k, v in faults.items())),
+            rotations(data.get("latest", {})),
         )
 
 
@@ -585,7 +594,8 @@ def mark_evidence(
             counts[rotation] = counts.get(rotation, 0) + 1
         else:
             unmatched += 1
-    return MarkEvidence(heading, tuple(sorted(counts.items())), unmatched, tuple(sorted(faults.items())))
+    sorted_counts = tuple(sorted(counts.items()))
+    return MarkEvidence(heading, sorted_counts, unmatched, tuple(sorted(faults.items())), sorted_counts)
 
 
 def _mark_centre(evidence: MarkEvidence) -> float | None:
@@ -593,17 +603,20 @@ def _mark_centre(evidence: MarkEvidence) -> float | None:
 
     A pointer resting on the boundary between two positions flips between
     them, so the share of samples on each side places the mark between steps.
-    Samples more than one step from that cluster are treated as outliers.
+    Samples more than one step from that cluster are treated as outliers. An
+    exact tie goes to the cluster the newest capture favours, so a redo with as
+    many readings as an earlier bad capture is enough to win.
     """
     counts = dict(evidence.counts)
     if not counts or evidence.matched * 2 < evidence.total:
         return None
+    latest = dict(evidence.latest)
 
-    def weight(rotation: float) -> int:
-        return sum(c for k, c in counts.items()
+    def weight(rotation: float, source: dict[float, int] = counts) -> int:
+        return sum(c for k, c in source.items()
                    if _angle_difference(k, rotation) <= AGREEMENT_WINDOW_DEG + _WINDOW_EPSILON)
 
-    best = max(sorted(counts), key=lambda rotation: (weight(rotation), -rotation))
+    best = max(sorted(counts), key=lambda rotation: (weight(rotation), weight(rotation, latest), -rotation))
     included = {k: c for k, c in counts.items()
                 if _angle_difference(k, best) <= AGREEMENT_WINDOW_DEG + _WINDOW_EPSILON}
     return _circular_mean(list(included), [float(c) for c in included.values()])

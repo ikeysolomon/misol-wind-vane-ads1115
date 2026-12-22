@@ -853,6 +853,8 @@ def _measured_marks_setup(tmp_path, ratio_for, answers):
         if "Redo the poor marks" in prompt:
             prompts.append(prompt)
             return next(choices)
+        if "matches the previous mark" in prompt:
+            return "keep"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         measured.append(heading)
         return ""
@@ -1090,6 +1092,8 @@ def test_setup_installs_when_a_few_marks_disagree_and_the_user_declines_a_redo(t
             return "N"
         if "Redo just those" in prompt:
             return "n"
+        if "matches the previous mark" in prompt:
+            return "keep"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         measured.append(heading)
         return ""
@@ -1155,8 +1159,8 @@ def test_setup_redoes_only_the_poor_marks_when_the_vote_is_split(tmp_path):
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
     assert result == 0
-    # An earlier bad capture keeps counting, so one good retry ties with it and a second settles it.
-    assert measured == list(CARDINAL_HEADINGS) + sorted(wrong) * 2
+    # An earlier bad capture keeps counting, but a redo with as many readings wins the tie.
+    assert measured == list(CARDINAL_HEADINGS) + sorted(wrong)
     assert "Only 5 of 8 marks agree" in out.getvalue()
     assert "Marks to redo: NE (45), SE (135), SW (225)" in out.getvalue()
     assert "8 of 8 marks agree" in out.getvalue()

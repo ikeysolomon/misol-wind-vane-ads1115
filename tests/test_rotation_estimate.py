@@ -195,3 +195,34 @@ def test_table_from_measured_marks_infers_in_between_positions_in_parallel():
         assert entries[heading] == pytest.approx(ratio)
         neighbour = ratios[(heading + 45.0) % 360.0]
         assert entries[heading + 22.5] == pytest.approx(between_ratio(ratio, neighbour))
+
+
+def test_an_exact_tie_goes_to_the_newest_capture():
+    # NE read 90 degrees wrong, then right, with equally many readings each time.
+    wrong = mark_evidence(45.0, [published(45.0 + 180.0)] * 40)
+    right = mark_evidence(45.0, [published(45.0 + 270.0)] * 40)
+    others = [mark_evidence(h, samples_for(h, 270.0)) for h in CARDINAL_HEADINGS if h != 45.0]
+
+    def centre(item):
+        marks = rotation_estimate([item, *others]).marks
+        return next(m.centre for m in marks if m.heading == 45.0)
+
+    assert centre(wrong.merged(right)) == pytest.approx(270.0)
+    assert centre(right.merged(wrong)) == pytest.approx(180.0)
+    # More readings still beat recency.
+    bigger_wrong = mark_evidence(45.0, [published(45.0 + 180.0)] * 60)
+    assert centre(bigger_wrong.merged(right)) == pytest.approx(180.0)
+
+
+def test_evidence_round_trips_the_newest_capture_and_loads_files_without_it():
+    item = mark_evidence(45.0, [published(45.0 + 180.0)] * 5).merged(
+        mark_evidence(45.0, [published(45.0 + 270.0)] * 3)
+    )
+    restored = MarkEvidence.from_dict(45.0, item.to_dict())
+    assert restored == item and dict(restored.latest) == {270.0: 3}
+    older = item.to_dict()
+    del older["latest"]
+    assert MarkEvidence.from_dict(45.0, older).latest == ()
+    older["latest"] = {"270": -1}
+    with pytest.raises(ValueError):
+        MarkEvidence.from_dict(45.0, older)

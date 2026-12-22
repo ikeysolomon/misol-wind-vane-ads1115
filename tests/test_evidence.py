@@ -249,6 +249,61 @@ def test_declining_to_redo_poor_marks_stops_without_writing(tmp_path):
     assert "Calibration cancelled" in text
 
 
+def run_with_a_vane_left_on_the_previous_mark(tmp_path, answer_to_guard):
+    """NE is first read with the pointer still on N's position, as when it was not moved."""
+    heading = 0.0
+    prompts = []
+    moved = False
+    output = tmp_path / "calibration.json"
+
+    def answer(prompt):
+        nonlocal heading, moved
+        if "connected" in prompt:
+            return "yes"
+        if "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Redo just those" in prompt:
+            return "n"
+        if "matches the previous mark" in prompt:
+            prompts.append(prompt)
+            moved = answer_to_guard != "keep"
+            return answer_to_guard
+        heading = next(h for h, _ in NOMINAL_RESISTANCES if f"({h:g} deg)" in prompt)
+        return ""
+
+    def voltage():
+        actual = 0.0 if heading == 45.0 and not moved else heading
+        return vane_voltage((actual + 270.0) % 360)
+
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=io.StringIO(), err=io.StringIO(),
+    )
+    return result, output, prompts
+
+
+def test_a_reading_equal_to_the_previous_mark_asks_for_the_vane_to_be_moved(tmp_path):
+    result, output, prompts = run_with_a_vane_left_on_the_previous_mark(tmp_path, "")
+    assert result == 0
+    assert len(prompts) == 1 and "previous mark, N:" in prompts[0]
+    metadata = json.loads(output.read_text())["metadata"]
+    # The unmoved capture was discarded, so NE has one capture and all marks agree.
+    assert metadata["samples_recorded_by_heading"]["45"] == 3
+    assert metadata["rotation_estimate"]["agreeing_marks"] == 8
+
+
+def test_keeping_a_reading_the_guard_questioned_records_it(tmp_path):
+    result, output, prompts = run_with_a_vane_left_on_the_previous_mark(tmp_path, "keep")
+    assert result == 0 and len(prompts) == 1
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["rotation_estimate"]["agreeing_marks"] == 7
+
+
 def test_when_enough_marks_agree_the_dissenters_can_be_redone_or_left(tmp_path):
     measured = []
     result, output, text = setup(tmp_path, 3, wrong=(45.0,), dissenters="", fix_on_redo=True, measured=measured)

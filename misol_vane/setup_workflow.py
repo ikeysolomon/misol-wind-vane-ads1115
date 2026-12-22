@@ -318,6 +318,8 @@ def _offer_redo_of_dissenters(vote: RotationEstimate, out, input_fn: Callable[[s
 _WORDS = {"N": "north", "E": "east", "S": "south", "W": "west"}
 VERIFICATION_HEADINGS = (0.0, 180.0, 90.0, 270.0, 45.0, 315.0, 135.0, 225.0)
 CALIBRATION_SUPPLY_RETRIES = 2
+# Two marks 45 degrees apart can't give the same reading, and ratio noise is about 0.001.
+SAME_READING_TOLERANCE = 0.003
 
 
 def _direction_name(heading: float) -> str:
@@ -533,17 +535,31 @@ def cmd_calibrate(
     out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples))
     out.flush()
     captures: dict[float, list[list[float]]] = {}
+    last_capture: list[tuple[float, float]] = []
 
     def measure(heading: float) -> None:
-        input_fn(f"Point the vane into wind from the {_direction_name(heading)} ({heading:g} deg). "
-            "Keep it steady and press Enter: ")
-        ratios = _sample_ratios(vane, args.samples, out, sleep)
-        mid = median(ratios)
-        _, fault = vane.table.match(mid)
-        note = f"  ({fault} fault)" if fault else ""
-        out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
-        out.write(f"  Sample range: {min(ratios):.4f} to {max(ratios):.4f}.\n")
-        captures.setdefault(heading, []).append(ratios)
+        while True:
+            input_fn(f"Point the vane into wind from the {_direction_name(heading)} ({heading:g} deg). "
+                "Keep it steady and press Enter: ")
+            ratios = _sample_ratios(vane, args.samples, out, sleep)
+            mid = median(ratios)
+            _, fault = vane.table.match(mid)
+            note = f"  ({fault} fault)" if fault else ""
+            out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
+            out.write(f"  Sample range: {min(ratios):.4f} to {max(ratios):.4f}.\n")
+            # Marks 45 degrees apart sit on different switch positions, so an equal reading means no move.
+            if (last_capture and not fault and last_capture[0][0] != heading
+                    and abs(mid - last_capture[0][1]) <= SAME_READING_TOLERANCE):
+                answer = input_fn(
+                    f"  This reading matches the previous mark, {compass_point(last_capture[0][0])}: the vane "
+                    f"may not have moved. Move it to the {_direction_name(heading)} mark and press Enter "
+                    "to record again, or type 'keep' to keep this reading: "
+                ).strip().lower()
+                if answer != "keep":
+                    continue
+            captures.setdefault(heading, []).append(ratios)
+            last_capture[:] = [(heading, mid)]
+            return
 
     def check_capture_faults(table: DirectionTable) -> None:
         all_samples = [(heading, samples) for heading, windows in captures.items() for samples in windows]
@@ -590,9 +606,11 @@ def cmd_calibrate(
     while True:
         pooled = {}
         for heading in headings:
-            current = mark_evidence(
-                heading, [s for window in captures[heading] for s in window], pullup_ohms(args),
-            )
+            current: MarkEvidence | None = None
+            for window in captures[heading]:
+                item = mark_evidence(heading, window, pullup_ohms(args))
+                current = item if current is None else current.merged(item)
+            assert current is not None
             pooled[heading] = (
                 earlier_evidence[heading].merged(current) if heading in earlier_evidence else current
             )
