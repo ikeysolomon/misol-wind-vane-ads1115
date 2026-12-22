@@ -30,9 +30,16 @@ def vane_voltage(heading, supply=3.3):
     return supply * divider_ratio(dict(NOMINAL_RESISTANCES)[heading], DEFAULT_PULLUP_OHMS)
 
 
-def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup"):
-    """Run one setup attempt where the ``wrong`` marks sit 90 degrees away from where they should."""
+def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup", redo="cancel",
+          dissenters="n", fix_on_redo=False, measured=None):
+    """Run one setup attempt where the ``wrong`` marks sit 90 degrees away from where they should.
+
+    ``redo`` and ``dissenters`` answer the two redo prompts; ``fix_on_redo`` puts the wrong
+    marks right whenever they are redone. Every mark measured is appended to ``measured``.
+    """
     heading = 0.0
+    wrong = set(wrong)
+    measured = [] if measured is None else measured
     output = directory / "calibration.json"
     out = io.StringIO()
 
@@ -46,9 +53,16 @@ def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup"
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "N"
-        if "Positions to retry" in prompt:
-            return ""
+        if "Redo the poor marks" in prompt:
+            if fix_on_redo:
+                wrong.clear()
+            return redo
+        if "Redo just those" in prompt:
+            if fix_on_redo:
+                wrong.clear()
+            return dissenters
         heading = next(h for h, _ in NOMINAL_RESISTANCES if f"({h:g} deg)" in prompt)
+        measured.append(heading)
         return ""
 
     def voltage():
@@ -179,6 +193,37 @@ def test_the_calibrate_command_keeps_no_evidence(tmp_path):
     assert not evidence_file(tmp_path).exists()
 
 
-def test_all_positions_mode_keeps_no_evidence(tmp_path):
-    setup(tmp_path, 3, extra=["--all-positions"], install="no")
-    assert not evidence_file(tmp_path).exists()
+def test_redoing_only_the_poor_marks_adds_to_the_evidence_until_the_rotation_passes(tmp_path):
+    measured = []
+    result, output, text = setup(
+        tmp_path, 3, wrong=WRONG, redo="", fix_on_redo=True, measured=measured, install="yes",
+    )
+    assert result == 0 and output.exists()
+    assert measured[:8] == list(MARKS)
+    redone = measured[8:]
+    assert redone and set(redone) == set(WRONG)
+    assert "Marks to redo: NE (45), SE (135), SW (225)" in text
+    assert "8 of 8 marks agree" in text
+    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 270
+
+
+def test_declining_to_redo_poor_marks_stops_without_writing(tmp_path):
+    measured = []
+    result, output, text = setup(tmp_path, 3, wrong=WRONG, redo="cancel", measured=measured)
+    assert result == 1 and not output.exists()
+    assert measured == list(MARKS)
+    assert "Calibration cancelled" in text
+
+
+def test_when_enough_marks_agree_the_dissenters_can_be_redone_or_left(tmp_path):
+    measured = []
+    result, output, text = setup(tmp_path, 3, wrong=(45.0,), dissenters="", fix_on_redo=True, measured=measured)
+    assert result == 0
+    assert measured[8:] and set(measured[8:]) == {45.0}
+    assert "7 of 8 marks agree" in text
+
+    measured = []
+    result, output, text = setup(tmp_path, 3, wrong=(45.0,), dissenters="n", measured=measured, command="calibrate")
+    assert result == 0
+    assert measured == list(MARKS)
+    assert "7 of 8 marks agree" in text

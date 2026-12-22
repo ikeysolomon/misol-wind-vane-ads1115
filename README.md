@@ -57,11 +57,11 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.1.15** release:
+1. Download and review the installer for the current **v0.2.0** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.1.15/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.0/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -77,18 +77,16 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    `/dev/i2c-1` is unavailable. Add the `export` line to `~/.profile` for
    future shells.
 
-3. With the vane fixed in its installed orientation, start guided setup with
-   eight measured directions:
+3. With the vane fixed in its installed orientation, start guided setup:
 
    ```sh
-   misol-vane setup --bus 1 --eight-positions
+   misol-vane setup --bus 1
    ```
 
    Follow the prompts to select the ADC, pull-up and supply channel, then
    blow steadily **from** each requested compass direction, or gently hold
    the pointer facing that direction. Setup measures eight directions, taking
-   40 readings over five seconds at each; a severely unstable capture is
-   sampled once more before moving on.
+   40 readings over five seconds at each.
 
    Most MISOL, Argent 80422, SparkFun and Fine Offset vanes share one resistor
    ladder (the *published* table), so setup only has to find how far yours is
@@ -98,17 +96,22 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    installs the published table rotated by their average (to the nearest 0.5°,
    so it need not be a multiple of 22.5°). It prints each mark's rotation and
    whether it agrees, the estimate and its uncertainty, and asks you to
-   confirm. Marks are judged independently, so redoing one never changes
-   another's result. Add `--verify` to revisit the measured directions before
+   confirm. Add `--verify` to revisit the measured directions before
    installation.
 
-   **Evidence builds up across runs.** If setup does not pass, the samples are
-   kept (beside `--output`, as `setup-evidence.json`, for up to 7 days) and the
-   next `setup` run with the same ADC settings pools its new samples with them.
-   They are deleted once a calibration installs. Add `--fresh` to start over,
-   for example if you changed the marks. Earlier captures keep counting: a bad
-   capture needs two good ones to outvote it, so use `--fresh` if you know the
-   earlier marks were wrong.
+   **Poor marks are redone, and the new readings are added.** A mark that does
+   not agree with the rest is a poor match. Setup names those marks and offers
+   to redo just them; press Enter to redo them, or `n` to stop (or, when at
+   least 6 marks already agree, to install anyway). The marks that agreed are
+   kept, and each redo's readings are added to the earlier ones for that mark,
+   so the evidence only grows. Earlier captures keep counting: a bad capture
+   needs a good one with more readings, or two good ones, to outvote it.
+
+   **Evidence also builds up across runs.** If setup does not finish, the
+   samples are kept (beside `--output`, as `setup-evidence.json`, for up to 7
+   days) and the next `setup` run with the same ADC settings pools its new
+   samples with them. They are deleted once a calibration installs. Add
+   `--fresh` to start over, for example if you changed the marks.
 
    **Magnetic declination.** A compass points to magnetic north, which is
    about 11° east of true north in Brisbane. When the Pi's time zone
@@ -121,24 +124,17 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    to answer without a prompt. An explicit `--offset` on `read` overrides it.
    Without a recognisable time zone, setup says so and prints nothing else.
 
-   If fewer than 6 marks agree, setup names the marks to redo (`suggested`)
-   and keeps the others. A mark that matches no published position does not
-   count. If most marks match nothing, the vane is probably not the published
-   type (or the pull-up value or supply-sense jumper is wrong; check those
-   first). Setup then offers `measured`: it builds the table from your 8
-   measured marks and infers the other 8 as each pair of neighbouring switches
-   in parallel, which holds for any eight-switch vane whatever its resistor
-   values. Those 8 positions are inferred, not measured, so check a few headings
-   afterwards. To measure all 16 directions instead, use
-   `misol-vane setup --bus 1 --all-positions`. A short or open reading always
-   stops setup.
+   If most marks match no published position, the vane is probably not the
+   published type (or the pull-up value or supply-sense jumper is wrong; check
+   those first). Setup then also offers `measured`: it builds the table from
+   your 8 measured marks and infers the other 8 as each pair of neighbouring
+   switches in parallel, which holds for any eight-switch vane whatever its
+   resistor values. Those 8 positions are inferred, not measured, so check a
+   few headings afterwards. A short or open reading always stops setup.
 
    Passing does not prove the marks were placed correctly: a consistent error
    in all marks becomes part of the rotation. After setup, point the vane at a
    known mark and check `misol-vane read`.
-
-   Enter `all` at the retry prompt to measure the remaining eight directions
-   without restarting; these are then checked as measured values.
 
    One way to keep direction references visible is to mark the compass points
    in chalk around the vane, as shown below. Establish north with a compass

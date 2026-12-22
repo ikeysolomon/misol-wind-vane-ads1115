@@ -372,34 +372,17 @@ class WindVane:
 # of the nominal closest gap (ENE/E, 0.0161). A vane whose closest pair has
 # shrunk below that is suspect even when the samples look quiet.
 DEFAULT_MIN_SEPARATION = 0.007
-# Retained samples must sit within this fraction of the gap from their median.
-# Half the gap is the decision boundary, so 0.25 leaves a 2x margin.
-NOISE_FRACTION = 0.25
-# The short and open thresholds are themselves the decision boundaries, so
-# half the distance to them is the same 2x margin.
-OUTER_FRACTION = 0.5
-# The noise checks compare each position's spread with its gaps; one sample
-# has no spread, so it would pass them whatever the real noise.
-MIN_CALIBRATION_SAMPLES = 2
 DEFAULT_CALIBRATION_SAMPLES = 40
-
-
-def calibration_transient_budget(samples: int) -> int:
-    """Maximum samples excluded from noise bounds, at most 37.5 percent."""
-    return samples * 3 // 8 if samples >= 20 else 0
+MIN_CALIBRATION_SAMPLES = 3
 
 
 class CalibrationError(ValueError):
     """Calibration rejection containing one or more explanatory problems."""
 
-    def __init__(
-        self, problems: Sequence[str], headings: Iterable[float] = (),
-        separation_pairs: Sequence[tuple[float, float]] = (),
-    ) -> None:
+    def __init__(self, problems: Sequence[str], headings: Iterable[float] = ()) -> None:
         super().__init__("; ".join(problems))
         self.problems = list(problems)
         self.headings = set(headings)
-        self.separation_pairs = list(separation_pairs)
 
 
 def median(values: Sequence[float]) -> float:
@@ -413,54 +396,16 @@ def median(values: Sequence[float]) -> float:
     return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
-def calibrated_table(
-    measurements: Sequence[tuple[float, Sequence[float]]],
-    min_separation: float = DEFAULT_MIN_SEPARATION,
-) -> DirectionTable:
-    """Build a table from ``(heading_deg, [ratios...])`` captured at each position.
-
-    Raises :class:`CalibrationError` when two neighbouring positions are closer
-    than ``min_separation`` in ratio, when retained samples stray more than
-    a quarter of the gap towards a neighbour, or when the lowest or highest
-    position's samples stray more than half way towards the short or open
-    threshold. Up to 37.5% of each position's samples, furthest from its median,
-    are excluded from noise bounds; all samples remain in the median and any
-    short or open fault rejects the table. A mislabelled position can still pass.
-
-    Raises :class:`ValueError` when ``min_separation`` isn't a finite positive
-    number or a position has fewer than ``MIN_CALIBRATION_SAMPLES`` samples,
-    since either would silently disable a check.
-    """
-    min_separation = finite_number(min_separation, "min_separation", positive=True)
-    positions = _summarise(measurements)
-    _check_measured_separation(positions, min_separation)
-    table = DirectionTable((h, m) for h, m, _, _ in positions)
-    check_calibration_faults(measurements, table)
-    _check_positions(positions, table, min_separation)
-    return table
-
-
-# (heading, median, lowest sample, highest sample)
-_Position = tuple[float, float, float, float]
-
-
-def _summarise(measurements: Sequence[tuple[float, Sequence[float]]]) -> list[_Position]:
+def _medians(measurements: Sequence[tuple[float, Sequence[float]]]) -> list[tuple[float, float]]:
     positions = []
     for heading, ratios in measurements:
         heading = finite_number(heading, "heading_deg")
-        if len(ratios) < MIN_CALIBRATION_SAMPLES:
-            raise ValueError(
-                f"{heading} degrees has {len(ratios)} sample(s); at least "
-                f"{MIN_CALIBRATION_SAMPLES} are needed to measure noise")
-        # One NaN would make sorted(), min() and max() quietly wrong.
+        if not ratios:
+            raise ValueError(f"{heading:g} degrees has no samples")
+        # One NaN would make sorted() quietly wrong.
         ratios = [finite_number(r, f"sample at {heading:g} degrees") for r in ratios]
-        mid = median(ratios)
-        retained = sorted(ratios, key=lambda value: abs(value - mid))[
-            :len(ratios) - calibration_transient_budget(len(ratios))
-        ]
-        positions.append((heading, mid, min(retained), max(retained)))
+        positions.append((heading, median(ratios)))
     return positions
-
 
 def check_calibration_faults(
     measurements: Sequence[tuple[float, Sequence[float]]], table: DirectionTable,
@@ -485,305 +430,37 @@ def check_calibration_faults(
         raise CalibrationError(problems, headings)
 
 
-def _check_measured_separation(positions: list[_Position], min_separation: float) -> None:
+def _check_measured_separation(positions: list[tuple[float, float]], min_separation: float) -> None:
     ordered = sorted(positions, key=lambda p: p[1])
     problems = []
     headings: set[float] = set()
-    pairs = []
-    for (h_lo, m_lo, _, _), (h_hi, m_hi, _, _) in zip(ordered, ordered[1:]):
+    for (h_lo, m_lo), (h_hi, m_hi) in zip(ordered, ordered[1:]):
         gap = m_hi - m_lo
         if gap < min_separation:
             pair = f"{compass_point(h_lo)} ({h_lo:g}) and {compass_point(h_hi)} ({h_hi:g})"
             problems.append(f"{pair} are only {gap:.4f} apart (minimum {min_separation:g})")
             headings.update((h_lo, h_hi))
-            pairs.append((h_lo, h_hi))
     if problems:
-        raise CalibrationError(problems, headings, pairs)
-
-
-def _check_positions(
-    positions: list[_Position], table: DirectionTable, min_separation: float,
-    noise_sources: dict[float, tuple[dict[float, float], dict[float, float]]] | None = None,
-) -> None:
-    positions = sorted(positions, key=lambda p: p[1])
-    problems = []
-    affected: set[float] = set()
-
-    def add_source(heading: float, high: bool, limit: float) -> None:
-        if noise_sources is None or heading not in noise_sources:
-            affected.add(heading)
-            return
-        contributions = noise_sources[heading][int(high)]
-        sufficient = {source for source, drift in contributions.items() if drift > limit}
-        affected.update(sufficient or {source for source, drift in contributions.items() if drift > 1e-12})
-
-    for (h_lo, m_lo, _, max_lo), (h_hi, m_hi, min_hi, _) in zip(positions, positions[1:]):
-        gap = m_hi - m_lo
-        pair = f"{compass_point(h_lo)} ({h_lo:g}) and {compass_point(h_hi)} ({h_hi:g})"
-        if gap < min_separation:
-            problems.append(f"{pair} are only {gap:.4f} apart (minimum {min_separation:g})")
-            affected.update((h_lo, h_hi))
-            continue
-        drift = max(max_lo - m_lo, m_hi - min_hi)
-        if drift > NOISE_FRACTION * gap:
-            problems.append(
-                f"{pair}: samples stray {drift:.4f} towards each other, "
-                f"more than {NOISE_FRACTION:g} of their {gap:.4f} gap"
-            )
-            if max_lo - m_lo > NOISE_FRACTION * gap:
-                add_source(h_lo, True, NOISE_FRACTION * gap)
-            if m_hi - min_hi > NOISE_FRACTION * gap:
-                add_source(h_hi, False, NOISE_FRACTION * gap)
-
-    # The fault thresholds come from the table itself, so the outermost
-    # positions need the same 2x margin towards short and open.
-    h_lo, m_lo, min_lo, _ = positions[0]
-    room = m_lo - table.short_threshold
-    if m_lo - min_lo > OUTER_FRACTION * room:
-        add_source(h_lo, False, OUTER_FRACTION * room)
-        problems.append(
-            f"{compass_point(h_lo)} ({h_lo:g}): lowest sample {min_lo:.4f} is more than half way "
-            f"to the short threshold {table.short_threshold:.4f}"
-        )
-    h_hi, m_hi, _, max_hi = positions[-1]
-    room = table.open_threshold - m_hi
-    if max_hi - m_hi > OUTER_FRACTION * room:
-        add_source(h_hi, True, OUTER_FRACTION * room)
-        problems.append(
-            f"{compass_point(h_hi)} ({h_hi:g}): highest sample {max_hi:.4f} is more than half way "
-            f"to the open threshold {table.open_threshold:.4f}"
-        )
-    if problems:
-        raise CalibrationError(problems, affected)
-
-
-def check_calibration_capture_noise(
-    measurements: Sequence[tuple[float, Sequence[float]]],
-    table: DirectionTable,
-    min_separation: float,
-) -> None:
-    """Check individual capture bounds against an already validated table."""
-    bounds = {heading: (low, high) for heading, _, low, high in _summarise(measurements)}
-    if not set(bounds).issubset(dict(table.entries)):
-        raise ValueError("capture contains a heading absent from the calibration table")
-    positions = [
-        (heading, ratio, *bounds.get(heading, (ratio, ratio)))
-        for heading, ratio in table.entries
-    ]
-    _check_positions(positions, table, min_separation)
+        raise CalibrationError(problems, headings)
 
 
 CARDINAL_HEADINGS: tuple[float, ...] = tuple(45.0 * i for i in range(8))
-# Eight-mark inference assumes the readings are individual-switch positions.
-# Reject a poor nominal fit rather than treating intermediate positions as marks.
-MAX_CARDINAL_FIT_RMS = 0.05
 
 
-def between_ratio(ratio_a: float, ratio_b: float, gain: float = 1.0) -> float:
+def between_ratio(ratio_a: float, ratio_b: float) -> float:
     """Ratio at the position between two neighbouring marks.
 
     There the magnet closes both marks' switches, so their resistances are in
-    parallel. With ``ratio = gain * R / (R + pull-up)`` that gives
-    ``1/ratio = 1/ratio_a + 1/ratio_b - 1/gain``, whatever the pull-up value.
-    ``gain`` is the measured ratio's scale error, 1 when the supply is exact.
+    parallel. With ``ratio = R / (R + pull-up)`` that gives
+    ``1/ratio = 1/ratio_a + 1/ratio_b - 1``, whatever the pull-up value.
     """
     if not (ratio_a > 0.0 and ratio_b > 0.0):
         raise ValueError(f"ratios {ratio_a:.4f} and {ratio_b:.4f} include a short")
-    inverse = 1.0 / ratio_a + 1.0 / ratio_b - 1.0 / gain
+    inverse = 1.0 / ratio_a + 1.0 / ratio_b - 1.0
     if not inverse > 1.0:
         raise ValueError(
             f"ratios {ratio_a:.4f} and {ratio_b:.4f} can't be two switches in parallel")
     return 1.0 / inverse
-
-
-def fit_gain(
-    measured: Sequence[tuple[float, float]],
-    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
-) -> float:
-    """Estimate the ratio's scale error from ``(heading, ratio)`` at the eight main marks.
-
-    Fits ``ratio = gain / (1 + scale * pull-up / R)`` with ``R`` from the
-    nominal table. ``scale`` absorbs pull-up tolerance; ``gain`` captures an
-    assumed supply voltage that differs from the real one.
-    """
-    return _fit_gain_with_residual(measured, pullup_ohms, 0.0)[1]
-
-
-def _fit_gain_with_residual(
-    measured: Sequence[tuple[float, float]],
-    pullup_ohms: float,
-    rotation: float,
-) -> tuple[float, float]:
-    residual, gain, _ = _fit_nominal_model(measured, pullup_ohms, rotation)
-    return residual, gain
-
-
-def _fit_nominal_model(
-    measured: Sequence[tuple[float, float]],
-    pullup_ohms: float,
-    rotation: float,
-) -> tuple[float, float, float]:
-    nominal = dict(NOMINAL_RESISTANCES)
-    q = [pullup_ohms / nominal[(h + rotation) % 360.0] for h, _ in measured]
-    r = [ratio for _, ratio in measured]
-
-    def best(log_scale: float) -> tuple[float, float]:
-        g = [1.0 / (1.0 + math.exp(log_scale) * x) for x in q]
-        gain = sum(a * b for a, b in zip(r, g)) / sum(b * b for b in g)
-        return sum((a - gain * b) ** 2 for a, b in zip(r, g)), gain
-
-    low, high, steps = math.log(0.25), math.log(4.0), 400
-    step = (high - low) / steps
-    s = min((low + step * i for i in range(steps + 1)), key=lambda x: best(x)[0])
-    while step > 1e-9:
-        # Prefer the current point on a flat error curve so the step can shrink.
-        nearest = min((s, s - step, s + step), key=lambda x: best(x)[0])
-        if nearest == s:
-            step /= 2.0
-        s = nearest
-    residual, gain = best(s)
-    return residual, gain, math.exp(s)
-
-
-def _best_nominal_fit(
-    measured: Sequence[tuple[float, float]], pullup_ohms: float, rotations: Iterable[float],
-) -> tuple[float, float, float]:
-    rotation, (residual, gain) = min(
-        ((rotation, _fit_gain_with_residual(measured, pullup_ohms, rotation))
-         for rotation in rotations),
-        key=lambda candidate: candidate[1][0],
-    )
-    return rotation, math.sqrt(residual / len(measured)), gain
-
-
-def full_table_nominal_rotation(table: DirectionTable, pullup_ohms: float) -> float | None:
-    """Estimate a 22.5-degree nominal offset, or None for a poor or ambiguous fit."""
-    pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
-    expected = {heading for heading, _ in NOMINAL_RESISTANCES}
-    if {heading for heading, _ in table.entries} != expected:
-        raise ValueError("table must contain the 16 nominal headings")
-    fits = sorted(
-        (math.sqrt(residual / len(table.entries)), rotation)
-        for rotation in expected
-        for residual, _ in [_fit_gain_with_residual(table.entries, pullup_ohms, rotation)]
-    )
-    rms, rotation = fits[0]
-    span = max(ratio for _, ratio in table.entries) - min(ratio for _, ratio in table.entries)
-    if rms > min(MAX_CARDINAL_FIT_RMS, 0.05 * span) or fits[1][0] - rms < 0.02 * span:
-        return None
-    return rotation
-
-
-def cardinal_model_candidates(
-    measurements: Sequence[tuple[float, Sequence[float]]],
-    pullup_ohms: float,
-) -> list[tuple[float, float, float, float, float, float]]:
-    """Rank omitted marks by RMS, heading, rotation, gain, scale and rotation-fit gap."""
-    pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
-    positions = _summarise(measurements)
-    if sorted(h for h, _, _, _ in positions) != list(CARDINAL_HEADINGS):
-        raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
-    values = [(h, mid) for h, mid, _, _ in positions]
-    candidates = []
-    for omitted in CARDINAL_HEADINGS:
-        remaining = [(heading, ratio) for heading, ratio in values if heading != omitted]
-        fits = sorted(
-            (math.sqrt(residual / len(remaining)), rotation, gain, scale)
-            for rotation in CARDINAL_HEADINGS
-            for residual, gain, scale in [_fit_nominal_model(remaining, pullup_ohms, rotation)]
-        )
-        rms, rotation, gain, scale = fits[0]
-        candidates.append((rms, omitted, rotation, gain, scale, fits[1][0] - rms))
-    return sorted(candidates)
-
-
-def inferred_cardinal_candidate(
-    pullup_ohms: float,
-    candidates: list[tuple[float, float, float, float, float, float]],
-) -> tuple[float, float, float] | None:
-    """Propose one model replacement; the complete table must still be validated."""
-    if len(candidates) < 2:
-        return None
-    rms, heading, rotation, gain, scale, rotation_gap = candidates[0]
-    if (rms > 0.015 or candidates[1][0] - rms < 0.005
-            or candidates[1][0] < 2 * rms or rotation_gap < 0.01):
-        return None
-    resistance = dict(NOMINAL_RESISTANCES)[(heading + rotation) % 360.0]
-    ratio = gain / (1.0 + scale * pullup_ohms / resistance)
-    return heading, ratio, rotation
-
-
-def calibrated_table_from_cardinals(
-    measurements: Sequence[tuple[float, Sequence[float]]],
-    min_separation: float = DEFAULT_MIN_SEPARATION,
-    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
-) -> DirectionTable:
-    """Build a 16-position table from samples at N, NE, E, SE, S, SW, W and NW.
-
-    Each in-between position is inferred with :func:`between_ratio`, using a
-    gain fitted to the best of eight nominal rotations. Its noise bounds come
-    from its neighbours' retained samples. Every check in :func:`calibrated_table`
-    runs on all 16 positions. The inference assumes a vane wired like the
-    nominal one, with resistors within a few percent of their nominal values.
-    """
-    return calibrated_table_from_cardinals_with_rotation(
-        measurements, min_separation, pullup_ohms
-    )[0]
-
-
-def calibrated_table_from_cardinals_with_rotation(
-    measurements: Sequence[tuple[float, Sequence[float]]],
-    min_separation: float = DEFAULT_MIN_SEPARATION,
-    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
-) -> tuple[DirectionTable, float]:
-    """Return the inferred table and best-fit nominal electrical offset in degrees.
-
-    Add the offset to a measured heading to obtain its nominal electrical
-    heading. The offset is a fit, not a measured physical mounting angle.
-    The assumptions and validation match :func:`calibrated_table_from_cardinals`.
-    """
-    min_separation = finite_number(min_separation, "min_separation", positive=True)
-    pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
-    measured = _summarise(measurements)
-    headings = sorted(h % 360.0 for h, _, _, _ in measured)
-    if headings != list(CARDINAL_HEADINGS):
-        raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
-    for heading, mid, _, _ in measured:
-        if not 0.0 < mid < 1.0:
-            raise ValueError(f"ratios must be between 0 and 1, not {mid:.4f} at {heading:g} degrees")
-    _check_measured_separation(measured, min_separation)
-    median_measurements = [(h, m) for h, m, _, _ in measured]
-    rotation, fit_rms, gain = _best_nominal_fit(median_measurements, pullup_ohms, CARDINAL_HEADINGS)
-    if fit_rms > MAX_CARDINAL_FIT_RMS:
-        raise CalibrationError([
-            f"Eight-mark readings do not fit the nominal switch pattern "
-            f"(ratio RMS error {fit_rms:.4f}); remeasure suspect positions or use --all-positions"
-        ])
-    by_heading = {h % 360.0: p for h, *p in measured}
-    positions: list[_Position] = list(measured)
-    noise_sources: dict[float, tuple[dict[float, float], dict[float, float]]] = {}
-    for heading in CARDINAL_HEADINGS:
-        neighbour = (heading + 45.0) % 360.0
-        a, b = by_heading[heading], by_heading[neighbour]
-        try:
-            mid, low, high = (between_ratio(x, y, gain) for x, y in zip(a, b))
-            noise_sources[heading + 22.5] = (
-                {heading: mid - between_ratio(a[1], b[0], gain),
-                 neighbour: mid - between_ratio(a[0], b[1], gain)},
-                {heading: between_ratio(a[2], b[0], gain) - mid,
-                 neighbour: between_ratio(a[0], b[2], gain) - mid},
-            )
-        except ValueError as error:
-            raise CalibrationError(
-                [f"{compass_point(heading + 22.5)}: {error}"],
-                [heading, (heading + 45.0) % 360.0],
-            ) from None
-        positions.append((heading + 22.5, mid, low, high))
-    _check_measured_separation(positions, min_separation)
-    table = DirectionTable((h, m) for h, m, _, _ in positions)
-    check_calibration_faults(measurements, table)
-    _check_positions(positions, table, min_separation, noise_sources)
-    return table, rotation
 
 
 # A sample counts toward a mark's rotation only if it is this close to a
@@ -986,7 +663,7 @@ def rotation_estimate(
 
     Each mark's evidence is reduced to a rotation. The densest group of marks
     within one 22.5 degree step of each other agrees; at least
-    ``MIN_AGREEING_MARKS`` must. Their circular mean, rounded to a degree, is
+    ``MIN_AGREEING_MARKS`` must. Their circular mean, rounded to 0.5 degrees, is
     the rotation, with the marks' spread and the standard error of the mean.
     Marks are judged independently, so redoing one never changes another's.
     """
@@ -1042,7 +719,8 @@ def rotation_estimate(
             problems.append(
                 f"{', '.join(nothing)}: readings match no published position within "
                 f"{ROTATION_MATCH_TOLERANCE:g}. Check the mark, the pull-up value and the supply-sense "
-                "jumper (--supply-channel); use --all-positions if this vane isn't the published type."
+                "jumper (--supply-channel); if this vane isn't the published type, build the table "
+                "from the 8 marks instead."
             )
         return RotationEstimate(summaries, None, None, None, agreeing, None,
                                 tuple(problems), dissenting)
@@ -1069,15 +747,15 @@ def table_from_measured_marks(
     faults are checked; the in-between values are inferred, not measured.
     """
     min_separation = finite_number(min_separation, "min_separation", positive=True)
-    measured = _summarise(measurements)
-    if sorted(h % 360.0 for h, _, _, _ in measured) != list(CARDINAL_HEADINGS):
+    measured = _medians(measurements)
+    if sorted(h % 360.0 for h, _ in measured) != list(CARDINAL_HEADINGS):
         raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
-    for heading, mid, _, _ in measured:
+    for heading, mid in measured:
         if not 0.0 < mid < 1.0:
             raise ValueError(f"ratios must be between 0 and 1, not {mid:.4f} at {heading:g} degrees")
     _check_measured_separation(measured, min_separation)
-    by_heading = {h % 360.0: mid for h, mid, _, _ in measured}
-    positions: list[_Position] = list(measured)
+    by_heading = {h % 360.0: mid for h, mid in measured}
+    positions = list(measured)
     for heading in CARDINAL_HEADINGS:
         neighbour = (heading + 45.0) % 360.0
         try:
@@ -1086,8 +764,8 @@ def table_from_measured_marks(
             raise CalibrationError(
                 [f"{compass_point(heading + 22.5)}: {error}"], [heading, neighbour],
             ) from None
-        positions.append((heading + 22.5, mid, mid, mid))
+        positions.append((heading + 22.5, mid))
     _check_measured_separation(positions, min_separation)
-    table = DirectionTable((h, m) for h, m, _, _ in positions)
+    table = DirectionTable(positions)
     check_calibration_faults(measurements, table)
     return table

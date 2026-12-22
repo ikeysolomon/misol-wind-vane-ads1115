@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0
+
+- Setup now goes with the rotation estimate only, and poor marks are redone on
+  their own. A mark outside the agreeing group is offered for redo (Enter), and
+  the new readings are added to that mark's earlier readings; the other marks
+  are untouched. When at least 6 marks agree and some do not, the same redo is
+  offered before installing (`n` installs without it).
+- Removed the older calibration paths: `--all-positions` and `--eight-positions`
+  (eight marks is the only mode), the retry choices `all`, `infer`, `keep` and
+  individual marks, the noise-margin and nominal-fit checks, automatic
+  recapture, and the 16-position results table. The `measured` fallback for a
+  vane that is not the published type remains.
+- Removed the library functions `calibrated_table`,
+  `calibrated_table_from_cardinals` and
+  `calibrated_table_from_cardinals_with_rotation`, and their helpers.
+- `--samples` must now be at least 3 for both `calibrate` and `setup`.
+- Calibration metadata no longer includes `noise_transient_budget_per_position`,
+  `model_inferred_primary_headings_deg`, `samples_used_by_heading` or
+  `noise_transient_budgets_by_heading`. Older files still load.
+- A fault reading at a mark is labelled `(short fault)` or `(open fault)`.
+
 ## 0.1.15
 
 - Eight-position setup now estimates the rotation of the published table from

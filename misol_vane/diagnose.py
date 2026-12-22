@@ -22,7 +22,6 @@ PROVENANCE_KEYS = (
     "calibration_date",
     "positions_measured",
     "positions_inferred",
-    "model_inferred_primary_headings_deg",
     "nominal_electrical_offset_deg",
     "samples_per_position",
     "live_verification",

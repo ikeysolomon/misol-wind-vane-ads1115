@@ -26,23 +26,14 @@ from .cli_config import (
 )
 from .vane import (
     CARDINAL_HEADINGS,
-    DEFAULT_MIN_SEPARATION,
     DEFAULT_PULLUP_OHMS,
-    NOMINAL_RESISTANCES,
-    NOISE_FRACTION,
-    OUTER_FRACTION,
     CalibrationError,
     DirectionTable,
     MarkEvidence,
     RotationEstimate,
     WindVane,
-    calibration_transient_budget,
-    calibrated_table,
     compass_point,
-    check_calibration_capture_noise,
     check_calibration_faults,
-    divider_ratio,
-    full_table_nominal_rotation,
     mark_evidence,
     median,
     rotation_estimate,
@@ -86,10 +77,8 @@ def _write_replacing(path: Path, text: str) -> None:
 
 def _calibration_metadata(
     args: argparse.Namespace, nominal_electrical_offset_deg: float | None,
-    inferred_primary: set[float], vote: RotationEstimate | None = None,
-    inferred_from_marks: bool = False,
+    vote: RotationEstimate | None = None, inferred_from_marks: bool = False,
 ) -> dict:
-    all_positions = args.all_positions
     metadata = {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "bus": args.bus,
@@ -100,10 +89,8 @@ def _calibration_metadata(
         "full_scale": args.full_scale,
         "supply_voltage": args.supply_voltage,
         "samples_per_position": args.samples,
-        "noise_transient_budget_per_position": calibration_transient_budget(args.samples),
-        "positions_measured": (16 if all_positions else 8) - len(inferred_primary),
-        "positions_inferred": (0 if all_positions else 8) + len(inferred_primary),
-        "model_inferred_primary_headings_deg": sorted(inferred_primary),
+        "positions_measured": 8,
+        "positions_inferred": 8,
         "nominal_electrical_offset_deg": nominal_electrical_offset_deg,
         "live_verification": (
             "passed" if args.command == "setup" and getattr(args, "verify", False) else "not_performed"
@@ -136,38 +123,34 @@ def _calibration_metadata(
 
 def _serialize_calibration(
     args: argparse.Namespace, table: DirectionTable, nominal_electrical_offset_deg: float | None,
-    inferred_primary: set[float] | None = None,
-    samples_used: dict[float, int] | None = None,
-    samples_recorded: dict[float, int] | None = None,
+    samples_recorded: dict[float, int],
     vote: RotationEstimate | None = None,
     inferred_from_marks: bool = False,
 ) -> str:
-    metadata = _calibration_metadata(
-        args, nominal_electrical_offset_deg, inferred_primary or set(), vote, inferred_from_marks,
-    )
+    metadata = _calibration_metadata(args, nominal_electrical_offset_deg, vote, inferred_from_marks)
     data = json.loads(table.to_json())
     data["metadata"] = metadata
-    if samples_used is not None and samples_recorded is not None:
-        metadata["samples_used_by_heading"] = {f"{h:g}": count for h, count in samples_used.items()}
-        metadata["samples_recorded_by_heading"] = {f"{h:g}": count for h, count in samples_recorded.items()}
-        metadata["noise_transient_budgets_by_heading"] = {
-            f"{h:g}": calibration_transient_budget(count) for h, count in samples_used.items()
-        }
+    metadata["samples_recorded_by_heading"] = {f"{h:g}": count for h, count in samples_recorded.items()}
     return json.dumps(data, indent=2) + "\n"
 
 
 CALIBRATION_INSTRUCTIONS = """\
-Calibrating {positions}, {samples} readings at each.{inferred}
+Calibrating the 8 main marks (N, NE, E, SE, S, SW, W, NW), {samples} readings at each.
+
+From these, setup finds how far this vane's resistor ladder is rotated from the
+published one and installs the published table rotated to match. Every reading
+counts, including from earlier attempts, so a mark that sits between two
+positions still points to the right rotation.
 
 For each point, find the direction with a compass. Blow steady air from that
 side, or gently hold the vane's pointer facing that direction without moving
 the housing or forcing the mechanism. Press Enter when it is steady. After a
-three-second countdown, {samples} samples are taken over five seconds. A very
-unstable capture may be sampled once more before moving on.
+three-second countdown, {samples} samples are taken over five seconds.
 
-Keep the housing in its installed orientation and work round in order; the
-checks can't detect a position recorded at the wrong mark. If the table is
-rejected, you can retry selected positions with steadier, gentler airflow.
+Keep the housing in its installed orientation and work round in order. Marks
+that do not agree with the rest can be redone on their own; the new readings
+are added to the old ones. If the vane is not the published type, setup offers
+to build the table from these 8 marks instead.
 
 """
 
@@ -191,10 +174,6 @@ def _read_command(args: argparse.Namespace) -> str:
                 value = hex(value)
             words += ["--" + option.replace("_", "-"), f"{value:g}" if isinstance(value, float) else str(value)]
     return " ".join(shlex.quote(word) for word in words)
-
-
-# Chosen from simulations of the original unrotated fit; see docs/hardware.md.
-DEVIATION_WARNING = 0.07
 
 
 def _write_vote(out, vote: RotationEstimate) -> None:
@@ -276,178 +255,38 @@ def _forget_evidence(path: Path) -> None:
         pass
 
 
-def _write_results(
-    out, table: DirectionTable, measured: set, pullup: float, rotation: float | None = 0.0
-) -> list[float]:
-    """Compare each calibrated ratio with the published (nominal) one for this pull-up.
-
-    Returns the measured headings that deviate by more than ``DEVIATION_WARNING``.
-    """
-    far = []
-    out.write(
-        f"\nCalibration results (published values: Argent 80422 / SparkFun SEN-15901 "
-        f"resistances with a {pullup:g} ohm pull-up"
-        f"{'; unrotated reference' if rotation is None else ''}):\n\n"
-        "|   Heading | Point | Source   | Published | Yours  | Deviation        |\n"
-        "|----------:|:-----:|:---------|----------:|-------:|-----------------:|\n"
-    )
-    for heading, ratio in sorted(table.entries):
-        published = divider_ratio(dict(NOMINAL_RESISTANCES)[(heading + (rotation or 0)) % 360.0], pullup)
-        deviation = ratio - published
-        source = "measured" if heading in measured else "inferred"
-        if heading in measured and abs(deviation / published) > DEVIATION_WARNING:
-            far.append(heading)
-        change = f"{deviation:+.4f} ({deviation / published:+.1%})"
-        out.write(
-            f"| {heading:5.1f} deg | {compass_point(heading):>3} | {source} "
-            f"|    {published:.4f} | {ratio:.4f} | {change:>16} |\n"
-        )
-    out.write(
-        "\nRatios are the vane's share of the supply. Deviations include resistor "
-        "tolerance and, without --supply-channel, any supply voltage error.\n\n"
-    )
-    return far
-
-
-def _warn_calibration_transients(
-    measurements: list[tuple[float, list[float]]], table: DirectionTable, out,
-) -> None:
-    ordered = sorted(table.entries, key=lambda entry: entry[1])
-    indices = {heading: index for index, (heading, _) in enumerate(ordered)}
-    for heading, samples in measurements:
-        index = indices[heading]
-        mid = ordered[index][1]
-        lower = (mid - NOISE_FRACTION * (mid - ordered[index - 1][1]) if index
-                 else mid - OUTER_FRACTION * (mid - table.short_threshold))
-        upper = (mid + NOISE_FRACTION * (ordered[index + 1][1] - mid)
-                 if index + 1 < len(ordered)
-                 else mid + OUTER_FRACTION * (table.open_threshold - mid))
-        count = sum(sample < lower or sample > upper for sample in samples)
-        if count:
-            out.write(
-                f"Warning: {compass_point(heading)} ({heading:g}): {count} of {len(samples)} "
-                "readings exceeded the noise margin; check movement and wiring.\n"
-            )
-
-
-def _retry_selection(
-    error: ValueError, headings: list[float], input_fn: Callable[[str], str], out,
-    model_suggestions: set[float] | None = None,
-    inference: tuple[float, float, float] | None = None,
-    allow_keep: bool = False,
-    model_errors: dict[float, float] | None = None,
-    allow_measured: bool = False,
-) -> list[float] | Literal["infer", "keep", "all", "measured"]:
-    available = set(headings)
-    can_complete_all = available == set(CARDINAL_HEADINGS)
-    suggested = set()
-    if isinstance(error, CalibrationError):
-        def measured_sources(heading: float) -> set[float]:
-            heading %= 360.0
-            if heading in available:
-                return {heading}
-            if len(headings) == len(CARDINAL_HEADINGS):
-                lower = (heading // 45.0) * 45.0
-                return {lower, (lower + 45.0) % 360.0}
-            return set()
-
-        model_narrowed = False
-        if error.separation_pairs:
-            for first, second in error.separation_pairs:
-                sources = measured_sources(first) | measured_sources(second)
-                if inference is not None and inference[0] in sources:
-                    suggested.add(inference[0])
-                    model_narrowed = True
-                elif inference is not None and model_errors and len(sources) > 1:
-                    ranked = sorted(sources, key=lambda h: model_errors[h], reverse=True)
-                    if (model_errors[ranked[0]] >= 0.01
-                            and model_errors[ranked[0]] >= 2 * model_errors[ranked[1]]):
-                        suggested.add(ranked[0])
-                        model_narrowed = True
-                    else:
-                        suggested.update(sources)
-                else:
-                    suggested.update(sources)
-        else:
-            for heading in error.headings:
-                suggested.update(measured_sources(heading))
-        if model_narrowed:
-            out.write("The nominal model narrows a close pair; this is not proof of error.\n")
-    if not suggested and model_suggestions:
-        suggested.update(model_suggestions)
-        out.write("The nominal model suggests checking these positions; this is not proof of error.\n")
-    if suggested:
-        labels = ", ".join(f"{compass_point(h)} ({h:g})" for h in headings if h in suggested)
-        out.write(f"Suggested positions to remeasure: {labels}.\n")
-    else:
-        out.write("The checks could not identify specific positions; choose which to remeasure.\n")
-    out.write("Other measurements remain in memory. You can retry repeatedly.\n")
-    out.write("Enter compass points or degrees separated by commas.\n")
-    if inference is not None:
-        heading, ratio, rotation = inference
-        out.write(
-            f"Model inference available for {compass_point(heading)} ({heading:g}): "
-            f"estimated ratio {ratio:.4f}, nominal offset {rotation:g} deg.\n"
-            "This is not a measurement; its noise and actual direction are unknown. "
-            "Independently verify all 16 headings before relying on the table.\n"
-        )
-    if allow_keep:
-        out.write("The measured table passes the checks; enter 'keep' to use it without inference.\n")
-    if can_complete_all:
-        out.write(
-            "Enter 'all' to measure the eight remaining directions without repeating these eight. "
-            "Conflicting readings may still need a retry.\n"
-        )
+def _ask_redo(
+    marks: list[float], out, input_fn: Callable[[str], str], allow_measured: bool,
+) -> list[float] | Literal["measured"]:
+    """Offer to redo just the poor marks; an empty list means stop."""
+    labels = ", ".join(f"{compass_point(h)} ({h:g})" for h in marks)
+    out.write(f"Marks to redo: {labels}. The other marks are kept and the new readings are added to the old.\n")
     if allow_measured:
         out.write(
             "Most marks match no published position, so this vane is probably not the published type. "
             "Enter 'measured' to build the table from your 8 measured marks; the other 8 positions are "
             "inferred from them (each is its two neighbouring switches in parallel), not measured.\n"
         )
+    choices = "Enter to redo them, 'measured', 'cancel'" if allow_measured else "Enter to redo them, 'cancel'"
     while True:
-        choices = ["'suggested'"]
-        if can_complete_all:
-            choices.append("'all'")
-        if allow_measured:
-            choices.append("'measured'")
-        if inference:
-            choices.append("'infer'")
-        if allow_keep:
-            choices.append("'keep'")
-        choices.append("Enter to cancel")
-        answer = input_fn(f"Positions to retry ({', '.join(choices)}): ").strip()
-        if not answer:
+        answer = input_fn(f"Redo the poor marks ({choices}): ").strip().lower()
+        if not answer or answer in ("y", "yes", "redo"):
+            return marks
+        if answer in ("cancel", "n", "no", "q"):
             return []
-        if answer.lower() == "infer" and inference is not None:
-            return "infer"
-        if answer.lower() == "keep" and allow_keep:
-            return "keep"
-        if answer.lower() == "all" and can_complete_all:
-            return "all"
-        if answer.lower() == "measured" and allow_measured:
+        if answer == "measured" and allow_measured:
             return "measured"
-        if answer.lower() == "suggested" and suggested:
-            return [heading for heading in headings if heading in suggested]
-        selected = set()
-        names = {compass_point(heading): heading for heading in headings}
-        for part in answer.split(","):
-            token = part.strip().upper()
-            if token in names:
-                selected.add(names[token])
-                continue
-            try:
-                heading = float(token)
-            except ValueError:
-                break
-            if heading not in available:
-                break
-            selected.add(heading)
-        else:
-            if selected:
-                return [heading for heading in headings if heading in selected]
-        out.write("Choose measured positions, for example N,NE or 0,45.\n")
+        out.write(f"Press Enter to redo {labels}, or enter 'cancel'.\n")
 
 
+def _offer_redo_of_dissenters(vote: RotationEstimate, out, input_fn: Callable[[str], str]) -> list[float]:
+    """When enough marks agree to install, offer to firm up the estimate by redoing the rest."""
+    labels = ", ".join(f"{compass_point(h)} ({h:g})" for h in vote.disagreeing)
+    answer = input_fn(
+        f"{len(vote.disagreeing)} mark(s) disagree: {labels}. "
+        "Redo just those to firm up the estimate? [Y/n]: "
+    ).strip().lower()
+    return [] if answer in ("n", "no") else list(vote.disagreeing)
 _WORDS = {"N": "north", "E": "east", "S": "south", "W": "west"}
 VERIFICATION_HEADINGS = (0.0, 180.0, 90.0, 270.0, 45.0, 315.0, 135.0, 225.0)
 CALIBRATION_SUPPLY_RETRIES = 2
@@ -542,11 +381,7 @@ def confirm_setup_calibration(
 ) -> bool:
     """Verify live readings at the requested headings before installing a table."""
     vane = make_vane(args, adc, table)
-    headings = (
-        [heading for heading, _ in NOMINAL_RESISTANCES]
-        if args.all_positions
-        else VERIFICATION_HEADINGS
-    )
+    headings = VERIFICATION_HEADINGS
     setup_display.heading(out, 4, "Verify directions")
     budget = args.samples // 4
     out.write(
@@ -660,106 +495,27 @@ def cmd_calibrate(
     confirm_install: Callable[[DirectionTable], bool] | None = None,
 ) -> int:
     vane = make_vane(args, adc)
-    if args.all_positions:
-        headings = [heading for heading, _ in NOMINAL_RESISTANCES]
-        intro = dict(positions="all 16 positions", inferred="")
-    else:
-        headings = list(CARDINAL_HEADINGS)
-        intro = dict(
-            positions="the 8 main marks (N, NE, E, SE, S, SW, W, NW)",
-            inferred="\nFrom these, setup finds how far this vane's resistor ladder is rotated"
-                     "\nfrom the published one and installs the published table rotated to match."
-                     "\nEvery reading counts, including from earlier attempts, so a mark that sits"
-                     "\nbetween two positions still points to the right rotation."
-                     "\nIf your vane is not the published type, setup offers to build the table from"
-                     "\nthese 8 marks instead, or you can measure all 16 with --all-positions.",
-        )
+    headings = list(CARDINAL_HEADINGS)
     interactive_setup = args.command == "setup"
     if interactive_setup:
         setup_display.heading(out, 3, "Measure directions", 5 if args.verify else 4)
         setup_display.progress(out, "Calibration", 0, len(headings))
     else:
         out.write(f"misol-vane {__version__}\n")
-    out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples, **intro))
-    budget = calibration_transient_budget(args.samples)
-    if budget and args.all_positions:
-        out.write(
-            f"Noise bounds allow up to {budget} transient sample(s) per position "
-            "(37.5% maximum). Each capture's samples count toward its median; "
-            "all captures count toward fault checks.\n"
-        )
-        out.write("\n")
+    out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples))
     out.flush()
-    measurements: dict[float, list[float]] = {}
     captures: dict[float, list[list[float]]] = {}
-    inferred_primary: set[float] = set()
 
-    def measure(heading: float) -> bool:
+    def measure(heading: float) -> None:
         input_fn(f"Point the vane into wind from the {_direction_name(heading)} ({heading:g} deg). "
             "Keep it steady and press Enter: ")
-        first_mid = None
-        automatic = False
-        while True:
-            ratios = _sample_ratios(vane, args.samples, out, sleep)
-            mid = median(ratios)
-            expected, fault = vane.table.match(mid)
-            note = "" if expected == heading else f"  (unrotated nominal reference: {'fault' if fault else expected})"
-            out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
-            out.write(f"  Sample range: {min(ratios):.4f} to {max(ratios):.4f}.\n")
-            if max(ratios) - min(ratios) > 0.02:
-                out.write(
-                    "  Warning: readings varied substantially. Check that the pointer is steady "
-                    "and the wiring is secure.\n"
-                )
-            previous = captures.setdefault(heading, [])
-            if previous:
-                tolerance = min(DEFAULT_MIN_SEPARATION, args.min_separation) / 4
-                earlier = [sample for capture in previous for sample in capture]
-                compatible = [sample for sample in earlier if abs(sample - mid) <= tolerance]
-                excluded = len(earlier) - len(compatible)
-                if args.all_positions:
-                    out.write(
-                        f"  Combined {len(compatible)} compatible earlier sample(s) with this capture; "
-                        f"{excluded} earlier sample(s) differ and are excluded from the median and noise bounds. "
-                        "All captures are still checked for short/open faults.\n"
-                    )
-            else:
-                compatible = []
-            previous.append(ratios)
-            measurements[heading] = ratios + compatible
-            retained = sorted(ratios, key=lambda value: abs(value - mid))[:len(ratios) - budget]
-            # Eight-position mode keeps every sample: a pointer hunting between two
-            # positions is information about the rotation, not something to retake.
-            if (args.all_positions and not automatic and args.samples >= 20
-                    and max(retained) - min(retained) > 0.02):
-                out.write(
-                    "  Readings remain unstable after the transient allowance. "
-                    "Taking one more capture now; keep this position steady.\n"
-                )
-                out.flush()
-                first_mid = mid
-                automatic = True
-                continue
-            if automatic and first_mid is not None and abs(mid - first_mid) > args.min_separation:
-                while True:
-                    answer = input_fn(
-                        f"  Captures disagree at {compass_point(heading)} ({heading:g}): "
-                        f"{first_mid:.4f} then {mid:.4f}. Re-align and hold the pointer steady. "
-                        "Press Enter to remeasure now, type 'keep' to keep the latest, "
-                        "or 'cancel' to stop: "
-                    ).strip().lower()
-                    if not answer or answer == "r":
-                        automatic = False
-                        break
-                    if answer == "keep":
-                        out.write("  Keeping the latest capture; verify this heading carefully.\n")
-                        return True
-                    if answer == "cancel":
-                        out.write("Calibration cancelled; no file was written.\n")
-                        return False
-                    out.write("Press Enter to remeasure, or enter 'keep' or 'cancel'.\n")
-                continue
-            return True
+        ratios = _sample_ratios(vane, args.samples, out, sleep)
+        mid = median(ratios)
+        _, fault = vane.table.match(mid)
+        note = f"  ({fault} fault)" if fault else ""
+        out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
+        out.write(f"  Sample range: {min(ratios):.4f} to {max(ratios):.4f}.\n")
+        captures.setdefault(heading, []).append(ratios)
 
     def check_capture_faults(table: DirectionTable) -> None:
         all_samples = [(heading, samples) for heading, windows in captures.items() for samples in windows]
@@ -776,150 +532,105 @@ def cmd_calibrate(
                 error.headings,
             ) from None
 
-    def check_captures(table: DirectionTable, modelled: float | None = None) -> None:
-        if any(len(windows) > 1 for windows in captures.values()):
-            check_capture_faults(table)
-            latest = [
-                (heading, windows[-1]) for heading, windows in captures.items() if heading != modelled
-            ]
-            check_calibration_capture_noise(latest, table, args.min_separation)
-
     for index, heading in enumerate(headings, 1):
-        if not measure(heading):
-            return 1
+        measure(heading)
         if interactive_setup:
             setup_display.progress(out, "Calibration", index, len(headings))
 
     evidence_path = Path(args.output).parent / EVIDENCE_FILE_NAME
     earlier_evidence: dict[float, MarkEvidence] = {}
     args.earlier_samples_used = 0
-    if interactive_setup and not args.all_positions:
-        if not getattr(args, "fresh", False):
-            earlier_evidence, last_attempt = _load_evidence(evidence_path, args)
-            if earlier_evidence:
-                args.earlier_samples_used = sum(e.total for e in earlier_evidence.values())
-                out.write(
-                    f"\nCombining {args.earlier_samples_used} samples from your earlier attempt(s) "
-                    f"(last on {last_attempt}) with these. Run setup with --fresh to start over.\n"
-                )
+    if interactive_setup and not getattr(args, "fresh", False):
+        earlier_evidence, last_attempt = _load_evidence(evidence_path, args)
+        if earlier_evidence:
+            args.earlier_samples_used = sum(e.total for e in earlier_evidence.values())
+            out.write(
+                f"\nCombining {args.earlier_samples_used} samples from your earlier attempt(s) "
+                f"(last on {last_attempt}) with these. Run setup with --fresh to start over.\n"
+            )
+
+    def redo(marks: list[float]) -> None:
+        for index, heading in enumerate(marks, 1):
+            measure(heading)
+            if interactive_setup:
+                setup_display.progress(out, "Redo", index, len(marks))
 
     while True:
-        vote: RotationEstimate | None = None
-        inferred_from_marks = False
-        try:
-            recorded = [(heading, measurements[heading]) for heading in headings]
-            if args.all_positions:
-                table = calibrated_table(recorded, min_separation=args.min_separation)
-                rotation = full_table_nominal_rotation(table, pullup_ohms(args))
-                check_captures(table)
-            else:
-                pooled = {}
-                for heading in headings:
-                    current = mark_evidence(
-                        heading, [s for window in captures[heading] for s in window], pullup_ohms(args),
-                    )
-                    pooled[heading] = (
-                        earlier_evidence[heading].merged(current) if heading in earlier_evidence else current
-                    )
-                if interactive_setup:
-                    _save_evidence(evidence_path, args, pooled)
-                vote = rotation_estimate(pooled.values(), pullup_ohms(args))
-                _write_vote(out, vote)
-                if vote.table is None or vote.rotation is None:
-                    raise CalibrationError(list(vote.problems), vote.disagreeing)
-                table, rotation = vote.table, vote.rotation
-                check_capture_faults(table)
-            break
-        except ValueError as error:
-            problems = error.problems if isinstance(error, CalibrationError) else [str(error)]
-            out.write(f"Calibration rejected; {args.output} not written:\n")
-            for problem in problems:
-                out.write(f"  - {problem}\n")
-            retry = _retry_selection(
-                error, headings, input_fn, out,
-                allow_measured=(
-                    vote is not None and vote.rotation is None and vote.unmatched_count >= 4
-                ),
+        pooled = {}
+        for heading in headings:
+            current = mark_evidence(
+                heading, [s for window in captures[heading] for s in window], pullup_ohms(args),
             )
-            if not retry:
+            pooled[heading] = (
+                earlier_evidence[heading].merged(current) if heading in earlier_evidence else current
+            )
+        if interactive_setup:
+            _save_evidence(evidence_path, args, pooled)
+        vote = rotation_estimate(pooled.values(), pullup_ohms(args))
+        _write_vote(out, vote)
+        inferred_from_marks = False
+        saved_vote: RotationEstimate | None = vote
+        try:
+            if vote.table is None or vote.rotation is None:
+                raise CalibrationError(list(vote.problems), vote.disagreeing)
+            table, rotation = vote.table, vote.rotation
+            check_capture_faults(table)
+        except CalibrationError as error:
+            out.write(f"Calibration rejected; {args.output} not written:\n")
+            for problem in error.problems:
+                out.write(f"  - {problem}\n")
+            choice = _ask_redo(
+                sorted(error.headings) or list(headings), out, input_fn,
+                allow_measured=vote.rotation is None and vote.unmatched_count >= 4,
+            )
+            if not choice:
+                out.write("Calibration cancelled; no file was written.\n")
                 return 1
-            if retry == "measured":
+            if choice == "measured":
+                recorded = [(h, [s for window in captures[h] for s in window]) for h in headings]
                 try:
                     table = table_from_measured_marks(recorded, args.min_separation)
                     check_capture_faults(table)
                 except ValueError as build_error:
                     out.write(f"Cannot build a table from these marks: {build_error}\n"
-                              "Remeasure the marks named above.\n")
+                              "Redo the marks named above.\n")
                     continue
                 rotation = None
                 inferred_from_marks = True
+                saved_vote = None
                 out.write(
                     "Installing a table from your 8 measured marks. The other 8 positions are inferred "
                     "(two neighbouring switches in parallel), not measured; check a few headings after setup.\n"
                 )
                 break
-            if retry == "all":
-                all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
-                remaining = [heading for heading in all_headings if heading not in measurements]
-                out.write(
-                    "Keeping the eight measurements and recording the remaining directions. "
-                    "All 16 will be checked before installation.\n"
-                )
-                for index, heading in enumerate(remaining, 1):
-                    if not measure(heading):
-                        return 1
-                    if interactive_setup:
-                        setup_display.progress(out, "Additional directions", index, len(remaining))
-                args.all_positions = True
-                headings = all_headings
+            redo(choice)
+            continue
+        if vote.disagreeing:
+            marks = _offer_redo_of_dissenters(vote, out, input_fn)
+            if marks:
+                redo(marks)
                 continue
-            assert isinstance(retry, list)
-            for heading in retry:
-                if not measure(heading):
-                    return 1
-    if rotation is not None and args.all_positions:
-        out.write(
-            f"Best-fit nominal electrical pattern offset: {rotation:g} deg "
-            "(measured heading plus offset gives nominal heading). "
-            "The calibrated table already accounts for this; do not apply it again.\n"
-        )
-    elif rotation is None:
-        out.write("No reliable nominal electrical pattern fit; published comparisons are unrotated.\n")
-    elif vote is not None:
         out.write(
             f"Installing the published table rotated by {rotation:g} deg "
             "(a heading plus this offset gives the published position). "
             "The table already accounts for this; do not apply it again.\n"
         )
-    if args.all_positions:
-        _warn_calibration_transients(
-            [(heading, samples) for heading, samples in recorded if heading not in inferred_primary],
-            table, out,
-        )
+        break
     if interactive_setup and not args.verify:
         setup_display.heading(out, 4, "Install calibration", 4)
     if confirm_install is not None and not confirm_install(table):
         return 1
     if interactive_setup and args.verify:
         setup_display.heading(out, 5, "Install calibration")
-    samples_used = {
-        heading: 0 if heading in inferred_primary else len(measurements[heading])
-        for heading in headings
-    }
     samples_recorded = {
         heading: sum(len(window) for window in captures[heading]) for heading in headings
     }
     _write_replacing(
         args.output,
-        _serialize_calibration(
-            args, table, rotation, inferred_primary, samples_used, samples_recorded, vote,
-            inferred_from_marks,
-        ),
+        _serialize_calibration(args, table, rotation, samples_recorded, saved_vote, inferred_from_marks),
     )
     if interactive_setup:
         _forget_evidence(evidence_path)
-    if vote is None:
-        _write_results(out, table, set(headings) - inferred_primary, pullup_ohms(args), rotation)
     out.write(
         f"Wrote {args.output}. Closest pair is {table.min_separation:.4f} apart in ratio.\n"
         f"Read headings with it:\n  {_read_command(args)}\n"

@@ -53,19 +53,8 @@ def _calibration_samples(value: str) -> int:
     count = int(value)
     if count < MIN_CALIBRATION_SAMPLES:
         raise argparse.ArgumentTypeError(
-            f"{count} is too few: the noise checks need at least {MIN_CALIBRATION_SAMPLES} "
-            f"readings per position to see any spread "
-            f"({DEFAULT_CALIBRATION_SAMPLES} is the recommended setting)")
-    return count
-
-
-def _setup_samples(value: str) -> int:
-    count = _calibration_samples(value)
-    if count < 3:
-        raise argparse.ArgumentTypeError(
-            f"{count} is too few for guided setup; use at least 3 readings "
-            f"per position ({DEFAULT_CALIBRATION_SAMPLES} recommended)"
-        )
+            f"{count} is too few; use at least {MIN_CALIBRATION_SAMPLES} readings "
+            f"per position ({DEFAULT_CALIBRATION_SAMPLES} recommended)")
     return count
 
 
@@ -120,19 +109,6 @@ def default_calibration_path() -> Path:
     config_home = os.environ.get("XDG_CONFIG_HOME")
     root = Path(config_home).expanduser() if config_home else Path.home() / ".config"
     return root / "misol-vane" / "calibration.json"
-
-
-def _add_position_options(parser: argparse.ArgumentParser) -> None:
-    positions = parser.add_mutually_exclusive_group()
-    positions.add_argument(
-        "--eight-positions", dest="all_positions", action="store_false",
-        help="measure 8 primary directions and infer the other 8 (default)",
-    )
-    positions.add_argument(
-        "--all-positions", dest="all_positions", action="store_true",
-        help="measure all 16 directions",
-    )
-    parser.set_defaults(all_positions=False)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -229,12 +205,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cal.add_argument("--output", type=Path, required=True, help="where to write the JSON table")
     cal.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
-                     help=f"readings per position; at least {MIN_CALIBRATION_SAMPLES}, "
-                          f"{DEFAULT_CALIBRATION_SAMPLES} recommended (default {DEFAULT_CALIBRATION_SAMPLES})")
+                     help=f"readings per position; at least {MIN_CALIBRATION_SAMPLES} "
+                          f"(default {DEFAULT_CALIBRATION_SAMPLES})")
     cal.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
                      help=f"smallest ratio gap allowed between neighbouring positions "
                           f"(default {DEFAULT_MIN_SEPARATION:g})")
-    _add_position_options(cal)
 
     setup = sub.add_parser(
         "setup", parents=[divider],
@@ -250,11 +225,12 @@ def build_parser() -> argparse.ArgumentParser:
                        help="input tied to the divider supply, measured on every read")
     setup.add_argument("--output", type=Path, default=default_calibration_path(),
                        help=f"installed calibration file (default {default_calibration_path()})")
-    setup.add_argument("--samples", type=_setup_samples, default=DEFAULT_CALIBRATION_SAMPLES,
-                       help=f"readings per position; at least 3 "
+    setup.add_argument("--samples", type=_calibration_samples, default=DEFAULT_CALIBRATION_SAMPLES,
+                       help=f"readings per position; at least {MIN_CALIBRATION_SAMPLES} "
                             f"(default {DEFAULT_CALIBRATION_SAMPLES})")
     setup.add_argument("--min-separation", type=_positive_ratio, default=DEFAULT_MIN_SEPARATION,
-                       help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
+                       help=f"smallest allowed ratio gap, used only when building a table from "
+                            f"the 8 marks (default {DEFAULT_MIN_SEPARATION:g})")
     setup.add_argument("--verify", action="store_true",
                        help="revisit measured directions for live verification before installation")
     setup.add_argument("--fresh", action="store_true",
@@ -262,7 +238,6 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--declination", type=_declination_value, default=None, metavar="DEGREES",
                        help="magnetic declination in degrees east of true north, or 'none' to skip; "
                             "by default setup offers the value for this Pi's time zone")
-    _add_position_options(setup)
 
     return parser
 

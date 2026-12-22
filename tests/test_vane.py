@@ -2,7 +2,6 @@ import io
 import json
 import math
 import os
-import random
 import shlex
 import subprocess
 import sys
@@ -19,14 +18,11 @@ from misol_vane.vane import (
     DirectionTable,
     WindVane,
     between_ratio,
-    calibrated_table,
-    calibrated_table_from_cardinals,
     circular_mean,
     compass_point,
     divider_ratio,
-    fit_gain,
-    full_table_nominal_rotation,
     median,
+    table_from_measured_marks,
 )
 
 
@@ -683,17 +679,6 @@ def test_cli_setup_stops_before_scan_when_vane_is_not_connected():
     assert "Setup stopped" in err.getvalue()
 
 
-@pytest.mark.parametrize("command", ["setup", "calibrate"])
-def test_calibration_position_options_are_mutually_exclusive(command, tmp_path, capsys):
-    args = [command, "--eight-positions", "--all-positions"]
-    if command == "calibrate":
-        args += ["--output", str(tmp_path / "vane.json")]
-    with pytest.raises(SystemExit) as exited:
-        cli.main(args, adc_factory=lambda args: pytest.fail("ADC opened"))
-    assert exited.value.code == 2
-    assert "not allowed with argument" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize("supply_fault_at", [None, 2, 26])
 def test_cli_setup_scans_calibrates_and_installs_driver_table(tmp_path, monkeypatch, supply_fault_at):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -826,7 +811,7 @@ def test_setup_installs_after_calibration_without_repeating_directions(tmp_path,
 
     out = io.StringIO()
     result = cli.main(
-        ["setup", "--output", str(output), "--eight-positions"],
+        ["setup", "--output", str(output)],
         adc_factory=lambda _: FakeADC({0: lambda: readings[heading] * 3.3}),
         address_scanner=lambda _: [0x48], input_fn=answer, sleep=lambda _: None,
         out=out, err=io.StringIO(),
@@ -849,122 +834,6 @@ UNLISTED_RATIOS = dict(zip(
 """A vane that is not the published type: no reading is near a published position."""
 
 
-@pytest.mark.parametrize("verify", [False, True])
-def test_setup_can_finish_all_positions_after_the_eight_marks_do_not_match(tmp_path, verify):
-    output = tmp_path / "calibration.json"
-    output.write_text("existing")
-    all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
-    measured = []
-    verified = []
-    heading = 0.0
-    fallback_count = 0
-
-    def answer(prompt):
-        nonlocal heading, fallback_count
-        if "connected" in prompt:
-            return "yes"
-        if "address" in prompt or "Pull-up resistor number" in prompt:
-            return ""
-        if "Supply-sense jumper channel" in prompt:
-            return "N"
-        if "Positions to retry" in prompt:
-            fallback_count += 1
-            assert fallback_count == 1
-            return "all"
-        if "Install the calibration?" in prompt:
-            assert output.read_text() == "existing"
-            return "yes"
-        heading = next(h for h in all_headings if f"({h:g} deg)" in prompt)
-        (verified if "Verification:" in prompt else measured).append(heading)
-        return ""
-
-    out = io.StringIO()
-    result = cli.main(
-        ["setup", "--output", str(output), "--samples", "3", "--eight-positions"]
-        + (["--verify"] if verify else []),
-        adc_factory=lambda _: FakeADC({0: lambda: UNLISTED_RATIOS[heading] * 3.3}),
-        address_scanner=lambda _: [0x48], input_fn=answer, sleep=lambda _: None,
-        out=out, err=io.StringIO(),
-    )
-    assert result == 0
-    assert "use --all-positions" in out.getvalue()
-    assert measured == list(CARDINAL_HEADINGS) + [h for h in all_headings if h not in CARDINAL_HEADINGS]
-    assert verified == (all_headings if verify else [])
-    metadata = json.loads(output.read_text())["metadata"]
-    assert metadata["positions_measured"] == 16
-    assert metadata["positions_inferred"] == 0
-    assert metadata["live_verification"] == ("passed" if verify else "not_performed")
-    assert len(metadata["samples_recorded_by_heading"]) == 16
-    table = DirectionTable.from_json(output.read_text())
-    assert all(table.match(UNLISTED_RATIOS[h])[0] == h for h in all_headings)
-
-
-def test_completing_all_positions_still_rejects_duplicate_readings(tmp_path):
-    output = tmp_path / "calibration.json"
-    output.write_text("existing")
-    all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
-    heading = 0.0
-    measured = []
-    selections = iter(["all", ""])
-
-    def answer(prompt):
-        nonlocal heading
-        if "Positions to retry" in prompt:
-            return next(selections)
-        heading = next(h for h in all_headings if f"({h:g} deg)" in prompt)
-        measured.append(heading)
-        return ""
-
-    def voltage():
-        # SW is left on the W position.
-        return UNLISTED_RATIOS[270.0 if heading == 225.0 else heading] * 3.3
-
-    out = io.StringIO()
-    result = cli.main(
-        ["calibrate", "--output", str(output), "--samples", "3", "--eight-positions"],
-        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer, sleep=lambda _: None,
-        out=out, err=io.StringIO(),
-    )
-    assert result == 1
-    assert output.read_text() == "existing"
-    assert len(measured) == 16
-    assert "SW (225) and W (270) are only 0.0000 apart" in out.getvalue()
-
-
-def test_completing_all_positions_still_checks_original_fault_samples(tmp_path):
-    output = tmp_path / "calibration.json"
-    output.write_text("existing")
-    all_headings = [heading for heading, _ in NOMINAL_RESISTANCES]
-    heading = 0.0
-    reads = 0
-    selections = iter(["all", ""])
-
-    def answer(prompt):
-        nonlocal heading, reads
-        if "Positions to retry" in prompt:
-            return next(selections)
-        heading = next(h for h in all_headings if f"({h:g} deg)" in prompt)
-        reads = 0
-        return ""
-
-    def voltage():
-        nonlocal reads
-        reads += 1
-        if heading == 0 and reads == 3:
-            return 3.3
-        return UNLISTED_RATIOS[heading] * 3.3
-
-    out = io.StringIO()
-    result = cli.main(
-        ["calibrate", "--output", str(output), "--samples", "3", "--eight-positions"],
-        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer, sleep=lambda _: None,
-        out=out, err=io.StringIO(),
-    )
-    assert result == 1
-    assert output.read_text() == "existing"
-    assert "N (0): 1 of 3 samples report a open fault" in out.getvalue()
-
-
 def _measured_marks_setup(tmp_path, ratio_for, answers):
     output = tmp_path / "calibration.json"
     output.write_text("existing")
@@ -981,7 +850,7 @@ def _measured_marks_setup(tmp_path, ratio_for, answers):
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "N"
-        if "Positions to retry" in prompt:
+        if "Redo the poor marks" in prompt:
             prompts.append(prompt)
             return next(choices)
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
@@ -1024,7 +893,7 @@ def test_measured_marks_option_is_not_offered_for_a_published_vane_with_a_split_
     result, _, _, prompts, _ = _measured_marks_setup(
         tmp_path,
         lambda h: vane_voltage((h + (90.0 if h in wrong else 0.0) + 270.0) % 360) / 3.3,
-        [""],
+        ["cancel"],
     )
     assert result == 1
     assert "'measured'" not in prompts[0]
@@ -1032,7 +901,7 @@ def test_measured_marks_option_is_not_offered_for_a_published_vane_with_a_split_
 
 def test_measured_marks_option_still_refuses_duplicates_and_faults(tmp_path):
     result, output, _, _, text = _measured_marks_setup(
-        tmp_path, lambda h: UNLISTED_RATIOS[270.0 if h == 225.0 else h], ["measured", ""],
+        tmp_path, lambda h: UNLISTED_RATIOS[270.0 if h == 225.0 else h], ["measured", "cancel"],
     )
     assert result == 1
     assert output.read_text() == "existing"
@@ -1045,19 +914,19 @@ def test_measured_marks_option_still_refuses_duplicates_and_faults(tmp_path):
         reads["n"] += 1
         return 1.0 if (h == 0.0 and reads["n"] == 3) else UNLISTED_RATIOS[h]
 
-    result, output, _, _, text = _measured_marks_setup(tmp_path, with_open_sample, ["measured", ""])
+    result, output, _, _, text = _measured_marks_setup(tmp_path, with_open_sample, ["measured", "cancel"])
     assert result == 1
     assert output.read_text() == "existing"
     assert "N (0): 1 of 3 samples report a open fault" in text
 
 
-@pytest.mark.parametrize("option,total", [([], 8), (["--eight-positions"], 8), (["--all-positions"], 16)])
 @pytest.mark.parametrize("verify", [False, True])
-def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option, total, verify):
+def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, verify):
     class TerminalOutput(io.StringIO):
         def isatty(self):
             return True
 
+    total = 8
     headings = [heading for heading, _ in NOMINAL_RESISTANCES]
     current_heading = 0.0
 
@@ -1076,7 +945,7 @@ def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option,
 
     out = TerminalOutput()
     output = tmp_path / "calibration.json"
-    arguments = ["setup", "--output", str(output), "--samples", "3", *option]
+    arguments = ["setup", "--output", str(output), "--samples", "3"]
     if verify:
         arguments.append("--verify")
     prompts = []
@@ -1099,8 +968,8 @@ def test_setup_terminal_shows_progress_for_completed_positions(tmp_path, option,
     assert output.exists()
     metadata = json.loads(output.read_text())["metadata"]
     assert metadata["nominal_electrical_offset_deg"] == 0
-    assert metadata["positions_measured"] == total
-    assert metadata["positions_inferred"] == 16 - total
+    assert metadata["positions_measured"] == 8
+    assert metadata["positions_inferred"] == 8
     assert sum("Point the vane into wind" in prompt for prompt in prompts) == total
     assert sum("Verification:" in prompt for prompt in prompts) == (total if verify else 0)
     count = 5 if verify else 4
@@ -1206,7 +1075,7 @@ def test_setup_calibrates_rotated_housing_and_reports_nominal_offset(tmp_path):
     assert table.match(vane_voltage(22.5 + rotation) / 3.3)[0] == 22.5
 
 
-def test_setup_installs_in_one_pass_when_a_few_marks_disagree(tmp_path):
+def test_setup_installs_when_a_few_marks_disagree_and_the_user_declines_a_redo(tmp_path):
     heading = 0.0
     measured = []
     output = tmp_path / "vane.json"
@@ -1219,8 +1088,8 @@ def test_setup_installs_in_one_pass_when_a_few_marks_disagree(tmp_path):
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "N"
-        if "Positions to retry" in prompt:
-            pytest.fail("a clear majority must not ask for retries")
+        if "Redo just those" in prompt:
+            return "n"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         measured.append(heading)
         return ""
@@ -1232,7 +1101,7 @@ def test_setup_installs_in_one_pass_when_a_few_marks_disagree(tmp_path):
 
     out = io.StringIO()
     result = cli.main(
-        ["setup", "--output", str(output), "--samples", "3", "--eight-positions"],
+        ["setup", "--output", str(output), "--samples", "3"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
@@ -1251,7 +1120,7 @@ def test_setup_installs_in_one_pass_when_a_few_marks_disagree(tmp_path):
         assert table.match(vane_voltage((physical + 270) % 360) / 3.3)[0] == physical
 
 
-def test_setup_redoes_only_disagreeing_marks_when_the_vote_is_split(tmp_path):
+def test_setup_redoes_only_the_poor_marks_when_the_vote_is_split(tmp_path):
     wrong = {45.0, 135.0, 225.0}
     heading = 0.0
     measured = []
@@ -1266,9 +1135,9 @@ def test_setup_redoes_only_disagreeing_marks_when_the_vote_is_split(tmp_path):
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "N"
-        if "Positions to retry" in prompt:
+        if "Redo the poor marks" in prompt:
             assert output.read_text() == "existing"
-            return "suggested"
+            return ""
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         measured.append(heading)
         return ""
@@ -1281,7 +1150,7 @@ def test_setup_redoes_only_disagreeing_marks_when_the_vote_is_split(tmp_path):
 
     out = io.StringIO()
     result = cli.main(
-        ["setup", "--output", str(output), "--samples", "3", "--eight-positions"],
+        ["setup", "--output", str(output), "--samples", "3"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
@@ -1289,7 +1158,7 @@ def test_setup_redoes_only_disagreeing_marks_when_the_vote_is_split(tmp_path):
     # An earlier bad capture keeps counting, so one good retry ties with it and a second settles it.
     assert measured == list(CARDINAL_HEADINGS) + sorted(wrong) * 2
     assert "Only 5 of 8 marks agree" in out.getvalue()
-    assert "Suggested positions to remeasure: NE (45), SE (135), SW (225)" in out.getvalue()
+    assert "Marks to redo: NE (45), SE (135), SW (225)" in out.getvalue()
     assert "8 of 8 marks agree" in out.getvalue()
     estimate = json.loads(output.read_text())["metadata"]
     assert estimate["nominal_electrical_offset_deg"] == pytest.approx(270.0, abs=15.0)
@@ -1302,8 +1171,8 @@ def test_setup_says_when_the_vane_does_not_match_the_published_ladder(tmp_path):
 
     def answer(prompt):
         nonlocal heading
-        if "Positions to retry" in prompt:
-            return ""
+        if "Redo the poor marks" in prompt:
+            return "cancel"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         return ""
 
@@ -1315,178 +1184,19 @@ def test_setup_says_when_the_vane_does_not_match_the_published_ladder(tmp_path):
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 1
     assert "match no published position" in out.getvalue()
-    assert "use --all-positions" in out.getvalue()
+    assert "'measured'" in out.getvalue()
     assert output.read_text() == "existing"
-
-
-def test_calibrate_retries_one_of_two_duplicate_positions_in_all_position_mode(tmp_path):
-    rotation = 22.5
-    headings = [h for h, _ in NOMINAL_RESISTANCES]
-    measured = []
-    heading = 0.0
-
-    def answer(prompt):
-        nonlocal heading
-        if "Positions to retry" in prompt:
-            return "NNE"
-        heading = next(h for h in headings if f"({h:g} deg)" in prompt)
-        measured.append(heading)
-        return ""
-
-    def voltage():
-        actual = 45.0 if heading == 22.5 and measured.count(22.5) == 1 else heading
-        return vane_voltage((actual + rotation) % 360)
-
-    output = tmp_path / "vane.json"
-    out = io.StringIO()
-    result = cli.main(
-        ["calibrate", "--output", str(output), "--samples", "3", "--all-positions"],
-        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
-        sleep=lambda _: None, out=out, err=io.StringIO(),
-    )
-    assert result == 0
-    assert measured == headings + [22.5]
-    assert "Suggested positions to remeasure: NNE (22.5), NE (45)" in out.getvalue()
-    data = json.loads(output.read_text())
-    assert data["metadata"]["nominal_electrical_offset_deg"] == 22.5
-    table = DirectionTable.from_json(json.dumps(data))
-    for physical in headings:
-        assert table.match(vane_voltage((physical + rotation) % 360) / 3.3)[0] == physical
-
-
-def test_retry_selection_maps_inferred_positions_to_measured_neighbours():
-    error = CalibrationError(["noisy inferred position"], [337.5])
-    answers = iter(["bad", "suggested"])
-    out = io.StringIO()
-    result = setup_workflow._retry_selection(error, list(CARDINAL_HEADINGS), lambda _: next(answers), out)
-    assert result == [0.0, 315.0]
-    assert "N (0), NW (315)" in out.getvalue()
-    assert "Choose measured positions" in out.getvalue()
-
-
-def test_retry_selection_uses_unique_model_candidate_for_a_close_inferred_pair():
-    from misol_vane.vane import cardinal_model_candidates, inferred_cardinal_candidate
-
-    ratios = [0.9620, 0.9317, 0.8748, 0.6343, 0.1754, 0.2308, 0.4546, 0.7501]
-    measured = [(heading, [ratio] * 40) for heading, ratio in zip(CARDINAL_HEADINGS, ratios)]
-    with pytest.raises(CalibrationError) as caught:
-        calibrated_table_from_cardinals(measured)
-    candidates = cardinal_model_candidates(measured, DEFAULT_PULLUP_OHMS)
-    inference = inferred_cardinal_candidate(DEFAULT_PULLUP_OHMS, candidates)
-    out = io.StringIO()
-    result = setup_workflow._retry_selection(
-        caught.value, list(CARDINAL_HEADINGS), lambda _: "suggested", out, inference=inference,
-    )
-    assert result == [225.0]
-    assert "Suggested positions to remeasure: SW (225)" in out.getvalue()
-    assert "not proof" in out.getvalue()
-
-
-def test_model_narrowing_does_not_hide_an_independent_close_pair():
-    error = CalibrationError(
-        ["two close pairs"], [0.0, 45.0, 90.0, 135.0],
-        [(0.0, 45.0), (90.0, 135.0)],
-    )
-    result = setup_workflow._retry_selection(
-        error, list(CARDINAL_HEADINGS), lambda _: "suggested", io.StringIO(),
-        inference=(45.0, 0.9, 0.0),
-    )
-    assert result == [45.0, 90.0, 135.0]
-
-
-@pytest.mark.parametrize(
-    ("nw_error", "expected"),
-    [(0.0182, [45.0, 315.0]), (0.009, [0.0, 45.0, 315.0])],
-)
-def test_model_narrows_close_pair_to_the_more_discrepant_measured_source(nw_error, expected):
-    error = CalibrationError(
-        ["two close inferred pairs"], [315.0, 337.5, 45.0, 22.5],
-        [(315.0, 337.5), (45.0, 22.5)],
-    )
-    out = io.StringIO()
-    result = setup_workflow._retry_selection(
-        error, list(CARDINAL_HEADINGS), lambda _: "suggested", out,
-        inference=(45.0, 0.9269, 270.0),
-        model_errors={0.0: 0.0051, 45.0: 0.1043, 315.0: nw_error},
-    )
-    assert result == expected
-    assert "not proof" in out.getvalue()
-
-
-def test_retry_suggestions_attribute_inferred_noise_to_its_noisy_input():
-    measured = [
-        (heading, [divider_ratio(dict(NOMINAL_RESISTANCES)[(heading + 270) % 360],
-                                 DEFAULT_PULLUP_OHMS)] * 40)
-        for heading in CARDINAL_HEADINGS
-    ]
-    measured = [(h, samples[:24] + [0.822] * 16 if h == 45 else samples) for h, samples in measured]
-    with pytest.raises(CalibrationError) as caught:
-        calibrated_table_from_cardinals(measured)
-    assert caught.value.headings == {45.0}
-
-
-def test_field_like_noise_suggests_only_noisy_measured_sources():
-    ratios = [0.9623, 0.9317, 0.8746, 0.6343, 0.1754, 0.3187, 0.4545, 0.7719]
-    outliers = {45.0: 0.8221, 90.0: 0.5812, 315.0: 0.7491}
-    measured = [
-        (heading, [ratio] * 24 + [outliers[heading]] * 16 if heading in outliers else [ratio] * 40)
-        for heading, ratio in zip(CARDINAL_HEADINGS, ratios)
-    ]
-    with pytest.raises(CalibrationError) as caught:
-        calibrated_table_from_cardinals(measured)
-    assert caught.value.headings == {45.0, 90.0, 315.0}
-
-
-def test_retry_keeps_every_earlier_sample_and_adds_the_new_ones(tmp_path):
-    wrong = {45.0, 135.0, 225.0}
-    heading = 0.0
-    captures = dict.fromkeys(CARDINAL_HEADINGS, 0)
-    sample_index = 0
-
-    def answer(prompt):
-        nonlocal heading, sample_index
-        if "Positions to retry" in prompt:
-            return "suggested"
-        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
-        captures[heading] += 1
-        sample_index = 0
-        return ""
-
-    def voltage():
-        nonlocal sample_index
-        sample_index += 1
-        first_time = captures[heading] == 1
-        # NE has ten samples 90 degrees away, so its first median is wrong; SE and SW are wrong throughout.
-        if heading == 45.0 and first_time and sample_index <= 10:
-            return vane_voltage((45.0 + 90.0 + 270) % 360)
-        if heading in (135.0, 225.0) and first_time:
-            return vane_voltage((heading + 90.0 + 270) % 360)
-        return vane_voltage((heading + 270) % 360)
-
-    out = io.StringIO()
-    output = tmp_path / "vane.json"
-    assert cli.main(
-        ["calibrate", "--output", str(output), "--samples", "19"],
-        adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
-        sleep=lambda _: None, out=out, err=io.StringIO(),
-    ) == 0
-    assert all(captures[h] == (2 if h in wrong else 1) for h in CARDINAL_HEADINGS)
-    assert "Only 5 of 8 marks agree" in out.getvalue()
-    metadata = json.loads(output.read_text())["metadata"]
-    assert metadata["samples_recorded_by_heading"]["45"] == 38
-    detail = {m["heading_deg"]: m for m in metadata["rotation_estimate"]["marks_detail"]}
-    assert detail[45.0]["samples"] == 38
 
 
 def test_fault_in_an_excluded_earlier_capture_still_blocks_calibration(tmp_path):
     heading = 0.0
     captures = dict.fromkeys(CARDINAL_HEADINGS, 0)
     sample_index = 0
-    selections = iter(["E", ""])
+    selections = iter(["", "cancel"])
 
     def answer(prompt):
         nonlocal heading, sample_index
-        if "Positions to retry" in prompt:
+        if "Redo the poor marks" in prompt:
             return next(selections)
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         captures[heading] += 1
@@ -1533,7 +1243,7 @@ def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path,
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "N"
-        if "Positions to retry" in prompt or "Retry this verification" in prompt:
+        if "Redo the poor marks" in prompt or "Redo just those" in prompt or "Retry this verification" in prompt:
             pytest.fail(f"unexpected retry: {prompt}")
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         sample_index = 0
@@ -1552,7 +1262,7 @@ def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path,
     out = io.StringIO()
     output = tmp_path / "vane.json"
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions"] + (["--verify"] if verify else []),
+        ["setup", "--output", str(output)] + (["--verify"] if verify else []),
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
@@ -1582,10 +1292,8 @@ def test_setup_keeps_every_sample_of_an_unstable_capture_instead_of_retaking_it(
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "N"
-        if "Captures disagree" in prompt:
-            return "keep"
-        if "Positions to retry" in prompt or "Retry this verification" in prompt:
-            pytest.fail(f"unexpected manual retry: {prompt}")
+        if "Redo the poor marks" in prompt or "Redo just those" in prompt or "Retry this verification" in prompt:
+            pytest.fail(f"unexpected retry: {prompt}")
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         sample_index = 0
         (verification if "Verification:" in prompt else captured).append(heading)
@@ -1601,7 +1309,7 @@ def test_setup_keeps_every_sample_of_an_unstable_capture_instead_of_retaking_it(
     out = io.StringIO()
     output = tmp_path / "vane.json"
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions", "--verify"],
+        ["setup", "--output", str(output), "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
@@ -1646,10 +1354,8 @@ def test_field_medians_with_synthetic_excursions_complete_without_manual_retries
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "N"
-        if "Captures disagree" in prompt:
-            return "keep"
-        if "Positions to retry" in prompt or "Retry this verification" in prompt:
-            pytest.fail(f"unexpected manual retry: {prompt}")
+        if "Redo the poor marks" in prompt or "Redo just those" in prompt or "Retry this verification" in prompt:
+            pytest.fail(f"unexpected retry: {prompt}")
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         sample_index = 0
         (verification if "Verification:" in prompt else captured).append(heading)
@@ -1666,7 +1372,7 @@ def test_field_medians_with_synthetic_excursions_complete_without_manual_retries
     output = tmp_path / "vane.json"
     out = io.StringIO()
     assert cli.main(
-        ["setup", "--output", str(output), "--eight-positions", "--verify"],
+        ["setup", "--output", str(output), "--verify"],
         adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
@@ -1682,29 +1388,13 @@ def test_field_medians_with_synthetic_excursions_complete_without_manual_retries
         assert setup_workflow._heading_distance(decoded, physical) <= 11.25
 
 
-def test_disagreeing_automatic_captures_can_be_cancelled_without_writing(tmp_path):
-    samples = iter([0.9618] * 24 + [0.8994] * 56)
-    output = tmp_path / "vane.json"
-    output.write_text("existing")
-
-    def answer(prompt):
-        return "cancel" if "Captures disagree" in prompt else ""
-
-    assert cli.main(
-        ["calibrate", "--output", str(output), "--all-positions"],
-        adc_factory=lambda _: FakeADC({0: lambda: next(samples) * 3.3}),
-        input_fn=answer, sleep=lambda _: None, out=io.StringIO(), err=io.StringIO(),
-    ) == 1
-    assert output.read_text() == "existing"
-
-
 def test_a_mark_that_hunts_between_two_positions_still_points_to_the_rotation(tmp_path):
     heading = 0.0
     sw_samples = 0
 
     def answer(prompt):
         nonlocal heading
-        if "Positions to retry" in prompt:
+        if "Redo the poor marks" in prompt or "Redo just those" in prompt:
             pytest.fail("one unstable mark must not need a retry")
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         return ""
@@ -1729,39 +1419,29 @@ def test_a_mark_that_hunts_between_two_positions_still_points_to_the_rotation(tm
     assert json.loads(output.read_text())["metadata"]["rotation_estimate"]["agreeing_marks"] == 8
 
 
-def test_retry_selection_allows_manual_choice_when_culprit_is_unknown():
-    out = io.StringIO()
-    answers = iter(["suggested", "NE, 270"])
-    result = setup_workflow._retry_selection(
-        CalibrationError(["poor fit"]), list(CARDINAL_HEADINGS), lambda _: next(answers), out,
-    )
-    assert result == [45.0, 270.0]
-    assert "could not identify specific positions" in out.getvalue()
-    assert "Choose measured positions" in out.getvalue()
-
-
 @pytest.mark.parametrize("closed_input", [False, True])
 def test_rejected_calibration_cancel_or_eof_preserves_existing_file(tmp_path, closed_input):
     output = tmp_path / "vane.json"
     output.write_text("existing")
-    headings = iter(h for h, _ in NOMINAL_RESISTANCES)
     heading = 0.0
     err = io.StringIO()
 
     def answer(prompt):
         nonlocal heading
-        if "Positions to retry" in prompt:
+        if "Redo the poor marks" in prompt:
             if closed_input:
                 raise EOFError
-            return ""
-        heading = next(headings)
+            return "cancel"
+        heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         return ""
 
     def voltage():
-        return vane_voltage(90.0 if heading == 67.5 else heading)
+        # Three marks sit 90 degrees away from where they should, so too few agree.
+        actual = heading + 90.0 if heading in (45.0, 135.0, 225.0) else heading
+        return vane_voltage((actual + 270.0) % 360)
 
     result = cli.main(
-        ["calibrate", "--output", str(output), "--samples", "3", "--all-positions"],
+        ["calibrate", "--output", str(output), "--samples", "3"],
         adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
         sleep=lambda _: None, out=io.StringIO(), err=err,
     )
@@ -1769,43 +1449,6 @@ def test_rejected_calibration_cancel_or_eof_preserves_existing_file(tmp_path, cl
     assert output.read_text() == "existing"
     if closed_input:
         assert "Input closed" in err.getvalue()
-
-
-def test_all_position_calibration_reports_poor_nominal_fit_without_guessing(tmp_path):
-    headings = [h for h, _ in NOMINAL_RESISTANCES]
-    electrical = headings.copy()
-    electrical[0], electrical[2] = electrical[2], electrical[0]
-    readings = dict(zip(headings, electrical))
-    heading = 0.0
-
-    def answer(prompt):
-        nonlocal heading
-        heading = next(h for h in headings if f"({h:g} deg)" in prompt)
-        return ""
-
-    output = tmp_path / "vane.json"
-    out = io.StringIO()
-    assert cli.main(
-        ["calibrate", "--output", str(output), "--samples", "3", "--all-positions"],
-        adc_factory=lambda _: FakeADC({0: lambda: vane_voltage(readings[heading])}),
-        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
-    ) == 0
-    assert "No reliable nominal electrical pattern fit" in out.getvalue()
-    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] is None
-
-
-@pytest.mark.parametrize("rotation", [h for h, _ in NOMINAL_RESISTANCES])
-def test_full_table_fit_recognizes_each_nominal_rotation(rotation):
-    table = DirectionTable(
-        (heading, vane_voltage((heading + rotation) % 360) / 3.3)
-        for heading, _ in NOMINAL_RESISTANCES
-    )
-    assert full_table_nominal_rotation(table, DEFAULT_PULLUP_OHMS) == rotation
-
-
-def test_full_table_fit_does_not_guess_from_compressed_pattern():
-    table = DirectionTable((heading, 0.1 + i * 0.008) for i, (heading, _) in enumerate(NOMINAL_RESISTANCES))
-    assert full_table_nominal_rotation(table, DEFAULT_PULLUP_OHMS) is None
 
 
 def test_setup_verification_can_retry_only_the_failed_position():
@@ -1841,7 +1484,7 @@ def test_setup_reports_failed_verification_median_against_calibration():
     readings = dict(zip(CARDINAL_HEADINGS, [
         0.9622, 0.9321, 0.8748, 0.6343, 0.1754, 0.3188, 0.4545, 0.7496,
     ]))
-    table = calibrated_table_from_cardinals(
+    table = table_from_measured_marks(
         [(heading, [ratio] * 40) for heading, ratio in readings.items()]
     )
     args = cli.build_parser().parse_args(["setup"])
@@ -1875,7 +1518,7 @@ def test_setup_accepts_marks_that_all_sit_on_in_between_positions(tmp_path):
         nonlocal heading
         if "connected" in prompt or "Install the calibration?" in prompt:
             return "yes"
-        if "Positions to retry" in prompt:
+        if "Redo the poor marks" in prompt or "Redo just those" in prompt:
             pytest.fail("a consistent half-step rotation must not need retries")
         if "address" in prompt or "Pull-up resistor number" in prompt:
             return ""
@@ -1983,51 +1626,6 @@ def test_cli_setup_hard_fails_a_wrong_verification_heading(tmp_path):
     assert not output.exists()
 
 
-def test_cli_setup_all_positions_rejects_wrong_intermediate_and_preserves_file(tmp_path):
-    heading = 0.0
-    degrees = [value for value, _ in NOMINAL_RESISTANCES]
-
-    def prompt_heading(prompt):
-        return next(value for value in degrees if f"({value:g} deg)" in prompt)
-
-    def answer(prompt):
-        nonlocal heading
-        if "connected" in prompt:
-            return "yes"
-        if "Retry this verification position" in prompt:
-            return ""
-        if "address" in prompt:
-            return "0x48"
-        if "Pull-up resistor number" in prompt:
-            return "2"
-        if "Supply-sense jumper channel" in prompt:
-            return "1"
-        if "Verification:" in prompt:
-            expected = prompt_heading(prompt)
-            heading = 45.0 if expected == 22.5 else expected
-            return ""
-        if "Install the calibration?" in prompt:
-            pytest.fail("installation prompted after failed intermediate verification")
-        heading = prompt_heading(prompt)
-        return ""
-
-    output = tmp_path / "calibration.json"
-    output.write_text("existing calibration")
-    out = io.StringIO()
-    code = cli.main(
-        ["setup", "--output", str(output), "--samples", "3", "--all-positions", "--verify"],
-        adc_factory=lambda args: FakeADC({0: lambda: vane_voltage(heading), 1: 3.3}),
-        address_scanner=lambda bus: [0x48],
-        input_fn=answer,
-        sleep=lambda _: None,
-        out=out,
-        err=io.StringIO(),
-    )
-    assert code == 1
-    assert "did not decode as north-north-east (22.5 deg)" in out.getvalue()
-    assert output.read_text() == "existing calibration"
-
-
 def test_setup_verification_uses_median_of_multiple_readings():
     args = cli.build_parser().parse_args(["setup", "--samples", "4"])
     table = DirectionTable.from_resistances()
@@ -2102,7 +1700,7 @@ def test_sample_ratios_restarts_window_after_supply_fault():
 def test_setup_sample_error_recommends_current_default(capsys):
     with pytest.raises(SystemExit):
         cli.main(["calibrate", "--output", "vane.json", "--samples", "1"])
-    assert "40 is the recommended setting" in capsys.readouterr().err
+    assert "40 recommended" in capsys.readouterr().err
 
 
 def test_setup_verification_rejects_faults_within_the_mismatch_budget():
@@ -2293,7 +1891,7 @@ def test_cli_setup_can_skip_supply_sensing(tmp_path):
     )
     assert args.supply_channel is None
     assert "Supply sensing disabled; assuming 3.3 V" in out.getvalue()
-    data = json.loads(setup_workflow._serialize_calibration(args, DirectionTable.from_resistances(), None))
+    data = json.loads(setup_workflow._serialize_calibration(args, DirectionTable.from_resistances(), None, {}))
     assert data["metadata"]["supply_sensing_channel"] is None
 
 
@@ -2601,14 +2199,8 @@ def test_table_json_rejects_malformed_structure(data, message):
         DirectionTable.from_json(json.dumps(data))
 
 
-def test_calibrated_table_uses_median_and_round_trips_through_json():
-    measured = [(h, [divider_ratio(r, DEFAULT_PULLUP_OHMS) * 1.02] * 3)
-                for h, r in NOMINAL_RESISTANCES]
-    north = divider_ratio(33_000, DEFAULT_PULLUP_OHMS) * 1.02
-    measured[0] = (0.0, [north - 0.001, north + 0.001, north])
-    table = calibrated_table(measured)
-    assert dict((h, r) for h, r in table.entries)[0.0] == north
-
+def test_direction_table_round_trips_through_json():
+    table = DirectionTable.from_resistances()
     restored = DirectionTable.from_json(table.to_json())
     for (h1, r1), (h2, r2) in zip(restored.entries, table.entries):
         assert h1 == h2
@@ -2618,15 +2210,6 @@ def test_calibrated_table_uses_median_and_round_trips_through_json():
 def test_median_averages_the_two_middle_samples_for_even_counts():
     assert median([0.4, 0.1, 0.3, 0.2]) == pytest.approx(0.25)
     assert median([0.3, 0.1, 0.2]) == 0.2
-
-
-def test_calibrated_table_with_sixteen_samples_uses_conventional_median():
-    nominal = {h: divider_ratio(r, DEFAULT_PULLUP_OHMS) for h, r in NOMINAL_RESISTANCES}
-    measured = [(h, [ratio] * 16) for h, ratio in nominal.items()]
-    north = nominal[0.0]
-    measured[0] = (0.0, [north - 0.001] * 8 + [north + 0.001] * 8)
-    table = calibrated_table(measured)
-    assert dict(table.entries)[0.0] == pytest.approx(north)
 
 
 def nominal_measurements(**overrides):
@@ -2645,166 +2228,25 @@ def test_between_ratio_matches_the_nominal_in_between_positions():
         assert between_ratio(a, b) == pytest.approx(expected, abs=5e-4)
 
 
-@pytest.mark.parametrize("gain, pullup_error", [(1.0, 1.0), (0.97, 1.05), (1.03, 0.95), (0.95, 1.0)])
-def test_cardinal_calibration_infers_every_in_between_position(gain, pullup_error):
-    # Supply and pull-up errors skew the ratios; the inferred table must still decode all 16.
-    pullup = DEFAULT_PULLUP_OHMS * pullup_error
-    true = {h: gain * divider_ratio(r, pullup) for h, r in NOMINAL_RESISTANCES}
-    measured = [(h, [true[h] - 1e-4, true[h], true[h] + 1e-4]) for h in CARDINAL_HEADINGS]
-    table = calibrated_table_from_cardinals(measured)
-    assert fit_gain([(h, true[h]) for h in CARDINAL_HEADINGS]) == pytest.approx(gain, rel=0.01)
-    assert [table.match(true[h])[0] for h, _ in NOMINAL_RESISTANCES] == [
-        h for h, _ in NOMINAL_RESISTANCES]
-    # Without the gain fit, a 3% high reading misplaces an in-between position.
-    if gain > 1.0:
-        naive = DirectionTable(
-            [(h, true[h]) for h in CARDINAL_HEADINGS]
-            + [(h + 22.5, between_ratio(true[h], true[(h + 45) % 360])) for h in CARDINAL_HEADINGS])
-        assert any(naive.match(true[h])[0] != h for h, _ in NOMINAL_RESISTANCES)
+def test_table_from_measured_marks_infers_every_in_between_position():
+    nominal = {h: divider_ratio(r, DEFAULT_PULLUP_OHMS) for h, r in NOMINAL_RESISTANCES}
+    measured = [(h, [nominal[h] - 1e-4, nominal[h], nominal[h] + 1e-4]) for h in CARDINAL_HEADINGS]
+    table = table_from_measured_marks(measured)
+    assert [table.match(nominal[h])[0] for h, _ in NOMINAL_RESISTANCES] == [h for h, _ in NOMINAL_RESISTANCES]
 
 
-@pytest.mark.parametrize("rotation", range(0, 360, 45))
-@pytest.mark.parametrize("gain,pullup_error", [(1.0, 1.0), (0.97, 1.05), (1.03, 0.95)])
-def test_cardinal_calibration_handles_rotated_housing(rotation, gain, pullup_error):
-    nominal = dict(NOMINAL_RESISTANCES)
-    pullup = DEFAULT_PULLUP_OHMS * pullup_error
-    expected = {
-        heading: gain * divider_ratio(nominal[(heading + rotation) % 360], pullup)
-        for heading, _ in NOMINAL_RESISTANCES
-    }
-    measured = [(heading, [expected[heading]] * 3) for heading in CARDINAL_HEADINGS]
-    table = calibrated_table_from_cardinals(measured)
-    assert [table.match(expected[heading])[0] for heading, _ in NOMINAL_RESISTANCES] == [
-        heading for heading, _ in NOMINAL_RESISTANCES
-    ]
-
-
-def test_cardinal_calibration_public_result_includes_electrical_offset():
-    from misol_vane import calibrated_table_from_cardinals_with_rotation
-
-    nominal = dict(NOMINAL_RESISTANCES)
-    measurements = [
-        (heading, [divider_ratio(nominal[(heading + 90) % 360], DEFAULT_PULLUP_OHMS)] * 3)
-        for heading in CARDINAL_HEADINGS
-    ]
-    table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
-    assert offset == 90
-    assert table.entries == calibrated_table_from_cardinals(measurements).entries
-
-
-def test_cardinal_calibration_finishes_when_trial_rotation_has_flat_error():
-    script = """
-from misol_vane.vane import (
-    CARDINAL_HEADINGS, between_ratio, calibrated_table_from_cardinals_with_rotation,
-)
-ratios = [
-    0.31965688217162164, 0.45104398736837853, 0.777719380451254,
-    0.9625823805287522, 0.9307181521454161, 0.8754536498658526,
-    0.6360841246830912, 0.17558829963757053,
-]
-table, rotation = calibrated_table_from_cardinals_with_rotation(
-    [(heading, [ratio] * 3) for heading, ratio in zip(CARDINAL_HEADINGS, ratios)]
-)
-assert rotation == 135
-for index, heading in enumerate(CARDINAL_HEADINGS):
-    assert table.match(ratios[index])[0] == heading
-    between = between_ratio(ratios[index], ratios[(index + 1) % 8])
-    assert table.match(between)[0] == heading + 22.5
-"""
-    subprocess.run(
-        [sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
-        capture_output=True, text=True, timeout=10, check=True,
-    )
-
-
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_cardinal_calibration_identifies_noisy_90_degree_rotation_with_resistor_tolerance(seed):
-    from misol_vane import calibrated_table_from_cardinals_with_rotation
-
-    rng = random.Random(seed)
-    nominal = dict(NOMINAL_RESISTANCES)
-    resistances = {
-        heading: nominal[heading] * rng.uniform(0.95, 1.05)
-        for heading in CARDINAL_HEADINGS
-    }
-    measurements = []
-    for heading in CARDINAL_HEADINGS:
-        electrical_heading = (heading + 90) % 360
-        ratio = divider_ratio(resistances[electrical_heading], DEFAULT_PULLUP_OHMS)
-        readings = [ratio + rng.uniform(-0.001, 0.001) for _ in range(7)]
-        measurements.append((heading, readings))
-
-    table, offset = calibrated_table_from_cardinals_with_rotation(measurements)
-    assert offset == 90
-    assert all(table.match(median(readings))[0] == heading for heading, readings in measurements)
-
-
-@pytest.mark.parametrize("rotation", [22.5 + 45 * index for index in range(8)])
-def test_cardinal_calibration_rejects_intermediate_switch_positions(rotation):
-    nominal = dict(NOMINAL_RESISTANCES)
-    measurements = [
-        (heading, [divider_ratio(nominal[(heading + rotation) % 360], DEFAULT_PULLUP_OHMS)] * 3)
-        for heading in CARDINAL_HEADINGS
-    ]
-    with pytest.raises(CalibrationError, match="use --all-positions"):
-        calibrated_table_from_cardinals(measurements)
-
-
-def test_cardinal_calibration_checks_inferred_positions_and_headings():
+def test_table_from_measured_marks_checks_headings_separation_and_faults():
     measured = [(h, s) for h, s in nominal_measurements() if h in CARDINAL_HEADINGS]
     with pytest.raises(ValueError, match="eight headings"):
-        calibrated_table_from_cardinals(measured[:7])
-    # Noise at E and SE spreads into ESE between them, and is caught there.
-    noisy = [(h, [r[0] - 0.03, r[0], r[0] + 0.03] if h in (90.0, 135.0) else r) for h, r in measured]
-    with pytest.raises(CalibrationError, match="ESE"):
-        calibrated_table_from_cardinals(noisy)
-
-
-def test_calibration_rejects_neighbours_closer_than_min_separation():
+        table_from_measured_marks(measured[:7])
     east = divider_ratio(1_000, DEFAULT_PULLUP_OHMS)
-    # ENE measured 0.006 below E: unique and ordered, but too close to trust.
-    measured = [(h, [east - 0.006] * 4) if h == 67.5 else (h, s) for h, s in nominal_measurements()]
-    with pytest.raises(CalibrationError) as caught:
-        calibrated_table(measured)
-    assert caught.value.problems == [
-        "ENE (67.5) and E (90) are only 0.0060 apart (minimum 0.007)"
-    ]
-    assert len(calibrated_table(measured, min_separation=0.005).entries) == 16
-
-
-def test_calibration_rejects_samples_that_stray_towards_a_neighbour():
-    ene, east = divider_ratio(891, DEFAULT_PULLUP_OHMS), divider_ratio(1_000, DEFAULT_PULLUP_OHMS)
-    gap = east - ene
-    quiet = [ene] * 4
-    noisy = [ene, ene, ene, ene + 0.3 * gap]   # median unchanged, one sample 30% across
-    calibrated_table([(h, quiet if h == 67.5 else s) for h, s in nominal_measurements()])
-    with pytest.raises(CalibrationError, match=r"ENE \(67.5\) and E \(90\): samples stray") as error:
-        calibrated_table([(h, noisy if h == 67.5 else s) for h, s in nominal_measurements()])
-    assert error.value.headings == {67.5}
-
-
-@pytest.mark.parametrize(("sample_count", "bad_count", "accepted"), [
-    (19, 1, False), (24, 9, True), (24, 10, False),
-    (39, 14, True), (39, 15, False), (40, 15, True), (40, 16, False),
-])
-def test_calibration_bounds_transient_noise_by_sample_count(sample_count, bad_count, accepted):
-    measured = [(h, [samples[0]] * sample_count) for h, samples in nominal_measurements()]
-    east = dict(measured)[90.0][0]
-    values = [(h, [east] * (sample_count - bad_count) + [east + 0.1] * bad_count
-               if h == 90.0 else samples) for h, samples in measured]
-    if accepted:
-        assert calibrated_table(values).match(east)[0] == 90.0
-    else:
-        with pytest.raises(CalibrationError):
-            calibrated_table(values)
-
-
-@pytest.mark.parametrize("fault_ratio", [0.0, 1.0])
-def test_calibration_never_ignores_fault_samples_as_transients(fault_ratio):
-    measured = [(h, samples * 10) for h, samples in nominal_measurements()]
-    values = [(h, samples[:39] + [fault_ratio] if h == 90.0 else samples) for h, samples in measured]
-    with pytest.raises(CalibrationError, match="fault"):
-        calibrated_table(values)
+    close = [(h, [east - 0.006] * 4) if h == 135.0 else (h, s) for h, s in measured]
+    with pytest.raises(CalibrationError, match="only 0.0060 apart"):
+        table_from_measured_marks(close)
+    assert len(table_from_measured_marks(close, min_separation=0.005).entries) == 16
+    shorted = [(h, s[:3] + [0.0]) if h == 90.0 else (h, s) for h, s in measured]
+    with pytest.raises(CalibrationError, match="short fault"):
+        table_from_measured_marks(shorted)
 
 
 def test_calibrate_uses_40_samples_per_position_by_default(tmp_path):
@@ -2832,59 +2274,10 @@ def test_calibrate_uses_40_samples_per_position_by_default(tmp_path):
     assert count == 8 * 40
     metadata = json.loads(output.read_text())["metadata"]
     assert metadata["samples_per_position"] == 40
-    assert metadata["noise_transient_budget_per_position"] == 15
 
 
-@pytest.mark.parametrize("fraction, ok", [(0.4, True), (0.6, False)])
-def test_calibration_checks_the_lowest_position_against_the_short_threshold(fraction, ok):
-    ese = divider_ratio(688, DEFAULT_PULLUP_OHMS)  # lowest ratio; short threshold is half of it
-    low = ese - fraction * (ese - ese / 2)
-    measured = nominal_measurements(**{"112.5": [ese, ese, ese, low]})
-    if ok:
-        calibrated_table(measured)
-    else:
-        with pytest.raises(CalibrationError, match=r"ESE \(112.5\): lowest sample .* short threshold"):
-            calibrated_table(measured)
-
-
-@pytest.mark.parametrize("fraction, ok", [(0.4, True), (0.6, False)])
-def test_calibration_checks_the_highest_position_against_the_open_threshold(fraction, ok):
-    west = divider_ratio(120_000, DEFAULT_PULLUP_OHMS)  # highest ratio; open threshold is half way to 1
-    high = west + fraction * ((west + 1) / 2 - west)
-    measured = nominal_measurements(**{"270": [west, west, west, high]})
-    if ok:
-        calibrated_table(measured)
-    else:
-        with pytest.raises(CalibrationError, match=r"W \(270\): highest sample .* open threshold"):
-            calibrated_table(measured)
-
-
-def test_cli_calibrate_refuses_to_write_a_table_that_fails_the_checks(tmp_path):
-    position = {"heading": 0.0}
-    # This vane reads ENE as E: the two positions collapse together.
-    def volts():
-        heading = 90.0 if position["heading"] == 67.5 else position["heading"]
-        return vane_voltage(heading) - (0.002 if position["heading"] == 67.5 else 0.0)
-    adc = FakeADC({0: volts})
-    headings = iter(h for h, _ in NOMINAL_RESISTANCES)
-
-    def turn_vane(prompt):
-        if "Positions to retry" in prompt:
-            return ""
-        position["heading"] = next(headings)
-        return ""
-
-    output = tmp_path / "vane.json"
-    out = io.StringIO()
-    code = cli.main(["calibrate", "--output", str(output), "--samples", "2", "--all-positions"],
-                    adc_factory=lambda args: adc, out=out, input_fn=turn_vane, sleep=lambda _: None)
-    assert code == 1
-    assert not output.exists()
-    assert "ENE (67.5) and E (90) are only 0.0006 apart" in out.getvalue()
-
-
-@pytest.mark.parametrize("voltage", [0.0, 3.3])
-def test_cli_calibrate_labels_fault_readings(tmp_path, voltage):
+@pytest.mark.parametrize("voltage, fault", [(0.0, "short"), (3.3, "open")])
+def test_cli_calibrate_labels_fault_readings(tmp_path, voltage, fault):
     headings = iter(h for h, _ in NOMINAL_RESISTANCES)
 
     def turn_vane(prompt):
@@ -2895,11 +2288,10 @@ def test_cli_calibrate_labels_fault_readings(tmp_path, voltage):
     adc = FakeADC({0: voltage})
     output = tmp_path / "vane.json"
     out = io.StringIO()
-    assert cli.main(["calibrate", "--output", str(output), "--samples", "2"],
+    assert cli.main(["calibrate", "--output", str(output), "--samples", "3"],
                     adc_factory=lambda args: adc, out=out, input_fn=turn_vane,
                     sleep=lambda _: None) == 130
-    assert "(unrotated nominal reference: fault)" in out.getvalue()
-    assert "unrotated nominal reference: None" not in out.getvalue()
+    assert f"({fault} fault)" in out.getvalue()
     assert not output.exists()
     assert adc.closed
 
@@ -2907,9 +2299,10 @@ def test_cli_calibrate_labels_fault_readings(tmp_path, voltage):
 def test_cli_calibrate_reports_an_open_circuit_instead_of_crashing(tmp_path):
     output = tmp_path / "vane.json"
     out = io.StringIO()
-    code = cli.main(["calibrate", "--output", str(output), "--samples", "2"],
+    code = cli.main(["calibrate", "--output", str(output), "--samples", "3"],
                     adc_factory=lambda args: FakeADC({0: lambda: 3.3}), out=out,
-                    input_fn=lambda p: "", sleep=lambda _: None)
+                    input_fn=lambda p: "cancel" if "Redo the poor marks" in p else "",
+                    sleep=lambda _: None)
     assert code == 1
     assert not output.exists()
     assert "reads open" in out.getvalue()
@@ -3131,9 +2524,9 @@ def test_cli_read_reports_an_unusable_table_file(tmp_path):
 
 
 @pytest.mark.parametrize("option, value, reason", [
-    ("--samples", "1", "noise checks need at least 2"),
-    ("--samples", "0", "noise checks need at least 2"),
-    ("--samples", "-5", "noise checks need at least 2"),
+    ("--samples", "1", "use at least 3 readings"),
+    ("--samples", "0", "use at least 3 readings"),
+    ("--samples", "-5", "use at least 3 readings"),
     ("--min-separation", "0", "would disable the check"),
     ("--min-separation", "-0.004", "would disable the check"),
     ("--min-separation", "nan", "would disable the check"),
@@ -3153,7 +2546,7 @@ def test_cli_setup_requires_three_samples(capsys):
     with pytest.raises(SystemExit) as exited:
         cli.main(["setup", "--samples", "2"], adc_factory=lambda args: pytest.fail("ADC opened"))
     assert exited.value.code == 2
-    assert "too few for guided setup; use at least 3" in capsys.readouterr().err
+    assert "use at least 3 readings" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [
@@ -3190,12 +2583,12 @@ HUGE = 10 ** 400                        # an int too large for a float
 
 
 def _cal(heading=None, sample=None):
-    measured = nominal_measurements()
+    measured = [(h, s) for h, s in nominal_measurements() if h in CARDINAL_HEADINGS]
     if heading is not None:
         measured[-1] = (heading, measured[-1][1])
     if sample is not None:
         measured[0] = (measured[0][0], [sample] + list(measured[0][1][1:]))
-    return lambda: calibrated_table(measured)
+    return lambda: table_from_measured_marks(measured)
 
 
 @pytest.mark.parametrize("build, name", [
@@ -3213,7 +2606,9 @@ def _cal(heading=None, sample=None):
     (lambda: WindVane(FakeADC({}), offset_deg=math.nan), "offset_deg"),
     (lambda: WindVane(FakeADC({}), offset_deg=-math.inf), "offset_deg"),
     (lambda: WindVane(FakeADC({}), offset_deg=HUGE), "offset_deg"),
-    (lambda: calibrated_table(nominal_measurements(), min_separation=HUGE), "min_separation"),
+    (lambda: table_from_measured_marks(
+        [(h, s) for h, s in nominal_measurements() if h in CARDINAL_HEADINGS], min_separation=HUGE,
+    ), "min_separation"),
     (_cal(heading=math.nan), "heading_deg"),
     (_cal(sample=math.nan), "sample at"),
     (lambda: DirectionTable([(True, 0.2), (90, 0.5)]), "heading_deg"),
@@ -3251,13 +2646,13 @@ def test_cli_read_accepts_zero_interval():
     assert out.getvalue().count("\n") == 2
 
 
-def test_calibrated_table_rejects_single_samples_and_bad_min_separation():
-    single = [(h, s[:1]) for h, s in nominal_measurements()]
-    with pytest.raises(ValueError, match="at least 2 are needed"):
-        calibrated_table(single)
+def test_table_from_measured_marks_rejects_empty_captures_and_bad_min_separation():
+    marks = [(h, s) for h, s in nominal_measurements() if h in CARDINAL_HEADINGS]
+    with pytest.raises(ValueError, match="no samples"):
+        table_from_measured_marks([(h, []) if h == 0.0 else (h, s) for h, s in marks])
     for bad in (0.0, -0.004, math.nan, math.inf):
         with pytest.raises(ValueError, match="finite positive"):
-            calibrated_table(nominal_measurements(), min_separation=bad)
+            table_from_measured_marks(marks, min_separation=bad)
 
 
 @pytest.mark.parametrize("options, west_row, gap, tolerance", [
@@ -3297,33 +2692,28 @@ def test_cli_read_reports_faults():
     assert out.getvalue().startswith("FAULT open")
 
 
-@pytest.mark.parametrize("extra, left_out", [([], True), (["--all-positions"], False)])
-def test_cli_calibrate_leaves_out_a_mark_that_is_far_from_published(tmp_path, extra, left_out):
-    # E reads 10% high: in eight-position mode it matches no published position and does not vote.
+def test_cli_calibrate_leaves_out_a_mark_that_is_far_from_published(tmp_path):
+    # E reads 10% high: it matches no published position, so it cannot agree with the rest.
     position = {"heading": 0.0}
     adc = FakeADC({0: lambda: vane_voltage(position["heading"]) * (1.10 if position["heading"] == 90 else 1)})
 
     def turn_vane(prompt):
-        if "Positions to retry" in prompt:
-            pytest.fail("one off mark must not need a retry")
+        if "Redo just those" in prompt:
+            return "n"
         position["heading"] = float(prompt.split("(")[1].split(" deg")[0])
         return ""
 
     out = io.StringIO()
-    code = cli.main(["calibrate", "--output", str(tmp_path / "v.json"), "--samples", "2"] + extra,
+    code = cli.main(["calibrate", "--output", str(tmp_path / "v.json"), "--samples", "3"],
                     adc_factory=lambda args: adc, out=out, input_fn=turn_vane,
                     sleep=lambda _: None)
     assert code == 0
-    assert ("Disagreeing marks, not used: E (90)" in out.getvalue()) is left_out
+    assert "Disagreeing marks, not used: E (90)" in out.getvalue()
 
 
-@pytest.mark.parametrize("extra, prompts, gain", [
-    ([], 8, 1.0), (["--eight-positions"], 8, 1.0), (["--all-positions"], 16, 1.03),
-])
-def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts, gain):
-    # With --all-positions this vane reads 3% high everywhere and calibration absorbs that.
+def test_cli_calibrate_then_read_with_saved_table(tmp_path):
     position = {"heading": 0.0}
-    adc = FakeADC({0: lambda: vane_voltage(position["heading"]) * gain, 1: 3.3})
+    adc = FakeADC({0: lambda: vane_voltage(position["heading"]), 1: 3.3})
     asked = []
 
     def turn_vane(prompt):
@@ -3335,13 +2725,13 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts, gain
     output.write_text("old table\n")
     cal_out = io.StringIO()
     cli.main(
-        ["calibrate", "--output", str(output), "--samples", "3", "--supply-channel", "1"] + extra,
+        ["calibrate", "--output", str(output), "--samples", "3", "--supply-channel", "1"],
         adc_factory=lambda args: adc,
         out=cal_out,
         input_fn=turn_vane,
         sleep=lambda _: None,
     )
-    assert len(asked) == prompts
+    assert asked == list(CARDINAL_HEADINGS)
     assert [p.name for p in tmp_path.iterdir()] == ["vane.json"]     # no temp file left behind
     table = DirectionTable.from_json(output.read_text())
     assert len(table.entries) == 16
@@ -3349,18 +2739,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts, gain
     assert text.index("compass") < text.index("0.0 deg ratio")
     assert "gently hold the vane's pointer" in text
     assert "by hand" not in text
-    rows = [line for line in text.splitlines() if line.startswith("|") and " deg |" in line]
-    if prompts == 16:
-        assert len(rows) == 16
-    for row in rows if prompts == 16 else []:
-        cells = [c.strip() for c in row.strip("|").split("|")]
-        heading = float(cells[0].split()[0])
-        measured = prompts == 16 or heading % 45 == 0
-        assert cells[2] == ("measured" if measured else "inferred")
-        percent = float(cells[5].split("(")[1].rstrip("%)"))
-        assert percent == pytest.approx(3.0, abs=0.05 if measured else 0.5)
-    if prompts == 8:
-        assert "Rotation 0 deg" in text and "8 of 8 marks agree" in text
+    assert "Rotation 0 deg" in text and "8 of 8 marks agree" in text
     assert "WARNING" not in text
     # The printed follow-up command reads with the new table and the same supply wiring.
     command = shlex.split(text.split("Read headings with it:\n")[1].splitlines()[0])
