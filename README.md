@@ -10,18 +10,19 @@ The ADS1115 chip itself uses `0x48`–`0x4B`. Other addresses work only with
 ADS1115-compatible register devices; see the
 [address and compatibility notes](docs/hardware.md#address-and-cascading).
 
-> **Hardware status:** guided setup has now been run end to end on a Raspberry
-> Pi 3B+ with the reference MISOL vane and DFR0553 board (v0.2, 22 December
-> 2026). It detected the ADC, measured the eight compass marks, found that 7 of
-> the 8 agreed on one rotation of the published resistor table, offered the
-> Pi's local magnetic declination (+11.1° for Brisbane), installed the
-> calibration, and `misol-vane read` then gave steady headings. The one mark
-> that disagreed (NE) was a vane-placement slip, not a software fault.
+> **Hardware status:** guided setup has been run end to end three times on a
+> Raspberry Pi 3B+ with the reference MISOL vane and DFR0553 board (22 December
+> 2026, up to v0.2.6). Each run detected the ADC, measured the eight compass
+> marks, found a rotation of the published resistor table (8 of 8 marks agreed
+> on the latest), offered the Pi's local magnetic declination (+11.1° for
+> Brisbane), installed the calibration, and `misol-vane read` then gave steady
+> headings. v0.2.6's unmoved-vane check fired four times during setup.
 >
 > What this does **not** show: the headings have not been checked against an
-> independent reference, only against the marks set with a compass, and a vane
-> with 16 fixed positions can only be right to about ±11°. Treat accuracy as
-> unverified until you have turned the vane to a few known marks yourself. See
+> independent reference, and the three runs gave rotations of 279.5°, 290° and
+> 305.5°, a 26° spread that is more than one 22.5° switch step. Treat accuracy
+> and run-to-run repeatability as unverified until you have turned the vane to a
+> few known marks yourself. See
 > [evidence status](docs/validation-history.md#evidence-status).
 
 **Already set up? Read the vane from the Pi's shell:**
