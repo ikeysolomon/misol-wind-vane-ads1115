@@ -170,10 +170,10 @@ accuracy, so check the result against a known reference before relying on it.
 > capture.
 >
 > What this does **not** show: the headings have not been checked against an
-> independent reference, and the four runs gave rotations of 279.5°, 290°,
-> 305.5° and 289°, a 26° spread that is more than one 22.5° switch step. Treat
-> accuracy and run-to-run repeatability as unverified until you have turned the
-> vane to a few known marks yourself. See
+> independent reference. The previously reported rotation spread was calculated
+> from runs performed on versions before v0.2.8, so it should not be treated as
+> evidence of v0.2.8 repeatability. Repeatability on v0.2.8 has not yet been
+> established. See
 > [detailed validation history](docs/validation-history.md#evidence-status).
 
 ## Using the vane
