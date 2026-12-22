@@ -58,11 +58,12 @@ launch.
 
 ### End-to-end guided setup (22 December 2026)
 
-Guided `misol-vane setup --bus 1` was run to completion three times on a
+Guided `misol-vane setup --bus 1` was run to completion four times on a
 Raspberry Pi 3B+ with the reference MISOL vane and DFR0553 at `0x48`, A1 supply
 sensing, the default 4.7 kΩ pull-up and a Brisbane time zone (declination
-+11.1°, accepted each time). Each run was followed by `misol-vane read`, which
-used the saved file and declination and printed steady headings.
++11.1°, accepted each time); one further run (v0.2.7) was left unfinished. Each
+completed run was followed by `misol-vane read`, which used the saved file and
+declination and printed steady headings.
 
 | Run | Version | Rotation (std. error) | Marks agreeing | What happened |
 | --- | --- | ---: | --- | --- |
@@ -70,20 +71,25 @@ used the saved file and declination and printed steady headings.
 | 2 | v0.2.3 | 290° (5.2°) | 6, then 8 of 8 after redoing N and SE | The saved file is the [example calibration](examples/calibration.example.json). |
 | 3 | v0.2.6 | 305.5° (3.6°, spread 10.3°) | 8 of 8 first pass, high confidence | The unmoved-vane guard fired four times (below). Installed. |
 | 4 | v0.2.7 | 304.5° (3.9°, spread 9.4°) | 6 of 8, unchanged after two redos | SW and NW disagreed and stayed so: SW read 0.3187, 0.3188, 0.3188 and NW read 0.7723, 0.8749, 0.8748, each time from the same wrong position, so the extra samples could not change the vote. The NW redo equalled NE's reading (0.8747), which the guard missed because it compared only with the previous mark. The log ends at the third redo prompt. Fixed in v0.2.8. |
+| 5 | v0.2.8 | 289° (4.1°, spread 11.6°) | 7 of 8, then 8 of 8 after five NE captures, high confidence | Setup combined 480 samples from the unfinished v0.2.7 run. NE disagreed (0.8749 vs the expected 0.9325 or 0.8232); the prompt printed those expected values. Its redo read 0.7725, equal to NW, and the check fired: answering `redo` discarded and redid NW (0.7496). NE then read 0.7498 (kept), 0.8749 twice, and finally 0.9316 (sample range 0.8218–0.9332, the expected pair), which brought agreement to 8 of 8. Installed. |
 
-What run 3 shows:
+What runs 3 to 5 show:
 
-- **The guard works on hardware.** It caught E equal to NE (0.8749 vs 0.8747)
-  and W equal to SW (0.4545 vs 0.4546). It also fired twice at SW, where the
-  vane read 0.3188 both times: the S capture before it (0.3185, sample range
-  0.1276–0.3192) spans two positions and was probably taken while the vane was
-  still moving, so the guard blamed the wrong mark. It compares only with the
-  previous capture, so a bad previous capture misleads it. Setup now also
-  accepts `previous` at that prompt, which discards and redoes the earlier mark.
-- **Repeatability is not established.** The three rotations span 26°, more than
-  one 22.5° switch step, so setups with the same vane can give headings that
-  differ by more than a step. The likely cause is how the marks were set, but
-  that has not been tested.
+- **The unmoved-vane check works on hardware.** In run 3 it caught E equal to NE
+  (0.8749 vs 0.8747) and W equal to SW (0.4545 vs 0.4546). It also fired twice
+  at SW, where the vane read 0.3188 both times: the S capture before it (0.3185,
+  sample range 0.1276–0.3192) spans two positions and was probably taken while
+  the vane was still moving, so it blamed the wrong mark. Setup now accepts
+  `redo` at that prompt to discard and redo the earlier mark, and in run 5 that
+  corrected NW.
+- **Expected readings and pooled evidence worked in run 5.** The prompt's
+  expected values matched what NE finally read, and evidence from the unfinished
+  run was combined automatically. Four wrong-position redos in a row still did
+  not change the vote; the vane had to be placed where the expected values said.
+- **Repeatability is not established.** The four completed runs gave 279.5°,
+  290°, 305.5° and 289°, a 26° span, more than one 22.5° switch step, so setups
+  with the same vane can give headings that differ by more than a step. The
+  likely cause is how the marks were set, but that has not been tested.
 - **Accuracy is not confirmed.** The vane has 16 fixed positions, so each
   reading is only good to about ±11°, and the marks were set by compass with no
   independent reference. The bench sweep also still needs a return-to-start
@@ -135,7 +141,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
 | v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised in that run (see the 22 Dec end-to-end row) |
 | v0.1.0 installed-state `--setup` fast path launches on Pi 3B+ | 19 Dec 2026 immediate second installer invocation; answered `n` at first setup question | **Prompt launch confirmed:** no apt/fetch/pip work before prompt; calibration flow exercised in the later end-to-end run |
-| Guided `setup` completes end to end on Pi 3B+ | Three 22 Dec 2026 operator logs (v0.2.x, v0.2.3, v0.2.6): rotations 279.5°, 290°, 305.5°; declination +11.1°; install, then installed-CLI reads | **End-to-end path demonstrated three times** (v0.2.6: 8 of 8 on the first pass, unmoved-vane check fired four times); rotations span 26°, so repeatability is **not** established; heading accuracy against an independent reference not checked |
+| Guided `setup` completes end to end on Pi 3B+ | Four completed 22 Dec 2026 operator logs (v0.2.x, v0.2.3, v0.2.6, v0.2.8) plus one unfinished (v0.2.7): rotations 279.5°, 290°, 305.5°, 289°; declination +11.1°; install, then installed-CLI reads | **End-to-end path demonstrated four times** (v0.2.8: 8 of 8 after redoing NE, with expected readings, the unmoved-vane check and pooled evidence all exercised); rotations span 26°, so repeatability is **not** established; heading accuracy against an independent reference not checked |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
