@@ -89,8 +89,9 @@ samples; the interval is the delay between results. Fault samples are excluded
 and the JSON includes good and total counts. A missing or cancelled direction
 is `null`.
 
-For long-running reads, `--retries 3` permits three retries per result for
-supply faults and, separately, I²C errors or conversion timeouts. Override
+`read` retries I²C errors and conversion timeouts three times per result by
+default; supply faults are not retried. `--retries N` sets both budgets to `N`,
+and `--retries 0` disables retrying. Override
 either budget with `--supply-fault-retries` or `--io-fault-retries`. Retries
 warn, wait 0.1 seconds and restart the entire reading or average; a wedged bus
 may still require intervention. Calibration retries a position up to twice on a

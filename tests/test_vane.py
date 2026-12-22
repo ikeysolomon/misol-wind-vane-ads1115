@@ -2808,3 +2808,23 @@ def test_write_replacing_follows_a_symlink(tmp_path):
     link.symlink_to(real)
     _write_replacing(link, "new")
     assert link.is_symlink() and real.read_text() == "new"
+
+
+@pytest.mark.parametrize("extra, failures, expected", [
+    ([], 3, 0), ([], 4, 1), (["--retries", "0"], 1, 1), (["--io-fault-retries", "0"], 1, 1),
+])
+def test_read_retries_io_errors_by_default(extra, failures, expected):
+    remaining = failures
+
+    def voltage():
+        nonlocal remaining
+        if remaining:
+            remaining -= 1
+            raise OSError("Remote I/O error")
+        return vane_voltage(0.0)
+
+    assert cli.main(
+        ["read", "--nominal", "--count", "1", *extra],
+        adc_factory=lambda _: FakeADC({0: voltage}), sleep=lambda _: None,
+        out=io.StringIO(), err=io.StringIO(),
+    ) == expected

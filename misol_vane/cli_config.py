@@ -25,6 +25,7 @@ Use ``setup`` to detect I2C, select the ADS1115, calibrate every wind direction
 and install the calibration used by this driver's ``read`` command.
 """
 
+DEFAULT_IO_RETRIES = 3
 PULLUP_CHOICES_OHMS = (2_200.0, 4_700.0, 10_000.0, 22_000.0)
 
 
@@ -159,8 +160,9 @@ def build_parser() -> argparse.ArgumentParser:
     read.add_argument("--sample-interval", type=_non_negative_float, default=0.1,
                       help="seconds between samples when averaging (default 0.1)")
     read.add_argument("--retries",
-                      type=_finite(int, 0, True, "a non-negative whole number"), default=0, metavar="N",
-                      help="retry each supply and I2C fault up to N times per result (default 0)")
+                      type=_finite(int, 0, True, "a non-negative whole number"), metavar="N",
+                      help="retry each supply and I2C fault up to N times per result "
+                           f"(default {DEFAULT_IO_RETRIES} for I2C faults, 0 for supply faults)")
     read.add_argument("--supply-fault-retries",
                       type=_finite(int, 0, True, "a non-negative whole number"), metavar="N",
                       help="override --retries for supply voltage faults")

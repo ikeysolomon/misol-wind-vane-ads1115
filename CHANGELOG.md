@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.5
 
+- `read` now retries I2C errors and conversion timeouts 3 times per result by
+  default, so one bus glitch no longer stops continuous reading. Supply-voltage
+  faults still stop at once. `--retries 0` restores the old behaviour.
 - `setup --pullup` is now what pressing Enter selects at the resistor menu,
   instead of always 4.7 kOhm.
 - Redoing a mark with no faults now clears that mark's earlier short or open
