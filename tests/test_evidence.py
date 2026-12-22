@@ -217,7 +217,12 @@ def test_redoing_only_the_poor_marks_adds_to_the_evidence_until_the_rotation_pas
     assert redone and set(redone) == set(WRONG)
     assert "Marks to redo: NE (45), SE (135), SW (225)" in text
     assert "8 of 8 marks agree" in text
-    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 270
+    assert "Confidence: high, all 8 marks agree" in text
+    assert "After redoing NE, SE, SW, agreement improved" in text
+    metadata = json.loads(output.read_text())["metadata"]
+    history = metadata["rotation_estimate"]["agreement_history"]
+    assert history[0] == 5 and history[-1] == 8
+    assert metadata["nominal_electrical_offset_deg"] == 270
 
 
 def test_declining_to_redo_poor_marks_stops_without_writing(tmp_path):
@@ -240,3 +245,13 @@ def test_when_enough_marks_agree_the_dissenters_can_be_redone_or_left(tmp_path):
     assert result == 0
     assert measured == list(MARKS)
     assert "7 of 8 marks agree" in text
+    assert "Confidence: good, 7 of 8 agree" in text
+
+
+def test_a_pass_with_the_minimum_six_marks_is_reported_as_low_confidence(tmp_path):
+    result, output, text = setup(tmp_path, 3, wrong=(45.0, 135.0), dissenters="n")
+    assert result == 0
+    assert "6 of 8 marks agree" in text
+    assert "Confidence: low, only 6 of 8 agree" in text
+    history = json.loads(output.read_text())["metadata"]["rotation_estimate"]["agreement_history"]
+    assert history == [6]

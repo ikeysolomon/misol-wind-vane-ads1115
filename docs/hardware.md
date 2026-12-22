@@ -554,7 +554,9 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
   physical mounting angle; it is `null` for a table built from the 8 measured
   marks. A published-ladder table also records `metadata.table_source:
   "published_rotated"` and `metadata.rotation_estimate` (the rotation, its
-  standard error and spread, how many marks agreed, `earlier_samples_used`
+  standard error and spread, how many marks agreed, `agreement_history` (the
+  agreeing count after each evaluation, so a redo that helped is visible),
+  `earlier_samples_used`
   from previous runs, and each mark's centre, sample count and agreement).
   `metadata.declination_deg` and `metadata.declination_source` record an
   accepted magnetic declination (east positive; the source is `user` or

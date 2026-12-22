@@ -108,6 +108,7 @@ def _calibration_metadata(
             "marks": len(vote.marks),
             "disagreeing_headings_deg": list(vote.disagreeing),
             "earlier_samples_used": getattr(args, "earlier_samples_used", 0),
+            "agreement_history": list(getattr(args, "agreement_history", [])),
             "marks_detail": [
                 {"heading_deg": m.heading, "samples": m.samples,
                  "rotation_deg": None if m.centre is None else round(m.centre, 1)}
@@ -176,7 +177,21 @@ def _read_command(args: argparse.Namespace) -> str:
     return " ".join(shlex.quote(word) for word in words)
 
 
-def _write_vote(out, vote: RotationEstimate) -> None:
+def _confidence(vote: RotationEstimate) -> str:
+    total = len(vote.marks)
+    if vote.agreeing >= total:
+        return f"high, all {total} marks agree"
+    if vote.agreeing == total - 1:
+        return f"good, {vote.agreeing} of {total} agree; one mark is out"
+    return (
+        f"low, only {vote.agreeing} of {total} agree, which is the least that can pass; "
+        "check headings against a known mark after setup"
+    )
+
+
+def _write_vote(
+    out, vote: RotationEstimate, previous_agreeing: int | None = None, redone: list[float] | None = None,
+) -> None:
     out.write("\nThe samples at each mark point to a rotation of the published table:\n\n")
     out.write("|   Mark | Point | Samples | Rotation | Agrees |\n")
     out.write("|-------:|:-----:|--------:|---------:|:------:|\n")
@@ -186,11 +201,22 @@ def _write_vote(out, vote: RotationEstimate) -> None:
             f"| {mark.heading:4.0f}   | {compass_point(mark.heading):>3}   | {mark.samples:7d} "
             f"| {rotation:>8} | {'yes' if mark.agrees else 'no':^6} |\n"
         )
+    if previous_agreeing is not None and redone:
+        names = ", ".join(compass_point(h) for h in redone)
+        change = (
+            "improved" if vote.agreeing > previous_agreeing
+            else "did not change" if vote.agreeing == previous_agreeing else "got worse"
+        )
+        out.write(
+            f"\nAfter redoing {names}, agreement {change}: from {previous_agreeing} to "
+            f"{vote.agreeing} of {len(vote.marks)} marks.\n"
+        )
     if vote.rotation is not None:
         out.write(
             f"\nRotation {vote.rotation:g} deg (standard error {vote.standard_error:.1f} deg, "
             f"marks spread {vote.spread:.1f} deg): {vote.agreeing} of {len(vote.marks)} marks agree.\n"
         )
+        out.write(f"Confidence: {_confidence(vote)}.\n")
         if vote.disagreeing:
             names = ", ".join(f"{compass_point(h)} ({h:g})" for h in vote.disagreeing)
             out.write(f"Disagreeing marks, not used: {names}.\n")
@@ -550,7 +576,11 @@ def cmd_calibrate(
                 f"(last on {last_attempt}) with these. Run setup with --fresh to start over.\n"
             )
 
+    redone_marks: list[float] = []
+    agreement_history: list[int] = []
+
     def redo(marks: list[float]) -> None:
+        redone_marks[:] = marks
         for index, heading in enumerate(marks, 1):
             measure(heading)
             if interactive_setup:
@@ -568,7 +598,9 @@ def cmd_calibrate(
         if interactive_setup:
             _save_evidence(evidence_path, args, pooled)
         vote = rotation_estimate(pooled.values(), pullup_ohms(args))
-        _write_vote(out, vote)
+        _write_vote(out, vote, agreement_history[-1] if agreement_history else None, redone_marks)
+        agreement_history.append(vote.agreeing)
+        args.agreement_history = agreement_history
         inferred_from_marks = False
         saved_vote: RotationEstimate | None = vote
         try:

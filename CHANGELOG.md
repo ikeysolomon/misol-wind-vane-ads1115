@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2
+
+- Setup now says how much to trust a passing result. After the rotation it
+  prints `Confidence:` as high (all 8 marks agree), good (7 of 8) or low (6 of 8,
+  the least that can pass). After a redo it says whether agreement improved,
+  did not change or got worse, and by how much. The saved metadata gains
+  `rotation_estimate.agreement_history`, the number of agreeing marks after
+  each evaluation. No calibration algorithm changed.
+
 ## 0.2.1
 
 - Evidence kept from an earlier `setup` run is now also keyed on the assumed
