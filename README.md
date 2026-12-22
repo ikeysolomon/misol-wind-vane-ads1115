@@ -40,6 +40,7 @@ options are under [Quick Linux polling](#quick-linux-polling).
 - [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
 - [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
   compatibility and evidence.
+- [Validation history](docs/validation-history.md) — dated test results, hardware evidence and outstanding checks.
 - [Bill of materials](BOM.md) — parts and tools.
 - [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
 - [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
