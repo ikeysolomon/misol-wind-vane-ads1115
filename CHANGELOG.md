@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.6
 
 - A `measured` table now uses only the latest recording of each mark, so redoing
   a bad mark replaces it instead of being averaged with it.
+- Releases are now built and published by GitHub Actions.
 
 ## 0.2.5
 
