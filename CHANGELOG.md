@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A `measured` table now uses only the latest recording of each mark, so redoing
+  a bad mark replaces it instead of being averaged with it.
+
 ## 0.2.5
 
 - `read` now retries I2C errors and conversion timeouts 3 times per result by

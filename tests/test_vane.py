@@ -890,6 +890,27 @@ def test_setup_builds_from_the_eight_marks_for_a_vane_that_is_not_the_published_
         assert table.match(between)[0] == heading + 22.5
 
 
+def test_measured_marks_table_uses_the_latest_recording_of_a_redone_mark(tmp_path):
+    reads = {"east": 0}
+
+    def bumped_first_time(h):
+        if h != 90.0:
+            return UNLISTED_RATIOS[h]
+        reads["east"] += 1
+        return UNLISTED_RATIOS[h] + (0.015 if reads["east"] <= 3 else 0.0)
+
+    result, output, measured, _, _ = _measured_marks_setup(
+        tmp_path, bumped_first_time, ["", "measured"],
+    )
+    assert result == 0
+    assert measured.count(90.0) == 2
+    saved = json.loads(output.read_text())
+    assert set(saved["metadata"]["samples_recorded_by_heading"].values()) == {3}
+    table = DirectionTable.from_json(output.read_text())
+    east = next(ratio for heading, ratio in table.entries if heading == 90.0)
+    assert east == pytest.approx(UNLISTED_RATIOS[90.0])
+
+
 def test_measured_marks_option_is_not_offered_for_a_published_vane_with_a_split_vote(tmp_path):
     # Three marks 90 degrees off: most marks still match, but too few agree.
     wrong = {45.0, 135.0, 225.0}

@@ -654,7 +654,7 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
     faults. Noise does not.
   - A vane that is not the published type will not agree on a rotation. When at
     least 4 of the 8 marks match no published position, the redo prompt also
-    offers `measured`: the table is built from the 8 measured medians, and each
+    offers `measured`: the table is built from the median of each mark's latest recording, and each
     in-between position is its two neighbouring switches in parallel,
     `1/ratio = 1/ratio_a + 1/ratio_b − 1`, which holds for any eight-switch
     ring whatever its resistor values. Only separation (default 0.007) and

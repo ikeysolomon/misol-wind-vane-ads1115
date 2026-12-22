@@ -647,7 +647,8 @@ def cmd_calibrate(
                 out.write("Calibration cancelled; no file was written.\n")
                 return 1
             if choice == "measured":
-                recorded = [(h, [s for window in captures[h] for s in window]) for h in headings]
+                # Latest recording only: a median pooled with the one being redone is neither.
+                recorded = [(h, captures[h][-1]) for h in headings]
                 try:
                     table = table_from_measured_marks(recorded, args.min_separation)
                     check_capture_faults(table)
@@ -683,7 +684,8 @@ def cmd_calibrate(
     if interactive_setup and args.verify:
         setup_display.heading(out, 5, "Install calibration")
     samples_recorded = {
-        heading: sum(len(window) for window in captures[heading]) for heading in headings
+        heading: sum(len(window) for window in captures[heading][-1 if inferred_from_marks else 0:])
+        for heading in headings
     }
     _write_replacing(
         args.output,
