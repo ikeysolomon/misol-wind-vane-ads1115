@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.8
+
+- The unmoved-vane check now compares each capture with every earlier mark's
+  latest reading, not only the previous one. In a v0.2.7 run the NW redo read
+  0.8749, the same as NE, and was not caught because SW came just before it.
+  At the prompt, `redo` discards the earlier mark's last reading and redoes it
+  first (`previous` still works). The prompt names the matching mark.
+- When setup offers to redo poor marks, it now prints what each last read and
+  what it should read at the estimated rotation, for example
+  `SW (225): last read 0.3188; expect 0.2308 or 0.4535.` Marks resting between
+  two positions can read either. This is shown only when a rotation was found.
+
 ## 0.2.7
 
 - When setup says a capture matches the previous mark, you can now type

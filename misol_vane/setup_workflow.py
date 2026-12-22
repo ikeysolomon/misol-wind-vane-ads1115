@@ -282,6 +282,32 @@ def _forget_evidence(path: Path) -> None:
         pass
 
 
+def _write_expected_readings(
+    out, vote: RotationEstimate, marks: list[float], captures: dict[float, list[list[float]]],
+    pullup: float,
+) -> None:
+    """For poor marks, say what each last read and what the estimated rotation says it should read."""
+    if vote.rotation is None:
+        return
+    published = dict(DirectionTable.from_resistances(pullup_ohms=pullup).entries)
+    out.write(f"At the estimated rotation of {vote.rotation:g} deg, a poor mark should read about:\n")
+    for heading in marks:
+        windows = captures.get(heading)
+        seen = f"{median(windows[-1]):.4f}" if windows and windows[-1] else "nothing yet"
+        electrical = (heading + vote.rotation) % 360.0
+        lower = (electrical // 22.5) * 22.5 % 360.0
+        upper = (lower + 22.5) % 360.0
+        if electrical - (electrical // 22.5) * 22.5 < 0.25:
+            options = [lower]
+        elif (electrical // 22.5 + 1) * 22.5 - electrical < 0.25:
+            options = [upper]
+        else:
+            options = [lower, upper]
+        expected = " or ".join(f"{published[o]:.4f}" for o in options)
+        out.write(f"  {compass_point(heading)} ({heading:g}): last read {seen}; expect {expected}.\n")
+    out.write("A vane resting between two positions reads either one.\n")
+
+
 def _ask_redo(
     marks: list[float], out, input_fn: Callable[[str], str], allow_measured: bool,
 ) -> list[float] | Literal["measured"]:
@@ -534,7 +560,20 @@ def cmd_calibrate(
     out.write(CALIBRATION_INSTRUCTIONS.format(samples=args.samples))
     out.flush()
     captures: dict[float, list[list[float]]] = {}
-    last_capture: list[tuple[float, float]] = []
+    previous_mark: list[float] = []
+
+    def same_reading_as(heading: float, mid: float) -> float | None:
+        """The earlier mark whose latest reading equals ``mid``, if any (closest, then most recent)."""
+        found = [
+            (abs(median(windows[-1]) - mid), other) for other, windows in captures.items()
+            if other != heading and windows and windows[-1]
+            and abs(median(windows[-1]) - mid) <= SAME_READING_TOLERANCE
+        ]
+        if not found:
+            return None
+        best = min(found)[0]
+        close = [other for gap, other in found if gap <= best + 1e-9]
+        return previous_mark[0] if previous_mark and previous_mark[0] in close else close[0]
 
     def measure(heading: float) -> None:
         while True:
@@ -546,25 +585,28 @@ def cmd_calibrate(
             note = f"  ({fault} fault)" if fault else ""
             out.write(f"  {heading:5.1f} deg ratio {mid:.4f}{note}\n")
             out.write(f"  Sample range: {min(ratios):.4f} to {max(ratios):.4f}.\n")
-            # Marks 45 degrees apart sit on different switch positions, so an equal reading means no move.
-            if (last_capture and not fault and last_capture[0][0] != heading
-                    and abs(mid - last_capture[0][1]) <= SAME_READING_TOLERANCE):
-                previous_heading = last_capture[0][0]
+            # Two marks at least 45 degrees apart sit on different switch positions, so an
+            # equal reading means the vane was not moved, or an earlier reading was wrong.
+            other = None if fault else same_reading_as(heading, mid)
+            if other is not None:
+                which = (
+                    f"the previous mark, {compass_point(other)}"
+                    if previous_mark and previous_mark[0] == other else f"the {compass_point(other)} mark"
+                )
                 answer = input_fn(
-                    f"  This reading matches the previous mark, {compass_point(previous_heading)}: the vane "
-                    f"may not have moved. Move it to the {_direction_name(heading)} mark and press Enter "
-                    f"to record again, type 'previous' if the {compass_point(previous_heading)} reading "
-                    "was the wrong one (it is discarded and redone first), or type 'keep' to keep this "
-                    "reading: "
+                    f"  This reading matches {which}: the vane may not have moved. Move it to the "
+                    f"{_direction_name(heading)} mark and press Enter to record again, type 'redo' if the "
+                    f"{compass_point(other)} reading was the wrong one (it is discarded and redone first), "
+                    "or type 'keep' to keep this reading: "
                 ).strip().lower()
-                if answer == "previous":
-                    earlier = captures[previous_heading]
+                if answer in ("redo", "previous"):
+                    earlier = captures[other]
                     earlier.pop()
                     if not earlier:
-                        del captures[previous_heading]
-                    last_capture.clear()
-                    out.write(f"  Discarded the last {compass_point(previous_heading)} reading; recording it again.\n")
-                    measure(previous_heading)
+                        del captures[other]
+                    previous_mark.clear()
+                    out.write(f"  Discarded the last {compass_point(other)} reading; recording it again.\n")
+                    measure(other)
                     continue
                 if answer != "keep":
                     continue
@@ -578,7 +620,7 @@ def cmd_calibrate(
                 ]
                 windows[:] = [window for window in windows if window]
             windows.append(ratios)
-            last_capture[:] = [(heading, mid)]
+            previous_mark[:] = [heading]
             return
 
     def check_capture_faults(table: DirectionTable) -> None:
@@ -651,8 +693,10 @@ def cmd_calibrate(
             out.write(f"Calibration rejected; {args.output} not written:\n")
             for problem in error.problems:
                 out.write(f"  - {problem}\n")
+            redo_marks = sorted(error.headings) or list(headings)
+            _write_expected_readings(out, vote, redo_marks, captures, pullup_ohms(args))
             choice = _ask_redo(
-                sorted(error.headings) or list(headings), out, input_fn,
+                redo_marks, out, input_fn,
                 allow_measured=vote.rotation is None and vote.unmatched_count >= 4,
             )
             if not choice:
@@ -679,6 +723,7 @@ def cmd_calibrate(
             redo(choice)
             continue
         if vote.disagreeing:
+            _write_expected_readings(out, vote, list(vote.disagreeing), captures, pullup_ohms(args))
             marks = _offer_redo_of_dissenters(vote, out, input_fn)
             if marks:
                 redo(marks)

@@ -854,7 +854,7 @@ def _measured_marks_setup(tmp_path, ratio_for, answers):
         if "Redo the poor marks" in prompt:
             prompts.append(prompt)
             return next(choices)
-        if "matches the previous mark" in prompt:
+        if "may not have moved" in prompt:
             return "keep"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         measured.append(heading)
@@ -1114,7 +1114,7 @@ def test_setup_installs_when_a_few_marks_disagree_and_the_user_declines_a_redo(t
             return "N"
         if "Redo just those" in prompt:
             return "n"
-        if "matches the previous mark" in prompt:
+        if "may not have moved" in prompt:
             return "keep"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         measured.append(heading)
@@ -1164,6 +1164,8 @@ def test_setup_redoes_only_the_poor_marks_when_the_vote_is_split(tmp_path):
         if "Redo the poor marks" in prompt:
             assert output.read_text() == "existing"
             return ""
+        if "may not have moved" in prompt:
+            return "keep"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         measured.append(heading)
         return ""
@@ -1471,6 +1473,8 @@ def test_rejected_calibration_cancel_or_eof_preserves_existing_file(tmp_path, cl
             if closed_input:
                 raise EOFError
             return "cancel"
+        if "may not have moved" in prompt:
+            return "keep"
         heading = next(h for h in CARDINAL_HEADINGS if f"({h:g} deg)" in prompt)
         return ""
 

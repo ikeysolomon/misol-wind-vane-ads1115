@@ -69,6 +69,7 @@ used the saved file and declination and printed steady headings.
 | 1 | v0.2.x | 279.5° (4.2°) | 7 of 8 | NE disagreed: its capture (0.8748) equalled E's (0.8749) and its redo (0.7723) equalled NW's, so the vane was not moved. Installed on 7 of 8. |
 | 2 | v0.2.3 | 290° (5.2°) | 6, then 8 of 8 after redoing N and SE | The saved file is the [example calibration](examples/calibration.example.json). |
 | 3 | v0.2.6 | 305.5° (3.6°, spread 10.3°) | 8 of 8 first pass, high confidence | The unmoved-vane guard fired four times (below). Installed. |
+| 4 | v0.2.7 | 304.5° (3.9°, spread 9.4°) | 6 of 8, unchanged after two redos | SW and NW disagreed and stayed so: SW read 0.3187, 0.3188, 0.3188 and NW read 0.7723, 0.8749, 0.8748, each time from the same wrong position, so the extra samples could not change the vote. The NW redo equalled NE's reading (0.8747), which the guard missed because it compared only with the previous mark. The log ends at the third redo prompt. Fixed in v0.2.8. |
 
 What run 3 shows:
 

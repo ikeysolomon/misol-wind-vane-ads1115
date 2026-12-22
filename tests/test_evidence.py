@@ -57,6 +57,8 @@ def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup"
             return ""
         if "Supply-sense jumper channel" in prompt:
             return "1" if sense else "N"
+        if "may not have moved" in prompt:
+            return "keep"
         if "Redo the poor marks" in prompt:
             if fix_on_redo:
                 wrong.clear()
@@ -297,6 +299,64 @@ def test_a_reading_equal_to_the_previous_mark_asks_for_the_vane_to_be_moved(tmp_
     assert metadata["rotation_estimate"]["agreeing_marks"] == 8
 
 
+def run_where_an_earlier_mark_was_wrong(tmp_path, answer_to_guard):
+    """NE is captured on SE's position (wrong); SE, taken correctly later, then matches NE's reading."""
+    heading = 0.0
+    seen = []
+    prompts = []
+    fixed = False
+    output = tmp_path / "calibration.json"
+
+    def answer(prompt):
+        nonlocal heading, fixed
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Redo just those" in prompt:
+            return "n"
+        if "may not have moved" in prompt:
+            prompts.append(prompt)
+            fixed = answer_to_guard == "redo"
+            return answer_to_guard
+        heading = next(h for h, _ in NOMINAL_RESISTANCES if f"({h:g} deg)" in prompt)
+        seen.append(heading)
+        return ""
+
+    def voltage():
+        actual = 135.0 if heading == 45.0 and not fixed else heading
+        return vane_voltage((actual + 270.0) % 360)
+
+    out = io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    )
+    return result, output, prompts, seen, out.getvalue()
+
+
+def test_a_reading_equal_to_an_earlier_mark_not_just_the_previous_one_is_caught(tmp_path):
+    result, output, prompts, seen, text = run_where_an_earlier_mark_was_wrong(tmp_path, "redo")
+    assert result == 0
+    assert len(prompts) == 1 and "matches the NE mark" in prompts[0] and "previous mark" not in prompts[0]
+    # NE's wrong reading is discarded and redone, then SE is recorded again.
+    assert seen == [0.0, 45.0, 90.0, 135.0, 45.0, 135.0, 180.0, 225.0, 270.0, 315.0]
+    assert "Discarded the last NE reading" in text
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["samples_recorded_by_heading"]["45"] == 3
+    assert metadata["rotation_estimate"]["agreeing_marks"] == 8
+
+
+def test_poor_marks_are_shown_with_what_they_read_and_what_they_should(tmp_path):
+    result, _, text = setup(tmp_path, 3, wrong=(45.0,), dissenters="n")
+    assert result == 0
+    assert "At the estimated rotation of 270 deg, a poor mark should read about:" in text
+    assert "NE (45): last read 0.6357; expect 0.9325." in text
+
+
 def test_keeping_a_reading_the_guard_questioned_records_it(tmp_path):
     result, output, prompts = run_with_a_vane_left_on_the_previous_mark(tmp_path, "keep")
     assert result == 0 and len(prompts) == 1
@@ -339,7 +399,7 @@ def test_previous_redoes_the_earlier_mark_when_that_was_the_bad_capture(tmp_path
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
     assert result == 0
-    assert len(prompts) == 1 and "previous mark, S:" in prompts[0] and "'previous'" in prompts[0]
+    assert len(prompts) == 1 and "previous mark, S:" in prompts[0] and "'redo'" in prompts[0]
     assert seen == [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 180.0, 225.0, 270.0, 315.0]
     assert "Discarded the last S reading" in out.getvalue()
     metadata = json.loads(output.read_text())["metadata"]
