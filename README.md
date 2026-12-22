@@ -36,7 +36,7 @@ options are under [Quick Linux polling](#quick-linux-polling).
 
 ## Documentation
 
-- [Calibration process](docs/calibration-process.md) — illustrated steps for physical marking, guided setup and verification.
+- [Calibration process](docs/calibration-process.md) — illustrated steps for physical marking, guided setup and verification, with an [example calibration file](docs/examples/calibration.example.json).
 - [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
 - [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
   compatibility and evidence.

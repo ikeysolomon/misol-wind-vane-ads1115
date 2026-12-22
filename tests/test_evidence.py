@@ -1,12 +1,15 @@
 import io
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 from misol_vane import cli
 from misol_vane.setup_workflow import EVIDENCE_FILE_NAME
-from misol_vane.vane import DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, divider_ratio
+from misol_vane.vane import DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, divider_ratio
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "docs" / "examples" / "calibration.example.json"
 
 MARKS = (0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
 
@@ -268,3 +271,24 @@ def test_a_pass_with_the_minimum_six_marks_is_reported_as_low_confidence(tmp_pat
     assert "Confidence: low, only 6 of 8 agree" in text
     history = json.loads(output.read_text())["metadata"]["rotation_estimate"]["agreement_history"]
     assert history == [6]
+
+
+def test_the_example_calibration_loads_and_matches_what_setup_writes(tmp_path):
+    example = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    table = DirectionTable.from_json(EXAMPLE.read_text(encoding="utf-8"))
+    assert len(table.entries) == 16
+
+    result, output, _ = setup(tmp_path, 3, sense=True)
+    assert result == 0
+    written = json.loads(output.read_text())
+    assert set(example) == set(written)
+    # The test host has no time zone, so declination keys are the only extras.
+    declination = {"declination_deg", "declination_source"}
+    assert set(example["metadata"]) - declination == set(written["metadata"])
+    assert set(example["metadata"]["rotation_estimate"]) == set(written["metadata"]["rotation_estimate"])
+    assert example["metadata"]["table_source"] == "published_rotated"
+    assert example["metadata"]["nominal_electrical_offset_deg"] == example["metadata"]["rotation_estimate"]["rotation_deg"]
+    nominal = dict(NOMINAL_RESISTANCES)
+    for heading, ratio in table.entries:
+        expected = divider_ratio(nominal[(heading + 290.0) % 360.0], DEFAULT_PULLUP_OHMS)
+        assert ratio == pytest.approx(expected, abs=1e-5)
