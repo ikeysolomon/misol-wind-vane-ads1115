@@ -119,7 +119,8 @@ def detect_declination(
     tables: Sequence[str] = ZONE_TABLES,
 ) -> DetectedDeclination | None:
     """Magnetic declination near the Pi, or None when the time zone gives no location."""
-    zone = zone or timezone_name()
+    if zone is None:
+        zone = timezone_name()
     if not zone:
         return None
     coordinates = zone_coordinates(zone, tables)

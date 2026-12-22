@@ -122,7 +122,9 @@ def test_detect_declination_for_brisbane_is_about_eleven_degrees_east(tab):
     assert not found.outside_model_years
 
 
-def test_detect_declination_gives_nothing_without_a_known_zone(tab):
+def test_detect_declination_gives_nothing_without_a_known_zone(tab, monkeypatch):
+    # An explicit empty zone must not fall back to this machine's own time zone.
+    monkeypatch.setenv("TZ", "Australia/Brisbane")
     assert declination.detect_declination(zone="Etc/UTC", tables=tab) is None
     assert declination.detect_declination(zone="", tables=tab) is None
 

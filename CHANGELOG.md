@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `setup --pullup` is now what pressing Enter selects at the resistor menu,
+  instead of always 4.7 kOhm.
+- Redoing a mark with no faults now clears that mark's earlier short or open
+  samples, so one glitch no longer blocks installation until setup is restarted.
+- `detect_declination(zone="")` no longer falls back to the system time zone.
+- Messages say "an open fault", and a perfect agreement no longer prints "-0.0".
+
 ## 0.2.4
 
 - Setup now catches an unmoved vane. If a capture matches the previous mark's

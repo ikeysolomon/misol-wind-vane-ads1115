@@ -212,7 +212,7 @@ def collect_diagnostics(
             "fault": fault,
         }
         if fault:
-            warnings.append(f"Vane input reports a {fault} fault (ratio {ratio:.4f}); check the wiring.")
+            warnings.append(f"Vane input reports {'an' if fault == 'open' else 'a'} {fault} fault (ratio {ratio:.4f}); check the wiring.")
     return report
 
 

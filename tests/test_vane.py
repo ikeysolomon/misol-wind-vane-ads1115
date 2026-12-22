@@ -1,3 +1,4 @@
+import argparse
 import io
 import json
 import math
@@ -919,7 +920,7 @@ def test_measured_marks_option_still_refuses_duplicates_and_faults(tmp_path):
     result, output, _, _, text = _measured_marks_setup(tmp_path, with_open_sample, ["measured", "cancel"])
     assert result == 1
     assert output.read_text() == "existing"
-    assert "N (0): 1 of 3 samples report a open fault" in text
+    assert "N (0): 1 of 3 samples report an open fault" in text
 
 
 @pytest.mark.parametrize("verify", [False, True])
@@ -1192,7 +1193,8 @@ def test_setup_says_when_the_vane_does_not_match_the_published_ladder(tmp_path):
     assert output.read_text() == "existing"
 
 
-def test_fault_in_an_excluded_earlier_capture_still_blocks_calibration(tmp_path):
+@pytest.mark.parametrize("redo_is_clean", [True, False])
+def test_redo_clears_an_earlier_fault_only_when_it_is_clean(tmp_path, redo_is_clean):
     heading = 0.0
     captures = dict.fromkeys(CARDINAL_HEADINGS, 0)
     sample_index = 0
@@ -1210,22 +1212,34 @@ def test_fault_in_an_excluded_earlier_capture_still_blocks_calibration(tmp_path)
     def voltage():
         nonlocal sample_index
         sample_index += 1
-        if heading == 90 and captures[heading] == 1 and sample_index == 1:
+        if heading == 90 and (captures[heading] == 1 or not redo_is_clean) and sample_index == 1:
             return 0.0
         return vane_voltage((heading + 270) % 360)
 
     output = tmp_path / "vane.json"
     output.write_text("existing")
     out = io.StringIO()
-    assert cli.main(
+    result = cli.main(
         ["calibrate", "--output", str(output)],
         adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
         sleep=lambda _: None, out=out, err=io.StringIO(),
-    ) == 1
+    )
     assert captures[90.0] == 2
-    assert output.read_text() == "existing"
-    assert "All captured windows are checked for faults" in out.getvalue()
-    assert "Fault thresholds depend on the provisional table" in out.getvalue()
+    if redo_is_clean:
+        assert result == 0
+        assert output.read_text() != "existing"
+    else:
+        assert result == 1
+        assert output.read_text() == "existing"
+        assert "Faults stay recorded until the mark is redone" in out.getvalue()
+        assert "Fault thresholds depend on the provisional table" in out.getvalue()
+
+
+@pytest.mark.parametrize("given, expected", [(None, 4700.0), (10000.0, 10000.0), (6800.0, 6800.0)])
+def test_setup_pullup_menu_defaults_to_the_supplied_value(given, expected):
+    args = argparse.Namespace(pullup=given)
+    setup_workflow._select_setup_pullup(args, io.StringIO(), lambda _: "")
+    assert args.pullup == expected
 
 
 @pytest.mark.parametrize("verify", [False, True])
@@ -1817,7 +1831,7 @@ def test_cli_setup_checks_live_vane_connection_before_calibration(tmp_path, volt
         err=err,
     )
     assert code == 1
-    assert f"Connection check failed: ADS1115 A0 reports a {fault} fault" in err.getvalue()
+    assert f"Connection check failed: ADS1115 A0 reports {'an' if fault == 'open' else 'a'} {fault} fault" in err.getvalue()
     assert not output.exists()
 
 
