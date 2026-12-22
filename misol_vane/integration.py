@@ -1,0 +1,53 @@
+"""Hook for applications that read the vane in-process (for example indi-allsky).
+
+It adds no behaviour of its own: the vane is configured exactly as
+``misol-vane read`` configures it, by calling the same functions.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+from .cli import _SupplyCheckedADC, make_adc, make_vane, prepare_read
+from .cli_config import build_parser, default_calibration_path
+
+__all__ = ["default_calibration_path", "load_vane"]
+
+
+def load_vane(
+    *,
+    address: int = 0x48,
+    channel: int = 0,
+    supply_channel: int | None = None,
+    table_path: Path | None = None,
+):
+    """Return ``(vane, adc)`` ready for ``vane.read()``; call ``adc.close()`` when done.
+
+    The arguments are defaults. Settings saved in the calibration file replace
+    them, as they do for ``misol-vane read``. Raises ValueError for an unusable
+    calibration or settings, and OSError or ADS1115Error if the bus can't open.
+    """
+    argv = ["read"]
+    args = build_parser().parse_args(argv)
+    args.address = address
+    args.channel = channel
+    args.supply_channel = supply_channel
+    args.table = table_path
+    messages = io.StringIO()
+    if not prepare_read(args, argv, messages):
+        raise ValueError(messages.getvalue().strip())
+    if args.supply_channel == args.channel:
+        raise ValueError("supply channel must differ from the vane channel")
+    if args.full_scale <= args.supply_voltage:
+        raise ValueError("full_scale must exceed supply_voltage")
+
+    adc = make_adc(args)
+    reader = adc
+    if args.supply_channel is not None:
+        reader = _SupplyCheckedADC(adc, args.supply_channel, args.supply_voltage)
+    try:
+        return make_vane(args, reader, args._loaded_table), adc
+    except Exception:
+        adc.close()
+        raise
