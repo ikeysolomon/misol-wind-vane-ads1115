@@ -66,7 +66,7 @@
     }
   ],
   "metadata": {
-    "calibration_date": "2026-12-22T00:00:00+00:00",
+    "calibration_date": "2026-12-22T04:29:43+00:00",
     "bus": 1,
     "i2c_address": 72,
     "vane_channel": 0,
@@ -82,7 +82,7 @@
     "table_source": "published_rotated",
     "rotation_estimate": {
       "rotation_deg": 290.0,
-      "standard_error_deg": 5.2,
+      "standard_error_deg": 5.23,
       "marks_spread_deg": 14.8,
       "agreeing_marks": 8,
       "marks": 8,

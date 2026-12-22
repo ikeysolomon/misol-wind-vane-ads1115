@@ -84,9 +84,9 @@ Setup then asks you to revisit the eight directions and checks the decoded headi
 
 ## Example of a successful result
 
-[`examples/calibration.example.json`](examples/calibration.example.json) shows what a passing setup writes. It reproduces the figures from the 22 December 2026 run on a Pi 3B+ (see the [validation history](validation-history.md#end-to-end-guided-setup-22-december-2026)): a first pass with 6 of 8 marks agreeing, a redo of N and SE that brought it to 8 of 8, a rotation of 290°, A1 supply sensing, and a +11.1° declination for Brisbane.
+[`examples/calibration.example.json`](examples/calibration.example.json) shows what a passing setup writes. It is the calibration file saved by the 22 December 2026 run on a Pi 3B+ (see the [validation history](validation-history.md#end-to-end-guided-setup-22-december-2026)), copied unchanged from `~/.config/misol-vane/calibration.json`: a first pass with 6 of 8 marks agreeing, a redo of N and SE that brought it to 8 of 8, a rotation of 290°, A1 supply sensing, and a +11.1° declination for Brisbane. The Pi was running v0.2.3.
 
-It was generated with the project's own code from those reported figures, not copied from the Pi, so the date is approximate and the exact ratios are the published table rotated by 290°. A test checks that it still loads and has the same fields that setup writes today. The fields to look at are:
+The table entries are the published table rotated by 290°, so they are not individual measurements. A test checks that the file still loads and has the same fields that setup writes today. The fields to look at are:
 
 - `entries`: the 16 headings and ratios `read` decodes against.
 - `metadata.nominal_electrical_offset_deg` and `metadata.rotation_estimate`: the rotation, its standard error and spread, how many marks agreed, and `agreement_history` (here `[6, 8]`, a redo that helped).
