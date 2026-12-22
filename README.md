@@ -4,7 +4,6 @@
 
 Read an analogue wind vane with an ADS1115 ADC. The reference build uses a
 standalone **MISOL MS-WH-SP-WD** vane and a **DFRobot Gravity DFR0553** board.
-The DFR0553 address switch selects **`0x48` (default) or `0x49`**.
 
 **Calibrate the vane before relying on its wind-direction data.** Calibration
 aligns its resistance readings with compass directions and compensates for its
