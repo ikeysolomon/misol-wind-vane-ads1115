@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
+from .ads1115 import ADS1115
 from .cli import _SupplyCheckedADC, make_adc, make_vane, prepare_read
 from .cli_config import build_parser, default_calibration_path
 
@@ -43,7 +44,7 @@ def load_vane(
         raise ValueError("full_scale must exceed supply_voltage")
 
     adc = make_adc(args)
-    reader = adc
+    reader: ADS1115 | _SupplyCheckedADC = adc
     if args.supply_channel is not None:
         reader = _SupplyCheckedADC(adc, args.supply_channel, args.supply_voltage)
     try:
