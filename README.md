@@ -70,20 +70,30 @@ installation options, manual setup, offsets and other commands, see the
 - [Hardware setup](#hardware-setup)
   - [What you need](#what-you-need)
   - [Wiring](#wiring)
-- [Calibration and verification](#calibration-and-verification)
-  - [Calibration process and example file](docs/calibration-process.md)
-  - [Validation history and evidence status](docs/validation-history.md#evidence-status)
-- [Using the vane](#using-the-vane)
-  - [Continuous, single and counted readings](#using-the-vane)
-  - [Diagnostics and reporting](#diagnostics-and-reporting)
-- [Python API](#python-api)
-- [Documentation and reference material](#documentation)
-  - [Hardware notes and troubleshooting](docs/hardware.md)
   - [Bill of materials](BOM.md)
   - [Wiring diagrams](docs/wiring/)
-  - [Changelog](CHANGELOG.md)
-  - [Upstream driver reference](vendor/README.md)
+- [Calibration and verification](#calibration-and-verification)
+  - [Calibration process](docs/calibration-process.md)
+  - [Example calibration file](docs/examples/calibration.example.json)
+  - [Validation history and evidence](docs/validation-history.md)
+- [Using the vane](#using-the-vane)
+  - [Continuous readings](#continuous-readings)
+  - [Single and counted readings](#single-and-counted-readings)
+  - [Diagnostics and reporting](#diagnostics-and-reporting)
+- [Python API](#python-api)
+- [Hardware reference](docs/hardware.md)
+  - [Troubleshooting](docs/hardware.md#troubleshooting)
+  - [Installation and command reference](docs/hardware.md#installation-and-command-reference)
+  - [Finding the vane pair](docs/hardware.md#finding-the-vane-pair)
+  - [DFR0553 board](docs/hardware.md#the-dfr0553-board)
+  - [Divider and input limits](docs/hardware.md#divider-and-input-limits)
+  - [Address and cascading](docs/hardware.md#address-and-cascading)
+  - [Calibration and mounting](docs/hardware.md#calibration-and-mounting)
+  - [Bench resistance measurements](docs/hardware.md#bench-resistance-sweep)
+  - [Power consumption](docs/hardware.md#power-consumption)
 - [Development and contributing](#development-and-contributing)
+- [Changelog](CHANGELOG.md)
+- [Upstream driver reference](vendor/README.md)
 - [Licence](#licence)
 
 ## Hardware setup
@@ -162,7 +172,11 @@ accuracy, so check the result against a known reference before relying on it.
 
 ## Using the vane
 
-The saved calibration and hardware settings are used automatically.
+The saved calibration and hardware settings are used automatically. If no
+calibration is found, the command warns that it is using the uncalibrated
+nominal table.
+
+### Continuous readings
 
 Read continuously, approximately once a second:
 
@@ -170,14 +184,17 @@ Read continuously, approximately once a second:
 misol-vane read --interval 1
 ```
 
-Press Ctrl+C to stop. For a single reading, use:
+Press Ctrl+C to stop.
+
+### Single and counted readings
+
+For one reading:
 
 ```sh
 misol-vane read --count 1
 ```
 
-You can also request a fixed number of readings with `--count`. If no
-calibration is found, the command warns that the nominal table is uncalibrated.
+For a fixed number of readings, set `--count` to the number you need.
 
 ### Diagnostics and reporting
 
