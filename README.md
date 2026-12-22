@@ -1,5 +1,7 @@
 # Analogue wind vane driver for Raspberry Pi
 
+[![CI](https://github.com/ikeysolomon/misol-wind-vane-ads1115/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ikeysolomon/misol-wind-vane-ads1115/actions/workflows/ci.yml)
+
 Read an analogue wind vane with an ADS1115 ADC. The reference build uses a
 standalone **MISOL MS-WH-SP-WD** vane and a **DFRobot Gravity DFR0553** board.
 The DFR0553 address switch selects **`0x48` (default) or `0x49`**.
