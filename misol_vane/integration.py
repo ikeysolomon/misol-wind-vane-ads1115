@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .ads1115 import ADS1115
 from .cli import _SupplyCheckedADC, make_adc, make_vane, prepare_read
-from .cli_config import build_parser, default_calibration_path
+from .cli_config import WindVane, build_parser, default_calibration_path
 
 __all__ = ["default_calibration_path", "load_vane"]
 
@@ -22,7 +22,7 @@ def load_vane(
     channel: int = 0,
     supply_channel: int | None = None,
     table_path: Path | None = None,
-):
+) -> tuple[WindVane, ADS1115]:
     """Return ``(vane, adc)`` ready for ``vane.read()``; call ``adc.close()`` when done.
 
     The arguments are defaults. Settings saved in the calibration file replace
