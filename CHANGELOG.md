@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.7
 
 - When setup says a capture matches the previous mark, you can now type
   `previous` if the earlier reading was the wrong one (for example the vane was
