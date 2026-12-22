@@ -233,7 +233,7 @@ the calibration. Mounting and other vanes may differ.
 (≈33 kΩ), E (≈1 kΩ), S (≈3.9 kΩ) and W (≈120 kΩ). If any reading is far off,
 record your vane with `misol-vane calibrate`, then read with `--table` (see
 [Calibration and mounting](#calibration-and-mounting)). Measuring all 16
-positions is step 3 of [Hardware validation](#hardware-validation).
+positions is step 3 of [Validation history](validation-history.md#hardware-validation).
 
 ### Finding the vane pair
 
