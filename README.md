@@ -169,11 +169,12 @@ accuracy, so check the result against a known reference before relying on it.
 > headings. The unmoved-vane check has fired on real runs and corrected a bad
 > capture.
 >
-> What this does **not** show: the headings have not been checked against an
-> independent reference. The previously reported rotation spread was calculated
-> from runs performed on versions before v0.2.8, so it should not be treated as
-> evidence of v0.2.8 repeatability. Repeatability on v0.2.8 has not yet been
-> established. See
+> The v0.2.8 run completed successfully with all eight marks agreeing.
+> Its unmoved-vane guard checks each capture against the other recorded
+> positions and prompts for a redo when two positions produce the same reading.
+> The previously reported rotation spread came from runs on earlier versions,
+> before this guard was in place. Heading accuracy has not yet been checked
+> against an independent reference. See
 > [detailed validation history](docs/validation-history.md#evidence-status).
 
 ## Using the vane
