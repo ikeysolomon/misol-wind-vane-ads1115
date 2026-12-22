@@ -12,10 +12,6 @@ installed rotation. Without it, headings can be consistently offset—or
 unreliable if the vane's resistor ladder differs—corrupting logged data and
 downstream analysis.
 
-The ADS1115 chip itself uses `0x48`–`0x4B`. Other addresses work only with
-ADS1115-compatible register devices; see the
-[address and compatibility notes](docs/hardware.md#address-and-cascading).
-
 New install? Start with the [Raspberry Pi quick start](#raspberry-pi-quick-start).
 If the hardware is already set up, go straight to
 [using the vane](#using-the-vane).
@@ -109,6 +105,11 @@ installation options, manual setup, offsets and other commands, see the
 - Raspberry Pi running Raspberry Pi OS or Debian with Python 3.11 or newer.
 - Standalone vane with its own RJ11 cable, and an ADS1115 board. Other vanes
   and boards need electrical verification and calibration.
+- The reference build uses the ADS1115 on a DFRobot Gravity DFR0553 board.
+  Its address switch selects `0x48` (default) or `0x49`. The ADS1115 chip
+  supports addresses `0x48`–`0x4B`; other addresses work only with
+  ADS1115-compatible register devices. See the
+  [address and compatibility notes](docs/hardware.md#address-and-cascading).
 - A **4.7 kΩ resistor**, connecting leads, an A1 jumper and a multimeter.
 - A compass and a fan or hair dryer on cold for calibration.
 
