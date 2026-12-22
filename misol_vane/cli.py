@@ -22,7 +22,7 @@ from .ads1115 import (
     ADS1115Error, ADS1115TimeoutError, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS,
     scan_i2c_addresses,
 )
-from .cli_config import SupplyFaultError, build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
+from .cli_config import DEFAULT_IO_RETRIES, SupplyFaultError, build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
 from .diagnose import collect_diagnostics, format_report
 from .setup_workflow import (
     check_setup_connection,
@@ -244,8 +244,13 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
 def _read_with_retries(vane, args, sleep: Callable[[float], None], err):
     supply_attempts = 0
     io_attempts = 0
-    supply_retries = args.retries if args.supply_fault_retries is None else args.supply_fault_retries
-    io_retries = args.retries if args.io_fault_retries is None else args.io_fault_retries
+    # A bad supply voltage points at wiring, so it fails at once unless retries are asked for.
+    supply_retries = 0 if args.retries is None else args.retries
+    io_retries = DEFAULT_IO_RETRIES if args.retries is None else args.retries
+    if args.supply_fault_retries is not None:
+        supply_retries = args.supply_fault_retries
+    if args.io_fault_retries is not None:
+        io_retries = args.io_fault_retries
     while True:
         try:
             if args.average is not None:
