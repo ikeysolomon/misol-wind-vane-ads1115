@@ -677,6 +677,8 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
 
 ## Hardware validation
 
+### Earlier read-path and installer tests (16–19 December 2026)
+
 On 16 December 2026, a Raspberry Pi 3 Model B polled A0 with the MISOL vane
 connected, using the DFR0553 at `0x48` on I²C bus 1. Direct single-ended A0
 reads at ±4.096 V full scale gave:
@@ -709,9 +711,9 @@ non-supply-sense command assumed 3.3 V.
 This establishes the pinned package install, console entry point, real
 I²C/DFR0553 register path, and repeated live conversion path on the Pi. It does
 **not** establish that the vane was physically oriented at NNE, all 16 heading
-labels are correct, `--supply-channel` works, or the guided calibration can
-complete end to end (a later run did; see
-[End-to-end guided setup](#end-to-end-guided-setup-22-december-2026)).
+labels are correct, or `--supply-channel` works. These early tests covered the
+read path and installer only; end-to-end guided setup was demonstrated
+separately on 22 December (below).
 
 The streamlined v0.1.0 Linux installer was rerun later the same day as a
 normal, non-root `astro` user without `--setup`. It completed with exit 0,
@@ -719,13 +721,46 @@ preserved the existing I²C-group membership, updated the pinned checkout,
 rebuilt and reinstalled v0.1.0, and left an executable
 `~/.local/bin/misol-vane` link. A post-install five-sample JSON read again
 completed with no faults at 1.91563–1.91600 V. This validates the installer and
-post-install CLI path; it still does not validate the interactive guided setup.
+post-install CLI path.
 
 An immediate second run of the tagged installer with `--setup` skipped apt,
 Git fetch and pip work and entered the custom installer prompt. The test
 answered `n` to the first question, so setup exited intentionally before any
 hardware calibration. This validates the installed-state fast path and prompt
-launch, but not the rest of guided setup.
+launch.
+
+### End-to-end guided setup (22 December 2026)
+
+Guided `misol-vane setup --bus 1` v0.2 was run to completion on a Raspberry Pi
+3B+ with the reference MISOL vane and DFR0553 at `0x48`, A1 supply sensing and
+the default 4.7 kΩ pull-up. The operator's log shows:
+
+- the connection check passed (A0 ratio 0.8998) and all eight marks were
+  measured with 40 readings each, with tight sample ranges (about 0.001 of
+  ratio) at every mark;
+- 7 of 8 marks agreed on a rotation of the published table, giving 279.5°
+  (standard error 4.2°, spread 11.2°). Four marks pointed to 270° and three to
+  292.5°, so 279.5° is a blend of the two;
+- the NE mark disagreed. Its first capture (ratio 0.8748) equals the E capture
+  (0.8749), and its redo (0.7723) equals the NW capture (0.7723), so the vane
+  was not moved to NE either time. This was an operator slip, which the
+  estimator correctly flagged and excluded;
+- the Pi's time zone supplied a declination of +11.1° (Brisbane), which setup
+  offered and the operator accepted;
+- the calibration installed, and plain `misol-vane read --count 20` then used
+  the saved file and declination automatically and printed steady headings
+  (for example 181.6° S, 136.6° SE, 91.6° E, 316.6° NW, with in-between
+  positions such as 159.1° SSE and 69.1° ENE while turning).
+
+This demonstrates the full path on real hardware: setup, redo of a poor mark,
+declination, install and read. It does **not** confirm heading accuracy. The
+vane has 16 fixed positions, so each reading is only good to about ±11°, and
+the marks themselves were set by compass rather than checked against an
+independent reference. The bench sweep also still needs a return-to-start
+reading, and the SE sweep anomaly (14.08 kΩ where 16 kΩ was expected) should
+be repeated and recorded.
+
+### What still needs physical testing
 
 The code and the simulated tests can't settle three things; only physical
 testing can:
@@ -759,41 +794,6 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
    closest-pair gap. Record the results (board revision, supply, measured
    values) in an issue so the docs can cite a measurement.
 
-The installed-package I²C and 20-sample A0 read paths have been validated
-on a real Pi 3B+ (see above), and so has an end-to-end guided `misol-vane setup`
-(next section). The bench sweep still needs a return-to-start
-reading, and the SE sweep anomaly (14.08 kΩ where 16 kΩ was expected) should
-be repeated and recorded.
-
-### End-to-end guided setup (22 December 2026)
-
-Guided `misol-vane setup --bus 1` v0.2 was run to completion on a Raspberry Pi
-3B+ with the reference MISOL vane and DFR0553 at `0x48`, A1 supply sensing and
-the default 4.7 kΩ pull-up. The operator's log shows:
-
-- the connection check passed (A0 ratio 0.8998) and all eight marks were
-  measured with 40 readings each, with tight sample ranges (about 0.001 of
-  ratio) at every mark;
-- 7 of 8 marks agreed on a rotation of the published table, giving 279.5°
-  (standard error 4.2°, spread 11.2°). Four marks pointed to 270° and three to
-  292.5°, so 279.5° is a blend of the two;
-- the NE mark disagreed. Its first capture (ratio 0.8748) equals the E capture
-  (0.8749), and its redo (0.7723) equals the NW capture (0.7723), so the vane
-  was not moved to NE either time. This was an operator slip, which the
-  estimator correctly flagged and excluded;
-- the Pi's time zone supplied a declination of +11.1° (Brisbane), which setup
-  offered and the operator accepted;
-- the calibration installed, and plain `misol-vane read --count 20` then used
-  the saved file and declination automatically and printed steady headings
-  (for example 181.6° S, 136.6° SE, 91.6° E, 316.6° NW, with in-between
-  positions such as 159.1° SSE and 69.1° ENE while turning).
-
-This confirms the full path works on real hardware: setup, redo of a poor mark,
-declination, install and read. It does **not** confirm heading accuracy. The
-vane has 16 fixed positions, so each reading is only good to about ±11°, and
-the marks themselves were set by compass rather than checked against an
-independent reference.
-
 ## Evidence status
 
 | Claim | Basis | Status |
@@ -803,9 +803,9 @@ independent reference.
 | A real SparkFun vane resembles the table's voltage pattern | Third-party DFR0553 calibration (rrochati); `test_third_party_field_data_fits_the_nominal_table` | **Resemblance only, not a 16-position validation:** 14 of 16 within 40 mV, wider than the 30 mV closest gap; 4 levels missing; orientation inferred; not MISOL |
 | DFR0553 responds at `0x48` and returns live A0 conversions | I²C scan and [10-sample A0 poll](#hardware-validation) on a Raspberry Pi 3 Model B | Confirmed on bus 1; voltage accuracy and heading decoding not verified |
 | Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
-| v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised in that run (guided setup was later run end to end) |
+| v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised in that run (see the 22 Dec end-to-end row) |
 | v0.1.0 installed-state `--setup` fast path launches on Pi 3B+ | 19 Dec 2026 immediate second installer invocation; answered `n` at first setup question | **Prompt launch confirmed:** no apt/fetch/pip work before prompt; calibration flow exercised in the later end-to-end run |
-| Guided `setup` completes end to end on Pi 3B+ | 22 Dec 2026 operator log, v0.2: eight marks, 7 of 8 agreeing at 279.5°, declination +11.1°, install, then 20 installed-CLI reads | **End-to-end path confirmed:** steady headings from the saved calibration; one mark needed a redo that was not moved; heading accuracy against an independent reference not checked |
+| Guided `setup` completes end to end on Pi 3B+ | 22 Dec 2026 operator log, v0.2: eight marks, 7 of 8 agreeing at 279.5°, declination +11.1°, install, then 20 installed-CLI reads | **End-to-end path demonstrated:** steady headings from the saved calibration; the poor NE mark was an operator slip and was excluded; heading accuracy against an independent reference not checked |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
