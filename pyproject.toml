@@ -28,7 +28,7 @@ Repository = "https://github.com/ikeysolomon/misol-wind-vane-ads1115"
 Issues = "https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues"
 
 [project.optional-dependencies]
-test = ["pytest>=7", "ruff>=0.11,<1"]
+test = ["pytest>=7", "ruff>=0.11,<1", "mypy>=1.15"]
 
 [project.scripts]
 misol-vane = "misol_vane.cli:main"
