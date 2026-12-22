@@ -1,0 +1,79 @@
+name: Release
+
+# Runs when the version changes on main: tests, builds, then creates the vX.Y.Z tag
+# and GitHub release. "Run workflow" does the same by hand, optionally for an older commit.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - misol_vane/__init__.py
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit or branch to release (blank uses the selected branch)
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Check version and changelog
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' misol_vane/__init__.py)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Bad version '$version'"; exit 1; }
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::$tag is already released; nothing to do."
+            exit 0
+          fi
+          if tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") && [[ "$tagged" != "$(git rev-parse HEAD)" ]]; then
+            echo "::error::Tag $tag already points at $tagged"; exit 1
+          fi
+          if grep -qx '## Unreleased' CHANGELOG.md; then
+            echo "::error::Rename the Unreleased changelog section to a version first"; exit 1
+          fi
+          awk -v heading="## $version" '$0 == heading {found=1; next} /^## / {found=0} found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "::error::No changelog notes for $version"; exit 1; }
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          python -m pip install '.[test]' build
+          python -m pytest -q
+
+      - name: Build
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          python -m build
+          cp scripts/install-linux.sh dist/
+          (cd dist && sha256sum -- * > SHA256SUMS)
+
+      - name: Publish release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+            --target "$(git rev-parse HEAD)" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
