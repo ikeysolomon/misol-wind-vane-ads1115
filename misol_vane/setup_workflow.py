@@ -549,11 +549,23 @@ def cmd_calibrate(
             # Marks 45 degrees apart sit on different switch positions, so an equal reading means no move.
             if (last_capture and not fault and last_capture[0][0] != heading
                     and abs(mid - last_capture[0][1]) <= SAME_READING_TOLERANCE):
+                previous_heading = last_capture[0][0]
                 answer = input_fn(
-                    f"  This reading matches the previous mark, {compass_point(last_capture[0][0])}: the vane "
+                    f"  This reading matches the previous mark, {compass_point(previous_heading)}: the vane "
                     f"may not have moved. Move it to the {_direction_name(heading)} mark and press Enter "
-                    "to record again, or type 'keep' to keep this reading: "
+                    f"to record again, type 'previous' if the {compass_point(previous_heading)} reading "
+                    "was the wrong one (it is discarded and redone first), or type 'keep' to keep this "
+                    "reading: "
                 ).strip().lower()
+                if answer == "previous":
+                    earlier = captures[previous_heading]
+                    earlier.pop()
+                    if not earlier:
+                        del captures[previous_heading]
+                    last_capture.clear()
+                    out.write(f"  Discarded the last {compass_point(previous_heading)} reading; recording it again.\n")
+                    measure(previous_heading)
+                    continue
                 if answer != "keep":
                     continue
             windows = captures.setdefault(heading, [])

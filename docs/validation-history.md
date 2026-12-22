@@ -77,7 +77,8 @@ What run 3 shows:
   vane read 0.3188 both times: the S capture before it (0.3185, sample range
   0.1276–0.3192) spans two positions and was probably taken while the vane was
   still moving, so the guard blamed the wrong mark. It compares only with the
-  previous capture, so a bad previous capture misleads it.
+  previous capture, so a bad previous capture misleads it. Setup now also
+  accepts `previous` at that prompt, which discards and redoes the earlier mark.
 - **Repeatability is not established.** The three rotations span 26°, more than
   one 22.5° switch step, so setups with the same vane can give headings that
   differ by more than a step. The likely cause is how the marks were set, but

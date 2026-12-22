@@ -46,7 +46,7 @@ Setup measures the eight main marks in order: N, NE, E, SE, S, SW, W and NW. At 
 4. Press Enter when the vane is steady.
 5. Wait through the three-second countdown while the program takes 40 readings over five seconds.
 
-The default is 40 readings per mark. Every reading contributes to the estimate, including readings where the vane moves between adjacent positions. Work around the marks in order and take care not to swap or mislabel directions. Move the vane to each new mark before pressing Enter: two marks 45 degrees apart can never give the same reading, so if a capture matches the previous mark's reading, setup asks you to move the vane and record it again (or type `keep` to keep it).
+The default is 40 readings per mark. Every reading contributes to the estimate, including readings where the vane moves between adjacent positions. Work around the marks in order and take care not to swap or mislabel directions. Move the vane to each new mark before pressing Enter: two marks 45 degrees apart can never give the same reading, so if a capture matches the previous mark's reading, setup asks what to do. Press Enter to move the vane and record again. If the *previous* mark's reading was the wrong one (for example the vane was still moving when it was taken), type `previous` and setup discards that reading and redoes that mark first. Type `keep` to keep the new reading as it is.
 
 ## Understand the result and retries
 

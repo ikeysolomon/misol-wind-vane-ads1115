@@ -304,6 +304,50 @@ def test_keeping_a_reading_the_guard_questioned_records_it(tmp_path):
     assert metadata["rotation_estimate"]["agreeing_marks"] == 7
 
 
+def test_previous_redoes_the_earlier_mark_when_that_was_the_bad_capture(tmp_path):
+    # S was captured with the pointer already on SW's position; SW is then (rightly) the same reading.
+    heading = 0.0
+    seen = []
+    prompts = []
+    output = tmp_path / "calibration.json"
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt or "Install the calibration?" in prompt:
+            return "yes"
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Redo just those" in prompt:
+            return "n"
+        if "matches the previous mark" in prompt:
+            prompts.append(prompt)
+            return "previous"
+        heading = next(h for h, _ in NOMINAL_RESISTANCES if f"({h:g} deg)" in prompt)
+        seen.append(heading)
+        return ""
+
+    def voltage():
+        actual = 225.0 if heading == 180.0 and seen.count(180.0) == 1 else heading
+        return vane_voltage((actual + 270.0) % 360)
+
+    out = io.StringIO()
+    result = cli.main(
+        ["setup", "--output", str(output), "--samples", "3"],
+        adc_factory=lambda _: FakeADC({0: voltage, 1: 3.3}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    )
+    assert result == 0
+    assert len(prompts) == 1 and "previous mark, S:" in prompts[0] and "'previous'" in prompts[0]
+    assert seen == [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 180.0, 225.0, 270.0, 315.0]
+    assert "Discarded the last S reading" in out.getvalue()
+    metadata = json.loads(output.read_text())["metadata"]
+    # The bad S capture is gone, so S and SW each hold one capture and all marks agree.
+    assert metadata["samples_recorded_by_heading"]["180"] == 3
+    assert metadata["samples_recorded_by_heading"]["225"] == 3
+    assert metadata["rotation_estimate"]["agreeing_marks"] == 8
+
 def test_when_enough_marks_agree_the_dissenters_can_be_redone_or_left(tmp_path):
     measured = []
     result, output, text = setup(tmp_path, 3, wrong=(45.0,), dissenters="", fix_on_redo=True, measured=measured)

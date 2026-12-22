@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- When setup says a capture matches the previous mark, you can now type
+  `previous` if the earlier reading was the wrong one (for example the vane was
+  still moving). Setup discards that reading, records that mark again, then asks
+  for the current mark again. Before, the only options were to re-record the
+  current mark or `keep` it, which blamed the wrong mark in that case.
+
 ## 0.2.6
 
 - A `measured` table now uses only the latest recording of each mark, so redoing
