@@ -14,7 +14,7 @@ Do not move the housing after marking the directions. Account for magnetic decli
 
 ## Keep the Pi terminal within reach
 
-Calibration is driven by prompts in the Raspberry Pi terminal. You can sit beside the vane with the terminal open on the Pi, or use the Android app **Terminus** on your phone as an SSH terminal connected to the Pi. This lets you keep the prompts in your hand while positioning the vane outside.
+Calibration is driven by prompts in the Raspberry Pi terminal. You can sit beside the vane with the terminal open on the Pi, or use **Terminus**, an Android SSH client (an app for securely opening a command-line session on another computer), on your phone to connect to the Pi. This lets you keep the prompts in your hand while positioning the vane outside.
 
 Terminus is optional; it does not perform the calibration or communicate with the ADS1115 directly. The calibration command still runs on the Raspberry Pi. Make sure the phone can reach the Pi over your local network and that SSH is enabled and configured before starting. Keep the SSH session open throughout calibration.
 
