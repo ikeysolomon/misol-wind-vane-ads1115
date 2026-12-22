@@ -10,88 +10,9 @@ The ADS1115 chip itself uses `0x48`–`0x4B`. Other addresses work only with
 ADS1115-compatible register devices; see the
 [address and compatibility notes](docs/hardware.md#address-and-cascading).
 
-**What calibration does and why it matters:** For a vane matching the
-published resistor ladder, calibration measures eight compass directions,
-estimates the rotational offset and rotates the published table to match the
-vane's installed orientation. This lets the vane report the correct compass
-direction regardless of its mounting rotation, without fitting a new resistance
-curve. If calibration is skipped, the reported directions may be consistently
-offset from true compass directions, affecting logged data, displays and
-downstream analysis.
-
-If the vane uses a different resistor ladder, setup can instead build a table
-from eight measured directions. Skipping this step risks incorrect or
-unreliable readings because the published resistance values may not match the
-vane. Calibration is strongly recommended before relying on wind-direction
-data.
-
-> **Hardware status:** guided setup has been run end to end four times on a
-> Raspberry Pi 3B+ with the reference MISOL vane and DFR0553 board (22 December
-> 2026, up to v0.2.8). Each run detected the ADC, measured the eight compass
-> marks, found a rotation of the published resistor table (8 of 8 marks agreed
-> on the latest, after redoing one mark with the expected readings shown),
-> offered the Pi's local magnetic declination (+11.1° for Brisbane), installed
-> the calibration, and `misol-vane read` then gave steady headings. The
-> unmoved-vane check has fired on real runs and corrected a bad capture.
->
-> What this does **not** show: the headings have not been checked against an
-> independent reference, and the four runs gave rotations of 279.5°, 290°,
-> 305.5° and 289°, a 26° spread that is more than one 22.5° switch step. Treat
-> accuracy and run-to-run repeatability as unverified until you have turned the
-> vane to a few known marks yourself. See
-> [evidence status](docs/validation-history.md#evidence-status).
-
-**Already set up? Read the vane from the Pi's shell:**
-
-```sh
-misol-vane read --interval 1   # one reading a second; Ctrl+C to stop
-misol-vane read --count 1      # a single reading
-```
-
-New install? Follow the [quick start](#raspberry-pi-quick-start) first. More
-options are under [Quick Linux polling](#quick-linux-polling).
-
-## Documentation
-
-- [Calibration process](docs/calibration-process.md) — illustrated steps for physical marking, guided setup and verification, with an [example calibration file](docs/examples/calibration.example.json).
-- [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
-- [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
-  compatibility and evidence.
-- [Validation history](docs/validation-history.md) — dated test results, hardware evidence and outstanding checks.
-- [Bill of materials](BOM.md) — parts and tools.
-- [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
-- [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
-
-## What you need
-
-- Raspberry Pi running Raspberry Pi OS or Debian with Python 3.11 or newer.
-- Standalone vane with its own RJ11 cable, and an ADS1115 board. Other vanes
-  and boards need electrical verification and calibration.
-- A **4.7 kΩ resistor**, connecting leads, an A1 jumper and a multimeter.
-- A compass and a fan or hair dryer on cold for calibration.
-
-See the [bill of materials](BOM.md) for connectors and tools.
-
-## Wiring
-
-**Disconnect power first.** Find the vane's two wires with a multimeter; do
-not assume its RJ11 pinout or wire colours. See
-[finding the vane pair](docs/hardware.md#finding-the-vane-pair).
-
-1. Connect the DFR0553 I²C VCC, SDA, SCL and GND to the Pi's 3V3 (pin 1),
-   SDA (pin 3), SCL (pin 5) and GND (pin 6), respectively.
-2. Connect the 4.7 kΩ resistor between A0 `+` and A0 signal. Connect the vane
-   between A0 signal and A0 GND.
-3. Jumper A1 signal to A1 `+` for supply sensing. If omitted, select no supply
-   sensing during setup and configure the assumed supply voltage.
-
-**Never connect the pull-up to the Pi's 5 V pins.** Match pins by their labels,
-not cable colours. **Register compatibility does not make boards electrically
-interchangeable:** check another board's supply, pull-ups, series resistors and
-input loading before wiring it ([board compatibility](docs/hardware.md#the-dfr0553-board)).
-Setup must use the fitted pull-up value; recalibrate if it changes.
-
-![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg)
+New install? Start with the [Raspberry Pi quick start](#raspberry-pi-quick-start).
+If the hardware is already set up, go straight to
+[using the vane](#using-the-vane).
 
 ## Raspberry Pi quick start
 
@@ -115,15 +36,19 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    `/dev/i2c-1` is unavailable. Add the `export` line to `~/.profile` for
    future shells.
 
-3. With the vane fixed in its installed orientation, start guided setup:
+3. Wire the hardware as described in
+   [Hardware setup](#hardware-setup), then fix the vane in its installed
+   orientation and start guided setup:
 
    ```sh
    misol-vane setup --bus 1
    ```
 
-   Follow the prompts to select the ADC, pull-up and supply channel, then complete the eight-point calibration. Follow the [illustrated calibration guide](docs/calibration-process.md) for the physical marking procedure, setup prompts and verification steps.
-
-   For the optional live check, add `--verify` to the setup command. After setup, turn the vane to several known directions and check the output as described in the calibration guide.
+   Follow the prompts to select the ADC, pull-up and supply channel, then
+   complete the eight-point calibration. The
+   [calibration process](docs/calibration-process.md) explains the physical
+   marking procedure, prompts and verification. For the optional live check,
+   add `--verify` to the setup command.
 
 4. Confirm the readings:
 
@@ -132,37 +57,116 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    ```
 
    Turn the vane to several known directions and check the displayed compass
-   points. Calibration cannot catch every mislabelled position. If the ADC
-   is not detected, readings jump, or a fault appears, see
-   [troubleshooting](docs/hardware.md#troubleshooting). To keep polling, run
-   `misol-vane read --interval 1` (see [Quick Linux polling](#quick-linux-polling)).
+   points. Calibration cannot catch every mislabelled position; see
+   [Calibration and verification](#calibration-and-verification).
 
 Setup saves the calibration and hardware settings for subsequent reads. For
-installation options, manual setup, offsets and other commands, see
+installation options, manual setup, offsets and other commands, see the
 [installation and command reference](docs/hardware.md#installation-and-command-reference).
-Run `misol-vane --help` for command-line help.
 
-### Quick Linux polling
+## Hardware setup
 
-After setup, continuously print the current direction approximately once a
-second:
+### What you need
+
+- Raspberry Pi running Raspberry Pi OS or Debian with Python 3.11 or newer.
+- Standalone vane with its own RJ11 cable, and an ADS1115 board. Other vanes
+  and boards need electrical verification and calibration.
+- A **4.7 kΩ resistor**, connecting leads, an A1 jumper and a multimeter.
+- A compass and a fan or hair dryer on cold for calibration.
+
+See the [bill of materials](BOM.md) for connectors and tools.
+
+### Wiring
+
+**Disconnect power first.** Find the vane's two wires with a multimeter; do
+not assume its RJ11 pinout or wire colours. See
+[finding the vane pair](docs/hardware.md#finding-the-vane-pair).
+
+1. Connect the DFR0553 I²C VCC, SDA, SCL and GND to the Pi's 3V3 (pin 1),
+   SDA (pin 3), SCL (pin 5) and GND (pin 6), respectively.
+2. Connect the 4.7 kΩ resistor between A0 `+` and A0 signal. Connect the vane
+   between A0 signal and A0 GND.
+3. Jumper A1 signal to A1 `+` for supply sensing. If omitted, select no supply
+   sensing during setup and configure the assumed supply voltage.
+
+**Never connect the pull-up to the Pi's 5 V pins.** Match pins by their labels,
+not cable colours. **Register compatibility does not make boards electrically
+interchangeable:** check another board's supply, pull-ups, series resistors and
+input loading before wiring it
+([board compatibility](docs/hardware.md#the-dfr0553-board)).
+Setup must use the fitted pull-up value; recalibrate if it changes.
+
+![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg)
+
+## Calibration and verification
+
+**What calibration does and why it matters:** For a vane matching the
+published resistor ladder, calibration measures eight compass directions,
+estimates the rotational offset and rotates the published table to match the
+vane's installed orientation. This lets the vane report the correct compass
+direction regardless of its mounting rotation, without fitting a new resistance
+curve. If calibration is skipped, the reported directions may be consistently
+offset from true compass directions, affecting logged data, displays and
+downstream analysis.
+
+If the vane uses a different resistor ladder, setup can instead build a table
+from eight measured directions. Skipping this step risks incorrect or
+unreliable readings because the published resistance values may not match the
+vane. Calibration is strongly recommended before relying on wind-direction
+data.
+
+Follow the [illustrated calibration process](docs/calibration-process.md) for
+the physical marking procedure, guided setup and verification. After setup,
+turn the vane to several known directions and confirm that the reported
+compass points agree. Calibration does not independently prove heading
+accuracy, so check the result against a known reference before relying on it.
+
+> **Hardware evidence status:** guided setup has been run end to end four
+> times on a Raspberry Pi 3B+ with the reference MISOL vane and DFR0553 board
+> (22 December 2026, up to v0.2.8). Each run detected the ADC, measured the
+> eight compass marks, found a rotation of the published resistor table (8 of
+> 8 marks agreed on the latest, after redoing one mark with the expected
+> readings shown), offered the Pi's local magnetic declination (+11.1° for
+> Brisbane), installed the calibration, and `misol-vane read` then gave steady
+> headings. The unmoved-vane check has fired on real runs and corrected a bad
+> capture.
+>
+> What this does **not** show: the headings have not been checked against an
+> independent reference, and the four runs gave rotations of 279.5°, 290°,
+> 305.5° and 289°, a 26° spread that is more than one 22.5° switch step. Treat
+> accuracy and run-to-run repeatability as unverified until you have turned the
+> vane to a few known marks yourself. See
+> [detailed validation history](docs/validation-history.md#evidence-status).
+
+## Using the vane
+
+The saved calibration and hardware settings are used automatically.
+
+Read continuously, approximately once a second:
 
 ```sh
 misol-vane read --interval 1
 ```
 
-Press Ctrl+C to stop. Use `misol-vane read --count 1` for one reading. The
-saved calibration and hardware settings are used automatically; if no
+Press Ctrl+C to stop. For a single reading, use:
+
+```sh
+misol-vane read --count 1
+```
+
+You can also request a fixed number of readings with `--count`. If no
 calibration is found, the command warns that the nominal table is uncalibrated.
 
-### Reporting a problem
+### Diagnostics and reporting
 
-Run `misol-vane diagnose` and paste the output into your report. It collects the
-versions, I²C addresses, ADC configuration, per-channel voltages and raw counts,
-measured supply range and calibration details in one place. See
+Run `misol-vane diagnose` and include its output when reporting a problem. It
+collects the versions, I²C addresses, ADC configuration, per-channel voltages
+and raw counts, measured supply range and calibration details in one place.
+For symptoms, causes and fixes, see
+[troubleshooting](docs/hardware.md#troubleshooting) and
 [reporting a hardware issue](docs/hardware.md#installation-and-command-reference).
 
-## Python
+## Python API
 
 ```python
 from pathlib import Path
@@ -182,7 +186,21 @@ Channels are integers 0–3. The supply channel must differ from the vane
 channel, including with a custom ADC. Faults are excluded from averages;
 ADC errors raise an exception.
 
-## Development
+## Documentation
+
+- [Calibration process](docs/calibration-process.md) — illustrated physical
+  marking, guided setup and verification, with an
+  [example calibration file](docs/examples/calibration.example.json).
+- [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
+- [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
+  compatibility and evidence.
+- [Validation history](docs/validation-history.md) — dated test results,
+  hardware evidence and outstanding checks.
+- [Bill of materials](BOM.md) — parts and tools.
+- [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
+- [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
+
+## Development and contributing
 
 ```sh
 pip install -e .[test]
@@ -192,20 +210,19 @@ python tools/make_diagrams.py  # after changing the vane table or diagram code
 ```
 
 CI tests Python 3.11 and 3.13 on x86-64. Simulated tests do not establish
-physical heading accuracy.
-CI also builds and inspects the wheel and source distribution, then smoke-tests
-the installed wheel. The version tests check the release references in this
-README, the installer and the changelog against the package version.
+physical heading accuracy. CI also builds and inspects the wheel and source
+distribution, then smoke-tests the installed wheel. The version tests check
+the release references in this README, the installer and the changelog
+against the package version.
 
 The installed-package version check is skipped when package metadata is
-unavailable. The console-script test runs when `MISOL_VANE_TEST_CONSOLE_SCRIPT`
-points to an installed `misol-vane` command; CI points it at the wheel install.
+unavailable. The console-script test runs when
+`MISOL_VANE_TEST_CONSOLE_SCRIPT` points to an installed `misol-vane` command;
+CI points it at the wheel install.
 
-## Contributing
-
-[Open an issue](https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues)
-for bugs, ideas or hardware measurements, or submit a pull request. Include
-reproduction steps or your vane model, wiring and measurements as appropriate.
+For bugs, ideas or hardware measurements, [open an issue](https://github.com/ikeysolomon/misol-wind-vane-ads1115/issues)
+or submit a pull request. Include reproduction steps or your vane model,
+wiring and measurements as appropriate.
 
 ## Licence
 
