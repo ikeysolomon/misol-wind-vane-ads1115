@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.15
+
+- Eight-position setup now estimates the rotation of the published table from
+  every sample rather than from each mark's median. A mark placed between two
+  positions makes the vane hop between them, and that information used to be
+  discarded. The rotation is a continuous value (rounded to 0.5°) when at
+  least 6 of the 8 marks agree within 22.5°; a wide spread is warned about but
+  does not block. Metadata key `rotation_vote` is replaced by
+  `rotation_estimate`.
+- Evidence now builds up across `setup` runs: a run that does not pass keeps
+  its per-mark counts in `setup-evidence.json` beside `--output` (same ADC
+  settings, up to 7 days) and the next run pools them. A successful install
+  deletes the file; `--fresh` discards it. Eight-position mode no longer
+  recaptures automatically; that stays in `--all-positions`.
+- Setup offers the local magnetic declination (east positive), computed
+  offline from the Pi's time zone and the WMM2025 model. Enter accepts, a
+  number overrides, `N` skips, and `--declination DEGREES|none` skips the
+  prompt. It is saved as `declination_deg` and `read` applies it unless
+  `--offset` is given. Without a recognisable time zone setup only prints a note.
+- `--verify` accepts a rotation that is not a multiple of 22.5°.
+- `diagnose` reports the saved declination.
+
 ## 0.1.14
 
 - A vane that is not the published type no longer has to measure all 16

@@ -1019,11 +1019,11 @@ def test_setup_builds_from_the_eight_marks_for_a_vane_that_is_not_the_published_
 
 
 def test_measured_marks_option_is_not_offered_for_a_published_vane_with_a_split_vote(tmp_path):
-    # Three marks half a step off: most marks still match the published table.
+    # Three marks 90 degrees off: most marks still match, but too few agree.
     wrong = {45.0, 135.0, 225.0}
     result, _, _, prompts, _ = _measured_marks_setup(
         tmp_path,
-        lambda h: vane_voltage((h + (22.5 if h in wrong else 0.0) + 270.0) % 360) / 3.3,
+        lambda h: vane_voltage((h + (90.0 if h in wrong else 0.0) + 270.0) % 360) / 3.3,
         [""],
     )
     assert result == 1
@@ -1238,12 +1238,13 @@ def test_setup_installs_in_one_pass_when_a_few_marks_disagree(tmp_path):
     )
     assert result == 0
     assert measured == list(CARDINAL_HEADINGS)
-    assert "Rotation 270 deg: 7 of 8 marks agree" in out.getvalue()
+    assert "Rotation 270 deg" in out.getvalue()
+    assert "7 of 8 marks agree" in out.getvalue()
     assert "Disagreeing marks, not used: NE (45)" in out.getvalue()
     metadata = json.loads(output.read_text())["metadata"]
     assert metadata["table_source"] == "published_rotated"
-    assert metadata["rotation_vote"]["agreeing_marks"] == 7
-    assert metadata["rotation_vote"]["disagreeing_headings_deg"] == [45.0]
+    assert metadata["rotation_estimate"]["agreeing_marks"] == 7
+    assert metadata["rotation_estimate"]["disagreeing_headings_deg"] == [45.0]
     assert metadata["nominal_electrical_offset_deg"] == 270
     table = DirectionTable.from_json(output.read_text())
     for physical, _ in NOMINAL_RESISTANCES:
@@ -1273,9 +1274,9 @@ def test_setup_redoes_only_disagreeing_marks_when_the_vote_is_split(tmp_path):
         return ""
 
     def voltage():
-        # First time round, three marks sit half a step away from where they should.
+        # First time round, three marks sit 90 degrees away from where they should.
         first_time = measured.count(heading) == 1
-        actual = heading + 22.5 if heading in wrong and first_time else heading
+        actual = heading + 90.0 if heading in wrong and first_time else heading
         return vane_voltage((actual + 270.0) % 360)
 
     out = io.StringIO()
@@ -1285,11 +1286,13 @@ def test_setup_redoes_only_disagreeing_marks_when_the_vote_is_split(tmp_path):
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
     assert result == 0
-    assert measured == list(CARDINAL_HEADINGS) + sorted(wrong)
+    # An earlier bad capture keeps counting, so one good retry ties with it and a second settles it.
+    assert measured == list(CARDINAL_HEADINGS) + sorted(wrong) * 2
     assert "Only 5 of 8 marks agree" in out.getvalue()
     assert "Suggested positions to remeasure: NE (45), SE (135), SW (225)" in out.getvalue()
-    assert "Rotation 270 deg: 8 of 8 marks agree" in out.getvalue()
-    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 270
+    assert "8 of 8 marks agree" in out.getvalue()
+    estimate = json.loads(output.read_text())["metadata"]
+    assert estimate["nominal_electrical_offset_deg"] == pytest.approx(270.0, abs=15.0)
 
 
 def test_setup_says_when_the_vane_does_not_match_the_published_ladder(tmp_path):
@@ -1311,7 +1314,7 @@ def test_setup_says_when_the_vane_does_not_match_the_published_ladder(tmp_path):
         adc_factory=lambda _: FakeADC({0: lambda: in_between[heading] * 3.3}),
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 1
-    assert "matches no published position" in out.getvalue()
+    assert "match no published position" in out.getvalue()
     assert "use --all-positions" in out.getvalue()
     assert output.read_text() == "existing"
 
@@ -1434,7 +1437,7 @@ def test_field_like_noise_suggests_only_noisy_measured_sources():
     assert caught.value.headings == {45.0, 90.0, 315.0}
 
 
-def test_retry_aggregates_compatible_previous_samples_and_reports_exclusions(tmp_path):
+def test_retry_keeps_every_earlier_sample_and_adds_the_new_ones(tmp_path):
     wrong = {45.0, 135.0, 225.0}
     heading = 0.0
     captures = dict.fromkeys(CARDINAL_HEADINGS, 0)
@@ -1453,11 +1456,11 @@ def test_retry_aggregates_compatible_previous_samples_and_reports_exclusions(tmp
         nonlocal sample_index
         sample_index += 1
         first_time = captures[heading] == 1
-        # NE has ten samples at the wrong position, so its median is wrong; SE and SW are wrong throughout.
+        # NE has ten samples 90 degrees away, so its first median is wrong; SE and SW are wrong throughout.
         if heading == 45.0 and first_time and sample_index <= 10:
-            return vane_voltage((45.0 + 22.5 + 270) % 360)
+            return vane_voltage((45.0 + 90.0 + 270) % 360)
         if heading in (135.0, 225.0) and first_time:
-            return vane_voltage((heading + 22.5 + 270) % 360)
+            return vane_voltage((heading + 90.0 + 270) % 360)
         return vane_voltage((heading + 270) % 360)
 
     out = io.StringIO()
@@ -1468,11 +1471,11 @@ def test_retry_aggregates_compatible_previous_samples_and_reports_exclusions(tmp
         sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
     assert all(captures[h] == (2 if h in wrong else 1) for h in CARDINAL_HEADINGS)
-    assert "9 compatible earlier sample(s)" in out.getvalue()
-    assert "10 earlier sample(s) differ" in out.getvalue()
+    assert "Only 5 of 8 marks agree" in out.getvalue()
     metadata = json.loads(output.read_text())["metadata"]
-    assert metadata["samples_used_by_heading"]["45"] == 28
     assert metadata["samples_recorded_by_heading"]["45"] == 38
+    detail = {m["heading_deg"]: m for m in metadata["rotation_estimate"]["marks_detail"]}
+    assert detail[45.0]["samples"] == 38
 
 
 def test_fault_in_an_excluded_earlier_capture_still_blocks_calibration(tmp_path):
@@ -1555,13 +1558,17 @@ def test_setup_finishes_in_one_pass_with_bounded_field_like_transients(tmp_path,
     ) == 0
     assert captured == list(CARDINAL_HEADINGS)
     assert verification == (list(setup_workflow.VERIFICATION_HEADINGS) if verify else [])
-    assert "Rotation 270 deg: 8 of 8 marks agree" in out.getvalue()
+    assert "8 of 8 marks agree" in out.getvalue()
+    metadata = json.loads(output.read_text())["metadata"]
+    # Every transient sample still counts, so the rotation moves a few degrees off a clean step.
+    assert metadata["nominal_electrical_offset_deg"] == pytest.approx(270.0, abs=8.0)
     table = DirectionTable.from_json(output.read_text())
     for physical, _ in NOMINAL_RESISTANCES:
-        assert table.match(vane_voltage((physical + 270) % 360) / 3.3)[0] == physical
+        decoded = table.match(vane_voltage((physical + 270) % 360) / 3.3)[0]
+        assert setup_workflow._heading_distance(decoded, physical) <= 11.25
 
 
-def test_setup_automatically_rechecks_unstable_capture_before_moving_on(tmp_path):
+def test_setup_keeps_every_sample_of_an_unstable_capture_instead_of_retaking_it(tmp_path):
     heading = 0.0
     captured = []
     verification = []
@@ -1600,10 +1607,13 @@ def test_setup_automatically_rechecks_unstable_capture_before_moving_on(tmp_path
     ) == 0
     assert captured == list(CARDINAL_HEADINGS)
     assert verification == list(setup_workflow.VERIFICATION_HEADINGS)
-    assert "Taking one more capture now" in out.getvalue()
+    assert "Taking one more capture now" not in out.getvalue()
     metadata = json.loads(output.read_text())["metadata"]
-    assert metadata["samples_recorded_by_heading"]["225"] == 80
-    assert metadata["samples_used_by_heading"]["225"] == 60
+    assert metadata["samples_recorded_by_heading"]["225"] == 40
+    # Half of SW's samples sit one step away, so SW points between the two steps.
+    detail = {m["heading_deg"]: m for m in metadata["rotation_estimate"]["marks_detail"]}
+    assert detail[225.0]["rotation_deg"] == pytest.approx(281.2, abs=0.1)
+    assert metadata["rotation_estimate"]["agreeing_marks"] == 8
 
 
 def test_field_medians_with_synthetic_excursions_complete_without_manual_retries(tmp_path):
@@ -1662,13 +1672,14 @@ def test_field_medians_with_synthetic_excursions_complete_without_manual_retries
     ) == 0
     assert captured == list(CARDINAL_HEADINGS)
     assert verification == list(setup_workflow.VERIFICATION_HEADINGS)
-    assert out.getvalue().count("Taking one more capture now") == 2
+    assert out.getvalue().count("Taking one more capture now") == 0
     metadata = json.loads(output.read_text())["metadata"]
-    assert metadata["samples_recorded_by_heading"]["225"] == 80
-    assert metadata["samples_recorded_by_heading"]["315"] == 80
+    assert metadata["samples_recorded_by_heading"]["225"] == 40
+    assert metadata["samples_recorded_by_heading"]["315"] == 40
     table = DirectionTable.from_json(output.read_text())
     for physical, _ in NOMINAL_RESISTANCES:
-        assert table.match(vane_voltage((physical + 270) % 360) / 3.3)[0] == physical
+        decoded = table.match(vane_voltage((physical + 270) % 360) / 3.3)[0]
+        assert setup_workflow._heading_distance(decoded, physical) <= 11.25
 
 
 def test_disagreeing_automatic_captures_can_be_cancelled_without_writing(tmp_path):
@@ -1680,14 +1691,14 @@ def test_disagreeing_automatic_captures_can_be_cancelled_without_writing(tmp_pat
         return "cancel" if "Captures disagree" in prompt else ""
 
     assert cli.main(
-        ["calibrate", "--output", str(output)],
+        ["calibrate", "--output", str(output), "--all-positions"],
         adc_factory=lambda _: FakeADC({0: lambda: next(samples) * 3.3}),
         input_fn=answer, sleep=lambda _: None, out=io.StringIO(), err=io.StringIO(),
     ) == 1
     assert output.read_text() == "existing"
 
 
-def test_automatic_recheck_is_bounded_and_an_unstable_mark_is_left_out_of_the_vote(tmp_path):
+def test_a_mark_that_hunts_between_two_positions_still_points_to_the_rotation(tmp_path):
     heading = 0.0
     sw_samples = 0
 
@@ -1713,10 +1724,9 @@ def test_automatic_recheck_is_bounded_and_an_unstable_mark_is_left_out_of_the_vo
         adc_factory=lambda _: FakeADC({0: voltage}), input_fn=answer,
         sleep=lambda _: None, out=out, err=io.StringIO(),
     ) == 0
-    assert sw_samples == 80
-    assert out.getvalue().count("Taking one more capture now") == 1
-    assert "Disagreeing marks, not used: SW (225)" in out.getvalue()
-    assert json.loads(output.read_text())["metadata"]["rotation_vote"]["agreeing_marks"] == 7
+    assert sw_samples == 40
+    assert "Taking one more capture now" not in out.getvalue()
+    assert json.loads(output.read_text())["metadata"]["rotation_estimate"]["agreeing_marks"] == 8
 
 
 def test_retry_selection_allows_manual_choice_when_culprit_is_unknown():
@@ -1886,7 +1896,8 @@ def test_setup_accepts_marks_that_all_sit_on_in_between_positions(tmp_path):
         err=io.StringIO(),
     )
     assert result == 0
-    assert "Rotation 22.5 deg: 8 of 8 marks agree" in out.getvalue()
+    assert "Rotation 22.5 deg" in out.getvalue()
+    assert "8 of 8 marks agree" in out.getvalue()
     assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 22.5
 
 
@@ -3349,7 +3360,7 @@ def test_cli_calibrate_then_read_with_saved_table(tmp_path, extra, prompts, gain
         percent = float(cells[5].split("(")[1].rstrip("%)"))
         assert percent == pytest.approx(3.0, abs=0.05 if measured else 0.5)
     if prompts == 8:
-        assert "Rotation 0 deg: 8 of 8 marks agree" in text
+        assert "Rotation 0 deg" in text and "8 of 8 marks agree" in text
     assert "WARNING" not in text
     # The printed follow-up command reads with the new table and the same supply wiring.
     command = shlex.split(text.split("Read headings with it:\n")[1].splitlines()[0])

@@ -493,9 +493,9 @@ force the shaft. For `--all-positions`, add the intermediate 22.5° marks.
 The photo illustrates the setup, not a verified compass alignment.
 
 - `misol-vane setup --supply-channel 1 --eight-positions` is a guided path for
-  a new install. It measures the eight primary marks, finds by a per-mark vote
-  how far the published resistor ladder is rotated against them, and installs
-  the published table rotated to match. The eight-position mode is
+  a new install. It measures the eight primary marks, estimates from all their
+  samples how far the published resistor ladder is rotated against them, and
+  installs the published table rotated to match. The eight-position mode is
   also the default when neither position option is given. `--all-positions`
   can instead measure every position. If eight-position calibration is
   rejected, enter `all` at the retry prompt to measure the remaining eight
@@ -559,13 +559,17 @@ The photo illustrates the setup, not a verified compass alignment.
   supply-sensing channels, pull-up resistance, samples per position, and the
   numbers of measured and inferred positions, ADC full-scale range and assumed
   supply voltage. `metadata.nominal_electrical_offset_deg` records the
-  rotation of the published table in degrees (the vote's winner in
-  eight-position mode, the fitted offset in `--all-positions` mode), not a
-  measured physical mounting angle; it is `null` for a poor or ambiguous
-  all-position fit. An eight-position table also records
-  `metadata.table_source: "published_rotated"` and `metadata.rotation_vote`
-  (the rotation, how many of the marks agreed, the disagreeing headings, the
-  largest difference from published, and each mark's ratio and vote).
+  rotation of the published table in degrees (the estimate in eight-position
+  mode, the fitted offset in `--all-positions` mode), not a measured physical
+  mounting angle; it is `null` for a poor or ambiguous all-position fit. An
+  eight-position table also records `metadata.table_source:
+  "published_rotated"` and `metadata.rotation_estimate` (the rotation, its
+  standard error and spread, how many marks agreed, `earlier_samples_used`
+  from previous runs, and each mark's centre, sample count and agreement).
+  `metadata.declination_deg` and `metadata.declination_source` record an
+  accepted magnetic declination (east positive; the source is `user` or
+  `time zone <name> (World Magnetic Model)`); `read` adds it as the heading
+  offset unless `--offset` is given.
   `metadata.live_verification` is `passed` when setup's optional live check
   passed, or `not_performed` when no live check was run.
   `metadata.noise_transient_budget_per_position` records the noise budget for
@@ -592,7 +596,7 @@ The photo illustrates the setup, not a verified compass alignment.
   retried. Either mode writes all 16 headings:
   - **`--eight-positions` (default):** measures the 8 main marks (N, NE, E, SE,
     S, SW, W, NW) and installs the published table rotated by the offset the
-    marks vote for (see *Rotation vote* below);
+    marks agree on (see *Rotation estimate* below);
   - **`--all-positions`:** measures all 16 marks and records your own values.
     Use it when you prefer every position measured.
 
@@ -605,38 +609,56 @@ The photo illustrates the setup, not a verified compass alignment.
   alone do not correct a vane held at the wrong mark.
 - If `--output` is a symlink, calibration verifies that the target directory
   is writable before prompting for positions.
-- **Rotation vote (`--eight-positions`, the default).** The vane's resistor
+- **Rotation estimate (`--eight-positions`, the default).** The vane's resistor
   ladder is the published one (Argent 80422, SparkFun SEN-15901, Fine Offset),
-  so setup only needs the rotation of that table against your marks. Each
-  mark's median ratio is matched to the nearest published ratio for your
-  pull-up, but only if it is within 0.008 (half the published closest gap of
-  0.0161); a mark farther away does not vote. The mark's vote is the difference
-  between that published position's heading and the mark's heading. Votes are
-  therefore multiples of 22.5°. If at least 6 of the 8 marks name the same
-  rotation and no other rotation ties, setup installs the published table
-  rotated by it. Setup prints each mark's measured ratio, the published position
-  it matched, its vote and its difference, then the winning rotation, the number
-  agreeing, the largest difference among agreeing marks, any disagreeing marks
-  (which are not used) and any runner-up rotation. The saved metadata records
-  `table_source: "published_rotated"` and a `rotation_vote` summary. The
-  reported offset maps a physical heading to the published electrical heading;
-  the table already incorporates it, so do not apply it again.
+  so setup only needs the rotation of that table against your marks. Every
+  sample at a mark is matched to the nearest published ratio for your pull-up,
+  but only if it is within 0.008 (half the published closest gap of 0.0161);
+  a sample farther away is ignored. A match implies a rotation: the published
+  position's heading minus the mark's heading. A mark's centre is the circular
+  mean of the implied rotations in the densest 45° window (at least half its
+  samples must match). Because a mark placed between two positions makes the
+  vane hop between them, the samples, not the median, carry the information.
+  If at least 6 of the 8 marks have centres within 22.5° of each other, setup
+  installs the published table rotated by their circular mean, rounded to
+  0.5°. Setup prints, per mark, the samples matched, its centre and whether it
+  agrees, then the rotation, its standard error and spread, and the marks not
+  used. A spread above 15° is warned about but does not block. The saved
+  metadata records `table_source: "published_rotated"` and a
+  `rotation_estimate`. The reported offset maps a physical heading to the
+  published electrical heading; the table already incorporates it, so do not
+  apply it again.
+  - **Evidence persists across runs.** After a setup run that does not pass,
+    the per-mark counts of implied rotations are saved as
+    `setup-evidence.json` beside `--output` (keyed on bus, address, channel,
+    supply channel and pull-up; kept up to 7 days; corrupt or mismatched files
+    are ignored). The next `setup` run pools them with its own captures. A
+    successful install deletes the file. `--fresh` ignores and discards it.
+    Captures are weighted equally, so an earlier bad capture needs two good
+    ones to outvote it; `calibrate` and `--all-positions` keep no evidence.
+  - **Declination.** Setup reads the time zone (`TZ`, `/etc/timezone`, or the
+    `/etc/localtime` link), looks up the zone's coordinates in the system
+    `zone.tab`/`zone1970.tab`, and computes the declination offline from the
+    embedded WMM2025 coefficients (valid 2025–2030; outside that range it
+    says so). It offers the value; Enter accepts, a number overrides, `N`
+    skips. It never uses the network or IP location, and the lookup is
+    skipped when `--declination` is given. Declination is not folded into the
+    rotation; it is saved separately and applied by `read`.
   - Marks are judged independently, so remeasuring one never changes another's
-    vote. If fewer than 6 agree, setup names the disagreeing marks; choose
+    result. If fewer than 6 agree, setup names the disagreeing marks; choose
     `suggested` to redo only those.
-  - A mark placed more than about 11° from where you intended can vote one
-    step (22.5°) away, and the vote cannot tell which of two inconsistent runs
-    had the marks in the right place. Six agreeing marks is therefore the
-    minimum; a vote with a runner-up deserves a check at a known mark with
-    `misol-vane read` after setup.
+  - Passing does not prove the marks were placed correctly: a consistent error
+    in all marks is absorbed into the rotation, and the estimate cannot tell
+    which of two inconsistent runs had them in the right place. Check a known
+    mark with `misol-vane read` after setup.
   - Only the table's ratios come from the published values; your supply
     sensing and pull-up value scale them. A wrong pull-up selection, or no
     supply-sense jumper with a supply that differs from `--supply-voltage`, can
-    move every ratio beyond 0.008, so no mark votes. Setup then says so and
+    move every ratio beyond 0.008, so nothing matches. Setup then says so and
     suggests checking those or using `--all-positions`.
   - A short or open reading in any captured window always stops setup. Noise
-    does not: the vote uses each mark's median.
-  - A vane that is not the published type will not vote consistently. When at
+    does not.
+  - A vane that is not the published type will not agree on a rotation. When at
     least 4 of the 8 marks match no published position, the retry prompt also
     offers `measured`: the table is built from the 8 measured medians, and each
     in-between position is its two neighbouring switches in parallel,
@@ -687,7 +709,7 @@ The photo illustrates the setup, not a verified compass alignment.
   positions to remeasure. Choose `suggested`, enter individual compass points
   or degrees separated by commas (for example `NE` or `N,NE`), or press Enter
   to cancel. In eight-position mode the suggestions are the marks that
-  disagreed with the vote; in `--all-positions` mode a close pair does not
+  disagreed with the estimate; in `--all-positions` mode a close pair does not
   identify which member is wrong, so remeasure either or both. Each retry
   retains its complete new capture and combines it with earlier samples for
   that heading within one quarter of `--min-separation`, capped at 0.00175

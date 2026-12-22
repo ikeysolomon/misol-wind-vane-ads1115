@@ -786,135 +786,273 @@ def calibrated_table_from_cardinals_with_rotation(
     return table, rotation
 
 
-# A mark votes only if its median is this close to a published position: half
-# the published closest gap (0.0161), so the nearest match is unambiguous.
+# A sample counts toward a mark's rotation only if it is this close to a
+# published position: half the published closest gap (0.0161), so the nearest
+# match is unambiguous.
 ROTATION_MATCH_TOLERANCE = 0.008
-# Of the eight marks, at least this many must name the same rotation.
+# Of the eight marks, at least this many must agree within one 22.5 degree step.
 MIN_AGREEING_MARKS = 6
+AGREEMENT_WINDOW_DEG = 22.5
+# Marks scattered by more than this are reported, not rejected.
+SCATTER_WARNING_DEG = 15.0
+_WINDOW_EPSILON = 1e-9
+
+
+def _angle_difference(a: float, b: float) -> float:
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def _circular_mean(angles: Sequence[float], weights: Sequence[float] | None = None) -> float:
+    weights = weights if weights is not None else [1.0] * len(angles)
+    x = sum(w * math.cos(math.radians(a)) for a, w in zip(angles, weights))
+    y = sum(w * math.sin(math.radians(a)) for a, w in zip(angles, weights))
+    return math.degrees(math.atan2(y, x)) % 360.0
+
+
+def _circular_sd(angles: Sequence[float]) -> float:
+    """Circular standard deviation in degrees; 0 for a single angle."""
+    if len(angles) < 2:
+        return 0.0
+    x = sum(math.cos(math.radians(a)) for a in angles) / len(angles)
+    y = sum(math.sin(math.radians(a)) for a in angles) / len(angles)
+    length = min(1.0, math.hypot(x, y))
+    return math.degrees(math.sqrt(-2.0 * math.log(max(length, 1e-12))))
 
 
 @dataclass(frozen=True)
-class MarkVote:
-    """One mark's median and the rotation it implies, or None if it matches nothing."""
+class MarkEvidence:
+    """What the samples at one mark say about the rotation of the published table.
+
+    Each sample that lands on a published position names a rotation: that
+    position's heading minus the mark's heading. Samples that match nothing, or
+    read as a short or open fault, are counted separately. Evidence adds up
+    across captures and across runs.
+    """
 
     heading: float
-    ratio: float
-    published_heading: float | None
-    published_ratio: float | None
-    offset: float | None
+    counts: tuple[tuple[float, int], ...] = ()
+    unmatched: int = 0
+    faults: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def matched(self) -> int:
+        return sum(count for _, count in self.counts)
+
+    @property
+    def total(self) -> int:
+        return self.matched + self.unmatched + sum(count for _, count in self.faults)
+
+    def merged(self, other: "MarkEvidence") -> "MarkEvidence":
+        counts = dict(self.counts)
+        for rotation, count in other.counts:
+            counts[rotation] = counts.get(rotation, 0) + count
+        faults = dict(self.faults)
+        for kind, count in other.faults:
+            faults[kind] = faults.get(kind, 0) + count
+        return MarkEvidence(
+            self.heading, tuple(sorted(counts.items())), self.unmatched + other.unmatched,
+            tuple(sorted(faults.items())),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "counts": {f"{rotation:g}": count for rotation, count in self.counts},
+            "unmatched": self.unmatched,
+            "faults": dict(self.faults),
+        }
+
+    @classmethod
+    def from_dict(cls, heading: float, data: dict) -> "MarkEvidence":
+        """Load stored evidence, raising ValueError if it is malformed."""
+        if not isinstance(data, dict):
+            raise ValueError("evidence for a mark must be an object")
+
+        def count(value: object) -> int:
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"evidence counts must be whole numbers, not {value!r}")
+            return value
+
+        counts = data.get("counts", {})
+        faults = data.get("faults", {})
+        if not isinstance(counts, dict) or not isinstance(faults, dict):
+            raise ValueError("evidence counts and faults must be objects")
+        return cls(
+            heading,
+            tuple(sorted((finite_number(float(k), "rotation") % 360.0, count(v))
+                         for k, v in counts.items())),
+            count(data.get("unmatched", 0)),
+            tuple(sorted((str(k), count(v)) for k, v in faults.items())),
+        )
+
+
+def mark_evidence(
+    heading: float, samples: Sequence[float], pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> MarkEvidence:
+    """Summarise samples taken at one mark against the published table."""
+    heading = finite_number(heading, "heading_deg") % 360.0
+    published = DirectionTable.from_resistances(pullup_ohms=pullup_ohms)
+    counts: dict[float, int] = {}
+    faults: dict[str, int] = {}
+    unmatched = 0
+    for sample in samples:
+        ratio = finite_number(sample, f"sample at {heading:g} degrees")
+        if ratio >= published.open_threshold:
+            faults[FAULT_OPEN] = faults.get(FAULT_OPEN, 0) + 1
+            continue
+        if ratio <= published.short_threshold:
+            faults[FAULT_SHORT] = faults.get(FAULT_SHORT, 0) + 1
+            continue
+        position, published_ratio = min(published.entries, key=lambda entry: abs(entry[1] - ratio))
+        if abs(ratio - published_ratio) <= ROTATION_MATCH_TOLERANCE:
+            rotation = (position - heading) % 360.0
+            counts[rotation] = counts.get(rotation, 0) + 1
+        else:
+            unmatched += 1
+    return MarkEvidence(heading, tuple(sorted(counts.items())), unmatched, tuple(sorted(faults.items())))
+
+
+def _mark_centre(evidence: MarkEvidence) -> float | None:
+    """The rotation this mark points to, from its densest run of neighbouring steps.
+
+    A pointer resting on the boundary between two positions flips between
+    them, so the share of samples on each side places the mark between steps.
+    Samples more than one step from that cluster are treated as outliers.
+    """
+    counts = dict(evidence.counts)
+    if not counts or evidence.matched * 2 < evidence.total:
+        return None
+
+    def weight(rotation: float) -> int:
+        return sum(c for k, c in counts.items()
+                   if _angle_difference(k, rotation) <= AGREEMENT_WINDOW_DEG + _WINDOW_EPSILON)
+
+    best = max(sorted(counts), key=lambda rotation: (weight(rotation), -rotation))
+    included = {k: c for k, c in counts.items()
+                if _angle_difference(k, best) <= AGREEMENT_WINDOW_DEG + _WINDOW_EPSILON}
+    return _circular_mean(list(included), [float(c) for c in included.values()])
 
 
 @dataclass(frozen=True)
-class RotationVote:
-    """Outcome of matching eight marks to the published table.
+class MarkSummary:
+    heading: float
+    samples: int
+    centre: float | None
+    agrees: bool
+
+
+@dataclass(frozen=True)
+class RotationEstimate:
+    """The rotation of the published table that the eight marks point to.
 
     ``rotation`` and ``table`` are None unless enough marks agree; ``problems``
     explains why not, and ``disagreeing`` lists the marks to redo.
     """
 
-    marks: tuple[MarkVote, ...]
+    marks: tuple[MarkSummary, ...]
     rotation: float | None
+    standard_error: float | None
+    spread: float | None
     agreeing: int
-    runner_up: tuple[float, int] | None
     table: DirectionTable | None
     problems: tuple[str, ...]
     disagreeing: tuple[float, ...]
 
     @property
     def unmatched_count(self) -> int:
-        """How many marks matched no published position and so did not vote."""
-        return sum(1 for m in self.marks if m.offset is None)
+        """How many marks matched no published position and so could not point anywhere."""
+        return sum(1 for m in self.marks if m.centre is None)
 
     @property
-    def max_difference(self) -> float | None:
-        """Largest ratio difference from the published value among agreeing marks."""
-        diffs = [abs(m.ratio - m.published_ratio) for m in self.marks
-                 if m.offset == self.rotation and m.published_ratio is not None]
-        return max(diffs) if diffs else None
+    def scattered(self) -> bool:
+        return self.spread is not None and self.spread > SCATTER_WARNING_DEG
 
 
 def rotated_published_table(
     rotation: float, pullup_ohms: float = DEFAULT_PULLUP_OHMS,
 ) -> DirectionTable:
-    """The published table with each heading's ratio taken ``rotation`` degrees along."""
-    published = dict(NOMINAL_RESISTANCES)
-    return DirectionTable(
-        (heading, divider_ratio(published[(heading + rotation) % 360.0], pullup_ohms))
-        for heading, _ in NOMINAL_RESISTANCES
-    )
+    """The published table with each position's heading ``rotation`` degrees back.
+
+    A position at electrical heading ``e`` is read when the vane points at
+    ``e - rotation``, so the rotation need not be a multiple of 22.5 degrees.
+    """
+    published = DirectionTable.from_resistances(pullup_ohms=pullup_ohms).entries
+    return DirectionTable(((e - rotation) % 360.0, ratio) for e, ratio in published)
 
 
-def rotation_vote(
-    measurements: Sequence[tuple[float, Sequence[float]]],
-    pullup_ohms: float = DEFAULT_PULLUP_OHMS,
-) -> RotationVote:
-    """Let each of the eight marks name the rotation of the published table.
+def rotation_estimate(
+    evidence: Iterable[MarkEvidence], pullup_ohms: float = DEFAULT_PULLUP_OHMS,
+) -> RotationEstimate:
+    """Combine the eight marks' evidence into one rotation of the published table.
 
-    A mark's median is matched to the nearest published ratio; the difference
-    between that position and the mark's heading is its vote. Marks are judged
-    independently, so redoing one mark never changes another's vote.
+    Each mark's evidence is reduced to a rotation. The densest group of marks
+    within one 22.5 degree step of each other agrees; at least
+    ``MIN_AGREEING_MARKS`` must. Their circular mean, rounded to a degree, is
+    the rotation, with the marks' spread and the standard error of the mean.
+    Marks are judged independently, so redoing one never changes another's.
     """
     pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
-    published = DirectionTable.from_resistances(pullup_ohms=pullup_ohms).entries
-    marks = []
-    for heading, ratios in measurements:
-        heading = finite_number(heading, "heading_deg") % 360.0
-        ratios = [finite_number(r, f"sample at {heading:g} degrees") for r in ratios]
-        if not ratios:
-            raise ValueError(f"{heading:g} degrees has no samples")
-        mid = median(ratios)
-        near_heading, near_ratio = min(published, key=lambda entry: abs(entry[1] - mid))
-        matched = abs(mid - near_ratio) <= ROTATION_MATCH_TOLERANCE
-        marks.append(MarkVote(
-            heading, mid,
-            near_heading if matched else None,
-            near_ratio if matched else None,
-            (near_heading - heading) % 360.0 if matched else None,
-        ))
-    if sorted(m.heading for m in marks) != list(CARDINAL_HEADINGS):
+    evidence = list(evidence)
+    if sorted(e.heading % 360.0 for e in evidence) != list(CARDINAL_HEADINGS):
         raise ValueError("measure exactly the eight headings 0, 45, ..., 315 degrees")
+    centres = {e.heading % 360.0: _mark_centre(e) for e in evidence}
+    present = {h: c for h, c in centres.items() if c is not None}
 
-    counts: dict[float, int] = {}
-    for mark in marks:
-        if mark.offset is not None:
-            counts[mark.offset] = counts.get(mark.offset, 0) + 1
-    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-    winner, agreeing = ranked[0] if ranked else (None, 0)
-    runner_up = ranked[1] if len(ranked) > 1 else None
-    unmatched = [m.heading for m in marks if m.offset is None]
-    dissenting = tuple(m.heading for m in marks if m.offset != winner)
+    def window(theta: float) -> list[float]:
+        return [h for h, c in present.items()
+                if _angle_difference(c, theta) <= AGREEMENT_WINDOW_DEG + _WINDOW_EPSILON]
 
-    problems: list[str] = []
-    if winner is None or agreeing < MIN_AGREEING_MARKS or (runner_up and runner_up[1] == agreeing):
-        problems.append(
-            f"Only {agreeing} of {len(marks)} marks agree on a rotation of the published table "
+    members: list[float] = []
+    if present:
+        best_key = None
+        for candidate in sorted(set(present.values())):
+            group = window(candidate)
+            key = (-len(group), _circular_sd([present[h] for h in group]), candidate)
+            if best_key is None or key < best_key:
+                best_key, members = key, group
+        for _ in range(2):
+            members = window(_circular_mean([present[h] for h in members]))
+
+    agreeing = len(members)
+    summaries = tuple(
+        MarkSummary(e.heading % 360.0, e.total, centres[e.heading % 360.0],
+                    (e.heading % 360.0) in members)
+        for e in sorted(evidence, key=lambda e: e.heading % 360.0)
+    )
+    dissenting = tuple(sorted(h for h in centres if h not in members))
+
+    if agreeing < MIN_AGREEING_MARKS:
+        problems = [
+            f"Only {agreeing} of {len(evidence)} marks agree on one rotation of the published table "
             f"(need {MIN_AGREEING_MARKS}); redo the marks that disagree."
-        )
-        if unmatched:
-            published_table = DirectionTable(published)
-            faults = {
-                m.heading: published_table.match(m.ratio)[1] for m in marks if m.heading in unmatched
-            }
-            wiring = ", ".join(
-                f"{compass_point(h)} ({h:g}) reads {fault}" for h, fault in sorted(faults.items()) if fault
+        ]
+        by_heading = {e.heading % 360.0: e for e in evidence}
+        wiring, nothing = [], []
+        for heading in sorted(h for h, c in centres.items() if c is None):
+            item = by_heading[heading]
+            label = f"{compass_point(heading)} ({heading:g})"
+            fault_samples = dict(item.faults)
+            if sum(fault_samples.values()) * 2 >= max(item.total, 1):
+                kind = max(fault_samples, key=lambda k: fault_samples[k])
+                wiring.append(f"{label} reads {kind}")
+            else:
+                nothing.append(label)
+        if wiring:
+            problems.append(f"{', '.join(wiring)}; check the vane wiring.")
+        if nothing:
+            problems.append(
+                f"{', '.join(nothing)}: readings match no published position within "
+                f"{ROTATION_MATCH_TOLERANCE:g}. Check the mark, the pull-up value and the supply-sense "
+                "jumper (--supply-channel); use --all-positions if this vane isn't the published type."
             )
-            if wiring:
-                problems.append(f"{wiring}; check the vane wiring.")
-            others = sorted(h for h, fault in faults.items() if not fault)
-            if others:
-                names = ", ".join(f"{compass_point(h)} ({h:g})" for h in others)
-                problems.append(
-                    f"{names}: ratio matches no published position within {ROTATION_MATCH_TOLERANCE:g}. "
-                    "Check the mark, the pull-up value and the supply-sense jumper "
-                    "(--supply-channel); use --all-positions if this vane isn't the published type."
-                )
-    if problems:
-        return RotationVote(tuple(marks), None, agreeing, runner_up, None,
-                            tuple(problems), tuple(sorted(dissenting)))
-    assert winner is not None
-    return RotationVote(
-        tuple(marks), winner, agreeing, runner_up,
-        rotated_published_table(winner, pullup_ohms), (), tuple(sorted(dissenting)),
+        return RotationEstimate(summaries, None, None, None, agreeing, None,
+                                tuple(problems), dissenting)
+
+    member_centres = [present[h] for h in members]
+    rotation = (round(_circular_mean(member_centres) * 2) / 2) % 360.0
+    spread = _circular_sd(member_centres)
+    return RotationEstimate(
+        summaries, rotation, spread / math.sqrt(len(members)), spread, agreeing,
+        rotated_published_table(rotation, pullup_ohms), (), dissenting,
     )
 
 

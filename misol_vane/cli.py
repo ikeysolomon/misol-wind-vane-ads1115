@@ -214,6 +214,17 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
     if not math.isfinite(args.supply_voltage) or args.supply_voltage <= 0:
         err.write(f"Can't use table {table_path}: supply_voltage must be finite and positive\n")
         return False
+    if "declination_deg" in metadata and not _option_supplied(argv, "--offset"):
+        try:
+            declination = finite_number(metadata["declination_deg"], "declination_deg")
+        except ValueError as error:
+            err.write(f"Can't use table {table_path}: invalid declination_deg: {error}\n")
+            return False
+        args.offset = declination
+        err.write(
+            f"Applying the saved magnetic declination {declination:+.1f} deg, so headings are relative "
+            "to true north. Pass --offset to use a different value.\n"
+        )
     args._loaded_table = table
     args._table_path = table_path
     if table_path == installed:

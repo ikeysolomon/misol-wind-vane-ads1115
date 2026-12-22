@@ -69,6 +69,21 @@ def _setup_samples(value: str) -> int:
     return count
 
 
+def _declination_value(value: str) -> float:
+    if value.strip().lower() in ("none", "skip", "off"):
+        return 0.0
+    try:
+        number = float(value)
+    except ValueError:
+        number = math.nan
+    if not math.isfinite(number) or abs(number) > 180.0:
+        raise argparse.ArgumentTypeError(
+            f"{value} is not a declination; give degrees east of true north between -180 and 180, "
+            "or 'none'"
+        )
+    return number
+
+
 def _positive_ratio(value: str) -> float:
     number = float(value)
     if not (math.isfinite(number) and number > 0):
@@ -242,6 +257,11 @@ def build_parser() -> argparse.ArgumentParser:
                        help=f"smallest allowed ratio gap (default {DEFAULT_MIN_SEPARATION:g})")
     setup.add_argument("--verify", action="store_true",
                        help="revisit measured directions for live verification before installation")
+    setup.add_argument("--fresh", action="store_true",
+                       help="ignore samples kept from earlier setup attempts and start over")
+    setup.add_argument("--declination", type=_declination_value, default=None, metavar="DEGREES",
+                       help="magnetic declination in degrees east of true north, or 'none' to skip; "
+                            "by default setup offers the value for this Pi's time zone")
     _add_position_options(setup)
 
     return parser

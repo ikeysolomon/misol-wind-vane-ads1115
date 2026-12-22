@@ -28,6 +28,8 @@ PROVENANCE_KEYS = (
     "live_verification",
     "pullup_resistor_ohms",
     "supply_sensing_channel",
+    "declination_deg",
+    "declination_source",
 )
 
 

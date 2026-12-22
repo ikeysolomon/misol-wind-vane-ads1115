@@ -33,7 +33,8 @@ from .vane import (
     OUTER_FRACTION,
     CalibrationError,
     DirectionTable,
-    RotationVote,
+    MarkEvidence,
+    RotationEstimate,
     WindVane,
     calibration_transient_budget,
     calibrated_table,
@@ -42,10 +43,12 @@ from .vane import (
     check_calibration_faults,
     divider_ratio,
     full_table_nominal_rotation,
+    mark_evidence,
     median,
-    rotation_vote,
+    rotation_estimate,
     table_from_measured_marks,
 )
+from .declination import detect_declination
 
 def _write_replacing(path: Path, text: str) -> None:
     """Write via a temp file in the same directory, so a failure never leaves a partial file.
@@ -83,7 +86,7 @@ def _write_replacing(path: Path, text: str) -> None:
 
 def _calibration_metadata(
     args: argparse.Namespace, nominal_electrical_offset_deg: float | None,
-    inferred_primary: set[float], vote: RotationVote | None = None,
+    inferred_primary: set[float], vote: RotationEstimate | None = None,
     inferred_from_marks: bool = False,
 ) -> dict:
     all_positions = args.all_positions
@@ -110,19 +113,24 @@ def _calibration_metadata(
         metadata["table_source"] = "measured_marks_inferred_between"
     if vote is not None and vote.rotation is not None:
         metadata["table_source"] = "published_rotated"
-        metadata["rotation_vote"] = {
+        metadata["rotation_estimate"] = {
             "rotation_deg": vote.rotation,
+            "standard_error_deg": None if vote.standard_error is None else round(vote.standard_error, 2),
+            "marks_spread_deg": None if vote.spread is None else round(vote.spread, 2),
             "agreeing_marks": vote.agreeing,
             "marks": len(vote.marks),
             "disagreeing_headings_deg": list(vote.disagreeing),
-            "largest_difference_from_published": (
-                None if vote.max_difference is None else round(vote.max_difference, 5)
-            ),
+            "earlier_samples_used": getattr(args, "earlier_samples_used", 0),
             "marks_detail": [
-                {"heading_deg": m.heading, "ratio": round(m.ratio, 5), "rotation_deg": m.offset}
+                {"heading_deg": m.heading, "samples": m.samples,
+                 "rotation_deg": None if m.centre is None else round(m.centre, 1)}
                 for m in vote.marks
             ],
         }
+    declination = getattr(args, "applied_declination", None)
+    if declination is not None:
+        metadata["declination_deg"] = declination
+        metadata["declination_source"] = getattr(args, "declination_source", "user")
     return metadata
 
 
@@ -131,7 +139,7 @@ def _serialize_calibration(
     inferred_primary: set[float] | None = None,
     samples_used: dict[float, int] | None = None,
     samples_recorded: dict[float, int] | None = None,
-    vote: RotationVote | None = None,
+    vote: RotationEstimate | None = None,
     inferred_from_marks: bool = False,
 ) -> str:
     metadata = _calibration_metadata(
@@ -189,38 +197,83 @@ def _read_command(args: argparse.Namespace) -> str:
 DEVIATION_WARNING = 0.07
 
 
-def _write_vote(out, vote: RotationVote) -> None:
-    out.write("\nEach mark names the rotation of the published table it matches:\n\n")
-    out.write("|   Mark | Point | Measured | Matches published | Rotation | Difference |\n")
-    out.write("|-------:|:-----:|---------:|------------------:|---------:|-----------:|\n")
+def _write_vote(out, vote: RotationEstimate) -> None:
+    out.write("\nThe samples at each mark point to a rotation of the published table:\n\n")
+    out.write("|   Mark | Point | Samples | Rotation | Agrees |\n")
+    out.write("|-------:|:-----:|--------:|---------:|:------:|\n")
     for mark in vote.marks:
-        if mark.offset is None or mark.published_ratio is None or mark.published_heading is None:
-            matched, offset, difference = "no match", "-", "-"
-        else:
-            matched = f"{mark.published_heading:g} deg"
-            offset = f"{mark.offset:g} deg"
-            difference = f"{mark.ratio - mark.published_ratio:+.4f}"
+        rotation = "no match" if mark.centre is None else f"{mark.centre:.1f} deg"
         out.write(
-            f"| {mark.heading:4.0f}   | {compass_point(mark.heading):>3}   | {mark.ratio:.4f}   "
-            f"| {matched:>17} | {offset:>8} | {difference:>10} |\n"
+            f"| {mark.heading:4.0f}   | {compass_point(mark.heading):>3}   | {mark.samples:7d} "
+            f"| {rotation:>8} | {'yes' if mark.agrees else 'no':^6} |\n"
         )
     if vote.rotation is not None:
         out.write(
-            f"\nRotation {vote.rotation:g} deg: {vote.agreeing} of {len(vote.marks)} marks agree"
-            + (f"; largest difference from published {vote.max_difference:.4f}"
-               if vote.max_difference is not None else "")
-            + ".\n"
+            f"\nRotation {vote.rotation:g} deg (standard error {vote.standard_error:.1f} deg, "
+            f"marks spread {vote.spread:.1f} deg): {vote.agreeing} of {len(vote.marks)} marks agree.\n"
         )
         if vote.disagreeing:
             names = ", ".join(f"{compass_point(h)} ({h:g})" for h in vote.disagreeing)
             out.write(f"Disagreeing marks, not used: {names}.\n")
-        if vote.runner_up is not None:
+        if vote.scattered:
             out.write(
-                f"Another rotation, {vote.runner_up[0]:g} deg, appears on {vote.runner_up[1]} "
-                "mark(s); check that those marks sit where you intended.\n"
+                f"Warning: the marks are scattered by about {vote.spread:.0f} deg, so headings may be off "
+                "by about that much. Setting the compass marks more carefully gives a tighter result.\n"
             )
     else:
         out.write(f"\nBest agreement: {vote.agreeing} of {len(vote.marks)} marks.\n")
+
+
+EVIDENCE_FILE_NAME = "setup-evidence.json"
+EVIDENCE_MAX_AGE_DAYS = 7
+
+
+def _evidence_key(args: argparse.Namespace) -> dict:
+    return {
+        "bus": args.bus, "address": args.address, "channel": args.channel,
+        "supply_channel": args.supply_channel, "pullup_ohms": pullup_ohms(args),
+    }
+
+
+def _load_evidence(path: Path, args: argparse.Namespace) -> tuple[dict[float, MarkEvidence], str | None]:
+    """Evidence kept from earlier attempts, and the date it was last updated, if usable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("version") != 1 or data.get("key") != _evidence_key(args):
+            return {}, None
+        updated = datetime.fromisoformat(data["updated"])
+        if (datetime.now(timezone.utc) - updated).days > EVIDENCE_MAX_AGE_DAYS:
+            return {}, None
+        evidence = {
+            float(heading): MarkEvidence.from_dict(float(heading), item)
+            for heading, item in data["marks"].items()
+        }
+        if sorted(evidence) != list(CARDINAL_HEADINGS):
+            return {}, None
+        return evidence, updated.date().isoformat()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, None
+
+
+def _save_evidence(path: Path, args: argparse.Namespace, evidence: dict[float, MarkEvidence]) -> None:
+    data = {
+        "version": 1,
+        "updated": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "key": _evidence_key(args),
+        "marks": {f"{h:g}": item.to_dict() for h, item in sorted(evidence.items())},
+    }
+    try:
+        _write_replacing(path, json.dumps(data, indent=2) + "\n")
+    except OSError:
+        # Keeping evidence is a convenience; never let it stop setup.
+        pass
+
+
+def _forget_evidence(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def _write_results(
@@ -455,6 +508,19 @@ def _record_ratios(
     return ratios
 
 
+def _heading_distance(a: float, b: float) -> float:
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def _is_requested(table_heading: float | None, requested: float) -> bool:
+    """Whether a decoded table heading is the position for the requested direction.
+
+    A table rotated by a fraction of a step has no entry exactly at the
+    requested heading, so any entry within half a 22.5 degree step counts.
+    """
+    return table_heading is not None and _heading_distance(table_heading, requested) <= 11.25 + 1e-9
+
+
 def confirm_setup_installation(out, input_fn: Callable[[str], str]) -> bool:
     out.write(
         "Calibration checks passed. Headings are not independently verified; "
@@ -490,6 +556,9 @@ def confirm_setup_calibration(
     )
     setup_display.progress(out, "Verification", 0, len(headings))
     for index, heading in enumerate(headings, 1):
+        nearest_heading, expected_ratio = min(
+            table.entries, key=lambda entry: _heading_distance(entry[0], heading)
+        )
         while True:
             input_fn(
                 f"Verification: point the vane into wind from the {_direction_name(heading)} ({heading:g} deg), "
@@ -497,7 +566,7 @@ def confirm_setup_calibration(
             )
             ratios = _sample_ratios(vane, args.samples, out, sleep)
             matches = [table.match(ratio) for ratio in ratios]
-            bad_samples = sum(raw != heading for raw, _ in matches)
+            bad_samples = sum(not _is_requested(raw, heading) for raw, _ in matches)
             fault_samples = sum(fault is not None for _, fault in matches)
             ratio = median(ratios)
             raw_heading, fault = table.match(ratio)
@@ -523,7 +592,7 @@ def confirm_setup_calibration(
                     f"{compass_point(raw_heading)}, ratio {ratio:.4f} "
                     f"({args.samples} readings)\n"
                 )
-                if raw_heading == heading:
+                if _is_requested(raw_heading, heading):
                     if bad_samples:
                         out.write(
                             f"  Warning: {bad_samples} of {args.samples} readings decoded differently; "
@@ -531,9 +600,9 @@ def confirm_setup_calibration(
                         )
                     break
                 out.write(f"Expected {_direction_name(heading)} ({heading:g} deg).\n")
-            expected_ratio = dict(table.entries)[heading]
             out.write(
-                f"  {compass_point(heading)} calibration ratio {expected_ratio:.4f}; "
+                f"  {compass_point(heading)} calibration ratio {expected_ratio:.4f} "
+                f"(position at {nearest_heading:g} deg); "
                 f"verification sample range {min(ratios):.4f} to {max(ratios):.4f}.\n"
             )
             answer = input_fn("Retry this verification position? [y/N]: ").strip().lower()
@@ -600,6 +669,8 @@ def cmd_calibrate(
             positions="the 8 main marks (N, NE, E, SE, S, SW, W, NW)",
             inferred="\nFrom these, setup finds how far this vane's resistor ladder is rotated"
                      "\nfrom the published one and installs the published table rotated to match."
+                     "\nEvery reading counts, including from earlier attempts, so a mark that sits"
+                     "\nbetween two positions still points to the right rotation."
                      "\nIf your vane is not the published type, setup offers to build the table from"
                      "\nthese 8 marks instead, or you can measure all 16 with --all-positions.",
         )
@@ -646,17 +717,21 @@ def cmd_calibrate(
                 earlier = [sample for capture in previous for sample in capture]
                 compatible = [sample for sample in earlier if abs(sample - mid) <= tolerance]
                 excluded = len(earlier) - len(compatible)
-                out.write(
-                    f"  Combined {len(compatible)} compatible earlier sample(s) with this capture; "
-                    f"{excluded} earlier sample(s) differ and are excluded from the median and noise bounds. "
-                    "All captures are still checked for short/open faults.\n"
-                )
+                if args.all_positions:
+                    out.write(
+                        f"  Combined {len(compatible)} compatible earlier sample(s) with this capture; "
+                        f"{excluded} earlier sample(s) differ and are excluded from the median and noise bounds. "
+                        "All captures are still checked for short/open faults.\n"
+                    )
             else:
                 compatible = []
             previous.append(ratios)
             measurements[heading] = ratios + compatible
             retained = sorted(ratios, key=lambda value: abs(value - mid))[:len(ratios) - budget]
-            if not automatic and args.samples >= 20 and max(retained) - min(retained) > 0.02:
+            # Eight-position mode keeps every sample: a pointer hunting between two
+            # positions is information about the rotation, not something to retake.
+            if (args.all_positions and not automatic and args.samples >= 20
+                    and max(retained) - min(retained) > 0.02):
                 out.write(
                     "  Readings remain unstable after the transient allowance. "
                     "Taking one more capture now; keep this position steady.\n"
@@ -715,8 +790,21 @@ def cmd_calibrate(
         if interactive_setup:
             setup_display.progress(out, "Calibration", index, len(headings))
 
+    evidence_path = Path(args.output).parent / EVIDENCE_FILE_NAME
+    earlier_evidence: dict[float, MarkEvidence] = {}
+    args.earlier_samples_used = 0
+    if interactive_setup and not args.all_positions:
+        if not getattr(args, "fresh", False):
+            earlier_evidence, last_attempt = _load_evidence(evidence_path, args)
+            if earlier_evidence:
+                args.earlier_samples_used = sum(e.total for e in earlier_evidence.values())
+                out.write(
+                    f"\nCombining {args.earlier_samples_used} samples from your earlier attempt(s) "
+                    f"(last on {last_attempt}) with these. Run setup with --fresh to start over.\n"
+                )
+
     while True:
-        vote: RotationVote | None = None
+        vote: RotationEstimate | None = None
         inferred_from_marks = False
         try:
             recorded = [(heading, measurements[heading]) for heading in headings]
@@ -725,7 +813,17 @@ def cmd_calibrate(
                 rotation = full_table_nominal_rotation(table, pullup_ohms(args))
                 check_captures(table)
             else:
-                vote = rotation_vote(recorded, pullup_ohms(args))
+                pooled = {}
+                for heading in headings:
+                    current = mark_evidence(
+                        heading, [s for window in captures[heading] for s in window], pullup_ohms(args),
+                    )
+                    pooled[heading] = (
+                        earlier_evidence[heading].merged(current) if heading in earlier_evidence else current
+                    )
+                if interactive_setup:
+                    _save_evidence(evidence_path, args, pooled)
+                vote = rotation_estimate(pooled.values(), pullup_ohms(args))
                 _write_vote(out, vote)
                 if vote.table is None or vote.rotation is None:
                     raise CalibrationError(list(vote.problems), vote.disagreeing)
@@ -818,6 +916,8 @@ def cmd_calibrate(
             inferred_from_marks,
         ),
     )
+    if interactive_setup:
+        _forget_evidence(evidence_path)
     if vote is None:
         _write_results(out, table, set(headings) - inferred_primary, pullup_ohms(args), rotation)
     out.write(
@@ -885,6 +985,7 @@ def cmd_setup(
 
     _select_setup_pullup(args, out, input_fn)
     _select_setup_supply_channel(args, out, input_fn)
+    _select_declination(args, out, input_fn)
 
     try:
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -933,6 +1034,54 @@ def _select_setup_pullup(args: argparse.Namespace, out, input_fn: Callable[[str]
             out.write("Enter a finite pull-up value greater than 0 kOhm.\n")
             continue
         out.write(f"Choose a number from 1 to {custom_choice}.\n")
+
+
+def _select_declination(args: argparse.Namespace, out, input_fn: Callable[[str], str]) -> None:
+    """Offer the magnetic declination for the Pi's time zone; skippable, at most one prompt."""
+    args.applied_declination = None
+    args.declination_source = None
+    requested = getattr(args, "declination", None)
+    if requested is not None:
+        if requested != 0.0:
+            args.applied_declination = requested
+            args.declination_source = "user"
+        return
+    found = detect_declination()
+    if found is None:
+        out.write(
+            "\nMagnetic declination not applied (no location found from the time zone). "
+            "To make headings relative to true north, run setup with --declination DEGREES "
+            "(east of true north positive).\n"
+        )
+        return
+    direction = "east" if found.degrees >= 0 else "west"
+    out.write(
+        f"\nMagnetic declination for time zone {found.zone} ({found.place}): "
+        f"{abs(found.degrees):.1f} deg {direction}.\n"
+        "A magnetic compass points that far from true north, so marks set with one are off by the same "
+        "amount. Applying it makes headings relative to true north.\n"
+    )
+    if found.outside_model_years:
+        out.write("Note: this magnetic model covers 2025 to 2030, so the value is less certain.\n")
+    answer = input_fn(
+        "Press Enter to apply it, type another value in degrees (east positive), or N to skip: "
+    ).strip().lower()
+    if answer in ("", "y", "yes"):
+        args.applied_declination = round(found.degrees, 1)
+        args.declination_source = f"time zone {found.zone} (World Magnetic Model)"
+    elif answer in ("n", "no", "skip", "s"):
+        out.write("Declination skipped; headings stay relative to your compass marks.\n")
+    else:
+        try:
+            value = float(answer)
+        except ValueError:
+            value = math.nan
+        if math.isfinite(value) and abs(value) <= 180.0:
+            if value != 0.0:
+                args.applied_declination = value
+                args.declination_source = "user"
+        else:
+            out.write("That is not a number of degrees; declination skipped.\n")
 
 
 def _select_setup_supply_channel(

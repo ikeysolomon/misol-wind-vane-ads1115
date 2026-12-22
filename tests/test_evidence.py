@@ -1,0 +1,184 @@
+import io
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from misol_vane import cli
+from misol_vane.setup_workflow import EVIDENCE_FILE_NAME
+from misol_vane.vane import DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, divider_ratio
+
+MARKS = (0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
+
+
+class FakeADC:
+    def __init__(self, voltages):
+        self.voltages = voltages
+
+    def read_config_register(self):
+        return 0x8583
+
+    def read_voltage(self, channel):
+        value = self.voltages[channel]
+        return value() if callable(value) else value
+
+    def close(self):
+        pass
+
+
+def vane_voltage(heading, supply=3.3):
+    return supply * divider_ratio(dict(NOMINAL_RESISTANCES)[heading], DEFAULT_PULLUP_OHMS)
+
+
+def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup"):
+    """Run one setup attempt where the ``wrong`` marks sit 90 degrees away from where they should."""
+    heading = 0.0
+    output = directory / "calibration.json"
+    out = io.StringIO()
+
+    def answer(prompt):
+        nonlocal heading
+        if "connected" in prompt:
+            return "yes"
+        if "Install the calibration?" in prompt:
+            return install
+        if "address" in prompt or "Pull-up resistor number" in prompt:
+            return ""
+        if "Supply-sense jumper channel" in prompt:
+            return "N"
+        if "Positions to retry" in prompt:
+            return ""
+        heading = next(h for h, _ in NOMINAL_RESISTANCES if f"({h:g} deg)" in prompt)
+        return ""
+
+    def voltage():
+        actual = heading + 90.0 if heading in wrong else heading
+        return vane_voltage((actual + 270.0) % 360)
+
+    argv = [command, "--output", str(output), "--samples", str(samples), *extra]
+    result = cli.main(
+        argv, adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
+    )
+    return result, output, out.getvalue()
+
+
+def evidence_file(directory):
+    return directory / EVIDENCE_FILE_NAME
+
+
+def totals(directory):
+    data = json.loads(evidence_file(directory).read_text())
+    return {
+        float(heading): sum(item["counts"].values()) + item["unmatched"] + sum(item["faults"].values())
+        for heading, item in data["marks"].items()
+    }
+
+
+WRONG = (45.0, 135.0, 225.0)
+
+
+def test_a_failed_attempt_keeps_its_samples_for_next_time(tmp_path):
+    result, output, text = setup(tmp_path, 3, wrong=WRONG)
+    assert result == 1
+    assert "Only 5 of 8 marks agree" in text
+    assert totals(tmp_path) == dict.fromkeys(MARKS, 3)
+    assert not output.exists()
+
+
+def test_earlier_attempts_are_combined_with_a_new_one_that_would_fail_alone(tmp_path):
+    result, _, _ = setup(tmp_path, 9, install="no")
+    assert result == 1 and evidence_file(tmp_path).exists()
+
+    result, output, text = setup(tmp_path, 3, wrong=WRONG)
+    assert result == 0
+    assert "Combining 72 samples from your earlier attempt" in text
+    assert "8 of 8 marks agree" in text
+    metadata = json.loads(output.read_text())["metadata"]
+    assert metadata["rotation_estimate"]["earlier_samples_used"] == 72
+    assert metadata["nominal_electrical_offset_deg"] == 270
+    assert not evidence_file(tmp_path).exists()
+
+
+def test_the_same_attempt_without_earlier_data_fails(tmp_path):
+    result, _, text = setup(tmp_path, 3, wrong=WRONG)
+    assert result == 1
+    assert "Combining" not in text
+
+
+def test_fresh_ignores_earlier_attempts_and_starts_over(tmp_path):
+    setup(tmp_path, 9, install="no")
+    result, _, text = setup(tmp_path, 3, wrong=WRONG, extra=["--fresh"])
+    assert result == 1
+    assert "Combining" not in text
+    assert totals(tmp_path) == dict.fromkeys(MARKS, 3)
+
+
+def test_a_successful_install_forgets_the_evidence(tmp_path):
+    result, output, _ = setup(tmp_path, 3)
+    assert result == 0 and output.exists()
+    assert not evidence_file(tmp_path).exists()
+
+
+def test_declining_the_install_keeps_the_evidence(tmp_path):
+    result, _, _ = setup(tmp_path, 3, install="no")
+    assert result == 1
+    assert totals(tmp_path) == dict.fromkeys(MARKS, 3)
+
+
+def _older(data):
+    data["updated"] = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+
+
+def _other_pullup(data):
+    data["key"]["pullup_ohms"] = 10_000.0
+
+
+def _other_address(data):
+    data["key"]["address"] = 0x49
+
+
+def _version(data):
+    data["version"] = 2
+
+
+def _missing_mark(data):
+    del data["marks"]["90"]
+
+
+def _bad_count(data):
+    data["marks"]["0"]["counts"] = {"270": -4}
+
+
+@pytest.mark.parametrize("damage", [_older, _other_pullup, _other_address, _version, _missing_mark, _bad_count])
+def test_stale_or_mismatched_evidence_is_ignored(tmp_path, damage):
+    setup(tmp_path, 9, install="no")
+    path = evidence_file(tmp_path)
+    data = json.loads(path.read_text())
+    damage(data)
+    path.write_text(json.dumps(data))
+    result, _, text = setup(tmp_path, 3, wrong=WRONG)
+    assert result == 1
+    assert "Combining" not in text
+
+
+def test_corrupt_evidence_is_ignored_not_fatal(tmp_path):
+    setup(tmp_path, 9, install="no")
+    evidence_file(tmp_path).write_text("{not json")
+    result, _, text = setup(tmp_path, 3)
+    assert result == 0
+    assert "Combining" not in text
+
+
+def test_the_calibrate_command_keeps_no_evidence(tmp_path):
+    result, output, _ = setup(tmp_path, 3, wrong=WRONG, command="calibrate")
+    assert result == 1
+    assert not evidence_file(tmp_path).exists()
+    result, output, _ = setup(tmp_path, 3, command="calibrate")
+    assert result == 0 and output.exists()
+    assert not evidence_file(tmp_path).exists()
+
+
+def test_all_positions_mode_keeps_no_evidence(tmp_path):
+    setup(tmp_path, 3, extra=["--all-positions"], install="no")
+    assert not evidence_file(tmp_path).exists()
