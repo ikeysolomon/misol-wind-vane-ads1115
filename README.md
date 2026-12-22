@@ -64,6 +64,28 @@ Setup saves the calibration and hardware settings for subsequent reads. For
 installation options, manual setup, offsets and other commands, see the
 [installation and command reference](docs/hardware.md#installation-and-command-reference).
 
+## Contents
+
+- [Raspberry Pi quick start](#raspberry-pi-quick-start)
+- [Hardware setup](#hardware-setup)
+  - [What you need](#what-you-need)
+  - [Wiring](#wiring)
+- [Calibration and verification](#calibration-and-verification)
+  - [Calibration process and example file](docs/calibration-process.md)
+  - [Validation history and evidence status](docs/validation-history.md#evidence-status)
+- [Using the vane](#using-the-vane)
+  - [Continuous, single and counted readings](#using-the-vane)
+  - [Diagnostics and reporting](#diagnostics-and-reporting)
+- [Python API](#python-api)
+- [Documentation and reference material](#documentation)
+  - [Hardware notes and troubleshooting](docs/hardware.md)
+  - [Bill of materials](BOM.md)
+  - [Wiring diagrams](docs/wiring/)
+  - [Changelog](CHANGELOG.md)
+  - [Upstream driver reference](vendor/README.md)
+- [Development and contributing](#development-and-contributing)
+- [Licence](#licence)
+
 ## Hardware setup
 
 ### What you need
