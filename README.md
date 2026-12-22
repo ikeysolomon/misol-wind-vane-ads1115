@@ -10,10 +10,29 @@ The ADS1115 chip itself uses `0x48`–`0x4B`. Other addresses work only with
 ADS1115-compatible register devices; see the
 [address and compatibility notes](docs/hardware.md#address-and-cascading).
 
-> **Hardware status:** I²C detection and live readings have been checked on a
-> Raspberry Pi 3B+. Heading accuracy and the complete guided setup remain
-> unverified. A bench sweep suggests the reference vane may be rotated relative
-> to the nominal table. See [evidence status](docs/hardware.md#evidence-status).
+> **Hardware status:** guided setup has now been run end to end on a Raspberry
+> Pi 3B+ with the reference MISOL vane and DFR0553 board (v0.2, 22 December
+> 2026). It detected the ADC, measured the eight compass marks, found that 7 of
+> the 8 agreed on one rotation of the published resistor table, offered the
+> Pi's local magnetic declination (+11.1° for Brisbane), installed the
+> calibration, and `misol-vane read` then gave steady headings. The one mark
+> that disagreed (NE) was a vane-placement slip, not a software fault.
+>
+> What this does **not** show: the headings have not been checked against an
+> independent reference, only against the marks set with a compass, and a vane
+> with 16 fixed positions can only be right to about ±11°. Treat accuracy as
+> unverified until you have turned the vane to a few known marks yourself. See
+> [evidence status](docs/hardware.md#evidence-status).
+
+**Already set up? Read the vane from the Pi's shell:**
+
+```sh
+misol-vane read --interval 1   # one reading a second; Ctrl+C to stop
+misol-vane read --count 1      # a single reading
+```
+
+New install? Follow the [quick start](#raspberry-pi-quick-start) first. More
+options are under [Quick Linux polling](#quick-linux-polling).
 
 ## Documentation
 
@@ -152,7 +171,8 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    Turn the vane to several known directions and check the displayed compass
    points. Calibration cannot catch every mislabelled position. If the ADC
    is not detected, readings jump, or a fault appears, see
-   [troubleshooting](docs/hardware.md#troubleshooting).
+   [troubleshooting](docs/hardware.md#troubleshooting). To keep polling, run
+   `misol-vane read --interval 1` (see [Quick Linux polling](#quick-linux-polling)).
 
 Setup saves the calibration and hardware settings for subsequent reads. For
 installation options, manual setup, offsets and other commands, see
