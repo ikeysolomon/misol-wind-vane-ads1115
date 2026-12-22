@@ -86,10 +86,10 @@ What runs 3 to 5 show:
   expected values matched what NE finally read, and evidence from the unfinished
   run was combined automatically. Four wrong-position redos in a row still did
   not change the vote; the vane had to be placed where the expected values said.
-- **Repeatability is not established.** The four completed runs gave 279.5°,
-  290°, 305.5° and 289°, a 26° span, more than one 22.5° switch step, so setups
-  with the same vane can give headings that differ by more than a step. The
-  likely cause is how the marks were set, but that has not been tested.
+- **The previously reported rotation spread predates v0.2.8.** It was calculated
+  from runs performed on earlier versions and should not be treated as evidence
+  of repeatability in v0.2.8. Repeatability on v0.2.8 has not yet been
+  established.
 - **Accuracy is not confirmed.** The vane has 16 fixed positions, so each
   reading is only good to about ±11°, and the marks were set by compass with no
   independent reference. The bench sweep also still needs a return-to-start
