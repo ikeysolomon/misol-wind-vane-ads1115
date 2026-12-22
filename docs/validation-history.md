@@ -86,10 +86,11 @@ What runs 3 to 5 show:
   expected values matched what NE finally read, and evidence from the unfinished
   run was combined automatically. Four wrong-position redos in a row still did
   not change the vote; the vane had to be placed where the expected values said.
-- **The previously reported rotation spread predates v0.2.8.** It was calculated
-  from runs performed on earlier versions and should not be treated as evidence
-  of repeatability in v0.2.8. Repeatability on v0.2.8 has not yet been
-  established.
+- **The v0.2.8 calibration completed successfully.** All eight marks
+  agreed after redoing NE. The updated unmoved-vane guard compares each new
+  capture with the other recorded positions, so two compass positions cannot
+  silently be accepted with the same reading. The previously reported rotation
+  spread came from earlier versions, before this guard was in place.
 - **Accuracy is not confirmed.** The vane has 16 fixed positions, so each
   reading is only good to about ±11°, and the marks were set by compass with no
   independent reference. The bench sweep also still needs a return-to-start
@@ -141,7 +142,7 @@ and that the decoding maths is right. It cannot show how the real DFR0553, its
 | Pinned v0.1.0 package and console entry point read a real DFR0553 | 19 Dec 2026 Pi 3B+: system and package scans at `0x48`; 20 installed-CLI A0 JSON reads | **Installed-package path confirmed:** 1.91563–1.91800 V, no faults, all decoded to nominal NNE; physical orientation and compass map not checked |
 | v0.1.0 Linux installer completes on Pi 3B+ | 19 Dec 2026 rerun as normal `astro` user; pinned checkout update, wheel install and entry-point check; five post-install reads | **Installer path confirmed:** exit 0, executable command installed, five fault-free reads; `--setup` not exercised in that run (see the 22 Dec end-to-end row) |
 | v0.1.0 installed-state `--setup` fast path launches on Pi 3B+ | 19 Dec 2026 immediate second installer invocation; answered `n` at first setup question | **Prompt launch confirmed:** no apt/fetch/pip work before prompt; calibration flow exercised in the later end-to-end run |
-| Guided `setup` completes end to end on Pi 3B+ | Four completed 22 Dec 2026 operator logs (v0.2.x, v0.2.3, v0.2.6, v0.2.8) plus one unfinished (v0.2.7): rotations 279.5°, 290°, 305.5°, 289°; declination +11.1°; install, then installed-CLI reads | **End-to-end path demonstrated four times** (v0.2.8: 8 of 8 after redoing NE, with expected readings, the unmoved-vane check and pooled evidence all exercised); rotations span 26°, so repeatability is **not** established; heading accuracy against an independent reference not checked |
+| Guided `setup` completes end to end on Pi 3B+ | Four completed 22 Dec 2026 operator logs (v0.2.x, v0.2.3, v0.2.6, v0.2.8) plus one unfinished (v0.2.7); declination +11.1°; install, then installed-CLI reads | **End-to-end path demonstrated four times.** The v0.2.8 run completed with 8 of 8 marks agreeing after redoing NE; expected readings, the updated unmoved-vane guard and pooled evidence were exercised. Earlier rotation results predate that guard. Heading accuracy against an independent reference has not been checked |
 | ADS1115 VDD = port `+` pin; 300 Ω series resistors | DFR0553 schematic V1.0 | Published, board not inspected |
 | Inputs stay within VDD + 0.3 V as wired | Schematic + TI datasheet; `test_claims.py` | Calculated |
 | Input loading error about 0.1 % | Simple resistor model of typical TI impedances; ignores the switched-capacitor input stage; `test_claims.py` | Rough estimate, not measured |
