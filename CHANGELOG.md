@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Evidence kept from an earlier `setup` run is now also keyed on the assumed
+  `--supply-voltage`, so readings taken against a different supply assumption
+  are not pooled. Evidence saved by 0.2.0 has no supply voltage and is ignored.
+
 ## 0.2.0
 
 - Setup now goes with the rotation estimate only, and poor marks are redone on

@@ -621,7 +621,7 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
   - **Evidence persists across runs.** After a setup run that does not finish,
     the per-mark counts of implied rotations are saved as
     `setup-evidence.json` beside `--output` (keyed on bus, address, channel,
-    supply channel and pull-up; kept up to 7 days; corrupt or mismatched files
+    supply channel, pull-up and assumed supply voltage; kept up to 7 days; corrupt or mismatched files
     are ignored). The next `setup` run pools them with its own captures. A
     successful install deletes the file. `--fresh` ignores and discards it.
     `calibrate` keeps no evidence.

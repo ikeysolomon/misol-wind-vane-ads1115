@@ -211,6 +211,7 @@ def _evidence_key(args: argparse.Namespace) -> dict:
     return {
         "bus": args.bus, "address": args.address, "channel": args.channel,
         "supply_channel": args.supply_channel, "pullup_ohms": pullup_ohms(args),
+        "supply_voltage": args.supply_voltage,
     }
 
 
