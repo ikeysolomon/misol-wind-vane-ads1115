@@ -606,7 +606,10 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
   installs the published table rotated by their circular mean, rounded to
   0.5°. Setup prints, per mark, the samples matched, its centre and whether it
   agrees, then the rotation, its standard error and spread, and the marks not
-  used. A spread above 15° is warned about but does not block. The saved
+  used. A spread above 15° is warned about but does not block. It also prints
+  a confidence line (high with 8 of 8 marks agreeing, good with 7, low with 6).
+  That is confidence in the agreement of the marks with one rotation of the
+  published table, not a measure of absolute directional accuracy. The saved
   metadata records `table_source: "published_rotated"` and a
   `rotation_estimate`. The reported offset maps a physical heading to the
   published electrical heading; the table already incorporates it, so do not
@@ -622,7 +625,9 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
   - **Evidence persists across runs.** After a setup run that does not finish,
     the per-mark counts of implied rotations are saved as
     `setup-evidence.json` beside `--output` (keyed on bus, address, channel,
-    supply channel, pull-up and assumed supply voltage; kept up to 7 days; corrupt or mismatched files
+    supply channel and pull-up, plus the assumed supply voltage only when supply
+    sensing is off, since a sensed supply is measured on every sample; kept up
+    to 7 days; corrupt or mismatched files
     are ignored). The next `setup` run pools them with its own captures. A
     successful install deletes the file. `--fresh` ignores and discards it.
     `calibrate` keeps no evidence.

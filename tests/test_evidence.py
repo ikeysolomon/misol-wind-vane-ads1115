@@ -31,11 +31,12 @@ def vane_voltage(heading, supply=3.3):
 
 
 def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup", redo="cancel",
-          dissenters="n", fix_on_redo=False, measured=None):
+          dissenters="n", fix_on_redo=False, measured=None, sense=False):
     """Run one setup attempt where the ``wrong`` marks sit 90 degrees away from where they should.
 
     ``redo`` and ``dissenters`` answer the two redo prompts; ``fix_on_redo`` puts the wrong
     marks right whenever they are redone. Every mark measured is appended to ``measured``.
+    ``sense`` selects A1 supply sensing instead of skipping it.
     """
     heading = 0.0
     wrong = set(wrong)
@@ -52,7 +53,7 @@ def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup"
         if "address" in prompt or "Pull-up resistor number" in prompt:
             return ""
         if "Supply-sense jumper channel" in prompt:
-            return "N"
+            return "1" if sense else "N"
         if "Redo the poor marks" in prompt:
             if fix_on_redo:
                 wrong.clear()
@@ -71,7 +72,7 @@ def setup(directory, samples, wrong=(), extra=(), install="yes", command="setup"
 
     argv = [command, "--output", str(output), "--samples", str(samples), *extra]
     result = cli.main(
-        argv, adc_factory=lambda _: FakeADC({0: voltage}), address_scanner=lambda _: [0x48],
+        argv, adc_factory=lambda _: FakeADC({0: voltage, 1: 3.3}), address_scanner=lambda _: [0x48],
         input_fn=answer, sleep=lambda _: None, out=out, err=io.StringIO(),
     )
     return result, output, out.getvalue()
@@ -176,7 +177,7 @@ def test_stale_or_mismatched_evidence_is_ignored(tmp_path, damage):
     assert "Combining" not in text
 
 
-def test_evidence_taken_at_another_assumed_supply_voltage_is_not_pooled(tmp_path):
+def test_evidence_taken_without_supply_sensing_is_keyed_on_the_assumed_voltage(tmp_path):
     setup(tmp_path, 9, install="no", extra=["--supply-voltage", "3.3"])
     assert evidence_file(tmp_path).exists()
 
@@ -187,6 +188,18 @@ def test_evidence_taken_at_another_assumed_supply_voltage_is_not_pooled(tmp_path
 
     result, _, text = setup(tmp_path, 3, wrong=WRONG, extra=["--supply-voltage", "3.25"])
     assert "Combining 24 samples" in text
+
+
+def test_evidence_taken_with_supply_sensing_ignores_the_assumed_voltage(tmp_path):
+    setup(tmp_path, 9, install="no", sense=True, extra=["--supply-voltage", "3.3"])
+    assert evidence_file(tmp_path).exists()
+
+    result, output, text = setup(
+        tmp_path, 3, wrong=WRONG, sense=True, extra=["--supply-voltage", "3.25"],
+    )
+    assert result == 0
+    assert "Combining 72 samples" in text
+    assert json.loads(output.read_text())["metadata"]["nominal_electrical_offset_deg"] == 270
 
 
 def test_corrupt_evidence_is_ignored_not_fatal(tmp_path):

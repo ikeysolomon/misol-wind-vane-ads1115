@@ -234,10 +234,11 @@ EVIDENCE_MAX_AGE_DAYS = 7
 
 
 def _evidence_key(args: argparse.Namespace) -> dict:
+    # A sensed supply is measured on every sample, so the assumed voltage only matters without sensing.
     return {
         "bus": args.bus, "address": args.address, "channel": args.channel,
         "supply_channel": args.supply_channel, "pullup_ohms": pullup_ohms(args),
-        "supply_voltage": args.supply_voltage,
+        "supply_voltage": args.supply_voltage if args.supply_channel is None else None,
     }
 
 

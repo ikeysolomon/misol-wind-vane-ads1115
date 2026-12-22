@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3
+
+- Evidence from earlier `setup` runs is keyed on the assumed `--supply-voltage`
+  only when supply sensing is off. With a supply-sense channel the supply is
+  measured on every sample, so changing the assumed voltage no longer discards
+  earlier evidence. Evidence saved by 0.2.2 with sensing on has an assumed
+  voltage in its key and is ignored once.
+- Docs now state that the confidence line describes agreement between the marks
+  and one rotation of the published table, not absolute directional accuracy.
+
 ## 0.2.2
 
 - Setup now says how much to trust a passing result. After the rotation it
