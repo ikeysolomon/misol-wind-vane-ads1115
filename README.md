@@ -10,10 +10,12 @@ The ADS1115 chip itself uses `0x48`–`0x4B`. Other addresses work only with
 ADS1115-compatible register devices; see the
 [address and compatibility notes](docs/hardware.md#address-and-cascading).
 
-**What calibration does:** It measures the vane at eight compass directions,
-works out how far its resistor ladder is rotated relative to the published
-reference table, then rotates that table to match the vane's installed
-orientation. It does not fit a new resistance curve.
+**What calibration does:** For a vane matching the published resistor
+ladder, calibration measures eight compass directions, estimates its
+rotational offset and rotates the published table to match the vane's installed
+orientation. It does not fit a new resistance curve. If the vane uses a
+different resistor ladder, setup can instead build a table from eight measured
+directions.
 
 > **Hardware status:** guided setup has been run end to end four times on a
 > Raspberry Pi 3B+ with the reference MISOL vane and DFR0553 board (22 December
