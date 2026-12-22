@@ -16,7 +16,7 @@ Do not move the housing after marking the directions. Account for magnetic decli
 
 Calibration is driven by prompts in the Raspberry Pi terminal. You can sit beside the vane with the terminal open on the Pi, or use **Termius**, an Android SSH client (an app for securely opening a command-line session on another computer), on your phone to connect to the Pi. This lets you keep the prompts in your hand while positioning the vane outside.
 
-Termius is optional; it does not perform the calibration or communicate with the ADS1115 directly. The calibration command still runs on the Raspberry Pi. Make sure the phone can reach the Pi over your local network and that SSH is enabled and configured before starting. Keep the SSH session open throughout calibration.
+Termius is optional; it does not perform the calibration or communicate with the ADS1115 directly. The calibration command still runs on the Raspberry Pi. Make sure the phone can reach the Pi over your local network and that SSH is enabled and configured before starting. Keep the SSH session open throughout calibration. Any SSH client works; this project has not been tested with Termius specifically.
 
 ## Run guided setup
 
@@ -46,13 +46,13 @@ Setup measures the eight main marks in order: N, NE, E, SE, S, SW, W and NW. At 
 4. Press Enter when the vane is steady.
 5. Wait through the three-second countdown while the program takes 40 readings over five seconds.
 
-The default is 40 readings per mark. Every reading contributes to the estimate, including readings where the vane moves between adjacent positions. Work around the marks in order and take care not to swap or mislabel directions.
+The default is 40 readings per mark. Every reading contributes to the estimate, including readings where the vane moves between adjacent positions. Work around the marks in order and take care not to swap or mislabel directions. Move the vane to each new mark before pressing Enter: two marks 45 degrees apart can never give the same reading, so if two marks show the same ratio, the vane was probably not moved.
 
 ## Understand the result and retries
 
 For the common published resistor ladder used by MISOL, Argent 80422, SparkFun and Fine Offset vanes, setup estimates the rotation of the published table relative to your physical marks. At least six of the eight marks must agree within 22.5 degrees. Setup reports the per-mark estimates, agreement, overall rotation and uncertainty before asking to install the result.
 
-If some marks disagree, setup identifies them and offers to repeat only those marks. Press Enter to redo the named marks. New readings are added to the earlier readings; they do not replace them. If six or more marks already agree, setup can also offer installation without redoing the remaining marks.
+If some marks disagree, setup identifies them and offers to repeat only those marks. Press Enter to redo the named marks, moving the vane away from its last position and back to each mark first. New readings are added to the earlier readings; they do not replace them, so a bad capture needs a good one with more readings, or two good ones, to outvote it. If six or more marks already agree, setup asks whether to redo the rest; answer `n` to install without redoing them.
 
 If most marks do not match the published table, first check the selected pull-up, supply-sense jumper and physical mark placement. A vane with a different resistor ladder may use the measured-table option offered by setup. That option measures the eight primary marks and infers the eight intermediate positions; those inferred positions should be checked after installation.
 

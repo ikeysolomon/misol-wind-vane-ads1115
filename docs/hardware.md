@@ -226,7 +226,7 @@ measured marks when the vane does not match the published ladder.
 For this particular unit, the filtered means are within 0.0014 ratio of the
 nominal table at a 270° electrical offset. You do not need to apply that by
 hand: `misol-vane setup` finds the rotation itself (279.5° in the
-[end-to-end run](#end-to-end-guided-setup-22-december-2026)) and saves it in
+[end-to-end run](validation-history.md#end-to-end-guided-setup-22-december-2026)) and saves it in
 the calibration. Mounting and other vanes may differ.
 
 **Checking your vane:** with the vane unplugged, measure the vane pair at N
@@ -308,7 +308,7 @@ The software also accepts other normal 7-bit I²C addresses for devices with
 ADS1115-compatible registers; this does not imply the ADS1115 itself uses
 those addresses. The DFRobot DFR0553 is the only board physically
 tested here. That testing covers I²C detection, live A0 reads and one
-[end-to-end guided setup](#end-to-end-guided-setup-22-december-2026); heading
+[end-to-end guided setup](validation-history.md#end-to-end-guided-setup-22-december-2026); heading
 accuracy against an independent reference remains unvalidated.
 
 **Register compatibility does not make boards electrically interchangeable.**

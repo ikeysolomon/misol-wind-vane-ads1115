@@ -22,7 +22,7 @@ ADS1115-compatible register devices; see the
 > independent reference, only against the marks set with a compass, and a vane
 > with 16 fixed positions can only be right to about ±11°. Treat accuracy as
 > unverified until you have turned the vane to a few known marks yourself. See
-> [evidence status](docs/hardware.md#evidence-status).
+> [evidence status](docs/validation-history.md#evidence-status).
 
 **Already set up? Read the vane from the Pi's shell:**
 
