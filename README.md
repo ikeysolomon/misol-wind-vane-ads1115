@@ -36,6 +36,7 @@ options are under [Quick Linux polling](#quick-linux-polling).
 
 ## Documentation
 
+- [Calibration process](docs/calibration-process.md) — illustrated steps for physical marking, guided setup and verification.
 - [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
 - [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
   compatibility and evidence.
@@ -102,7 +103,7 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    misol-vane setup --bus 1
    ```
 
-   Follow the prompts to select the ADC, pull-up and supply channel, then complete the eight-point calibration. The full illustrated procedure, including the optional Android Terminus workflow, is in [Calibration process](docs/calibration-process.md).
+   Follow the prompts to select the ADC, pull-up and supply channel, then complete the eight-point calibration. Follow the [illustrated calibration guide](docs/calibration-process.md) for the physical marking procedure, setup prompts and verification steps.
 
    For the optional live check, add `--verify` to the setup command. After setup, turn the vane to several known directions and check the output as described in the calibration guide.
 
