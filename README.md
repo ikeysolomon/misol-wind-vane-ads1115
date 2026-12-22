@@ -22,7 +22,7 @@ ADS1115-compatible register devices; see the
 > independent reference, only against the marks set with a compass, and a vane
 > with 16 fixed positions can only be right to about ±11°. Treat accuracy as
 > unverified until you have turned the vane to a few known marks yourself. See
-> [evidence status](docs/hardware.md#evidence-status).
+> [evidence status](docs/validation-history.md#evidence-status).
 
 **Already set up? Read the vane from the Pi's shell:**
 
@@ -36,9 +36,11 @@ options are under [Quick Linux polling](#quick-linux-polling).
 
 ## Documentation
 
+- [Calibration process](docs/calibration-process.md) — illustrated steps for physical marking, guided setup and verification.
 - [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
 - [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
   compatibility and evidence.
+- [Validation history](docs/validation-history.md) — dated test results, hardware evidence and outstanding checks.
 - [Bill of materials](BOM.md) — parts and tools.
 - [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
 - [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
@@ -102,65 +104,9 @@ Setup must use the fitted pull-up value; recalibrate if it changes.
    misol-vane setup --bus 1
    ```
 
-   Follow the prompts to select the ADC, pull-up and supply channel, then
-   blow steadily **from** each requested compass direction, or gently hold
-   the pointer facing that direction. Setup measures eight directions, taking
-   40 readings over five seconds at each.
+   Follow the prompts to select the ADC, pull-up and supply channel, then complete the eight-point calibration. Follow the [illustrated calibration guide](docs/calibration-process.md) for the physical marking procedure, setup prompts and verification steps.
 
-   Most MISOL, Argent 80422, SparkFun and Fine Offset vanes share one resistor
-   ladder (the *published* table), so setup only has to find how far yours is
-   rotated against your marks. Every sample at a mark that lands on a published
-   position implies a rotation; each mark's centre is the typical implied
-   rotation, and if at least 6 of the 8 marks agree within 22.5°, setup
-   installs the published table rotated by their average (to the nearest 0.5°,
-   so it need not be a multiple of 22.5°). It prints each mark's rotation and
-   whether it agrees, the estimate and its uncertainty, and asks you to
-   confirm. Add `--verify` to revisit the measured directions before
-   installation.
-
-   **Poor marks are redone, and the new readings are added.** A mark that does
-   not agree with the rest is a poor match. Setup names those marks and offers
-   to redo just them; press Enter to redo them, or `n` to stop (or, when at
-   least 6 marks already agree, to install anyway). The marks that agreed are
-   kept, and each redo's readings are added to the earlier ones for that mark,
-   so the evidence only grows. Earlier captures keep counting: a bad capture
-   needs a good one with more readings, or two good ones, to outvote it.
-
-   **Evidence also builds up across runs.** If setup does not finish, the
-   samples are kept (beside `--output`, as `setup-evidence.json`, for up to 7
-   days) and the next `setup` run with the same ADC settings pools its new
-   samples with them. They are deleted once a calibration installs. Add
-   `--fresh` to start over, for example if you changed the marks.
-
-   **Magnetic declination.** A compass points to magnetic north, which is
-   about 11° east of true north in Brisbane. When the Pi's time zone
-   (`/etc/timezone`, `/etc/localtime` or `TZ`) names a place, setup looks up
-   that place's declination offline (World Magnetic Model 2025, valid
-   2025–2030) and offers it: press Enter to apply it, type another value (east
-   positive), or `N` to skip. It is saved in the calibration file and `read`
-   adds it so headings are relative to true north. Skip it if your marks are
-   already on true north. Use `--declination DEGREES` or `--declination none`
-   to answer without a prompt. An explicit `--offset` on `read` overrides it.
-   Without a recognisable time zone, setup says so and prints nothing else.
-
-   If most marks match no published position, the vane is probably not the
-   published type (or the pull-up value or supply-sense jumper is wrong; check
-   those first). Setup then also offers `measured`: it builds the table from
-   your 8 measured marks and infers the other 8 as each pair of neighbouring
-   switches in parallel, which holds for any eight-switch vane whatever its
-   resistor values. Those 8 positions are inferred, not measured, so check a
-   few headings afterwards. A short or open reading always stops setup.
-
-   Passing does not prove the marks were placed correctly: a consistent error
-   in all marks becomes part of the rotation. After setup, point the vane at a
-   known mark and check `misol-vane read`.
-
-   One way to keep direction references visible is to mark the compass points
-   in chalk around the vane, as shown below. Establish north with a compass
-   away from metal, keep the housing fixed, and blow from the requested mark
-   toward the vane. See [calibration and mounting](docs/hardware.md#calibration-and-mounting).
-
-   ![Example wind-vane calibration setup with chalk compass marks on the ground](docs/calibration-chalk-marks.png)
+   For the optional live check, add `--verify` to the setup command. After setup, turn the vane to several known directions and check the output as described in the calibration guide.
 
 4. Confirm the readings:
 
