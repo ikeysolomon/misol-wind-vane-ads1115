@@ -17,11 +17,11 @@ If the hardware is already set up, go straight to
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.2.8** release:
+1. Download and review the installer for the current **v0.2.9** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.8/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.9/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -47,7 +47,7 @@ If the hardware is already set up, go straight to
 
    Follow the prompts to select the ADC, pull-up and supply channel, then
    complete the eight-point calibration. The
-   [calibration process](docs/calibration-process.md) explains the physical
+   [calibration process](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/calibration-process.md) explains the physical
    marking procedure, prompts and verification. For the optional live check,
    add `--verify` to the setup command.
 
@@ -63,7 +63,7 @@ If the hardware is already set up, go straight to
 
 Setup saves the calibration and hardware settings for subsequent reads. For
 installation options, manual setup, offsets and other commands, see the
-[installation and command reference](docs/hardware.md#installation-and-command-reference).
+[installation and command reference](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#installation-and-command-reference).
 
 ## Contents
 
@@ -71,30 +71,30 @@ installation options, manual setup, offsets and other commands, see the
 - [Hardware setup](#hardware-setup)
   - [What you need](#what-you-need)
   - [Wiring](#wiring)
-  - [Bill of materials](BOM.md)
-  - [Wiring diagrams](docs/wiring/)
+  - [Bill of materials](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/BOM.md)
+  - [Wiring diagrams](https://github.com/ikeysolomon/misol-wind-vane-ads1115/tree/main/docs/wiring/)
 - [Calibration and verification](#calibration-and-verification)
-  - [Calibration process](docs/calibration-process.md)
-  - [Example calibration file](docs/examples/calibration.example.json)
-  - [Validation history and evidence](docs/validation-history.md)
+  - [Calibration process](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/calibration-process.md)
+  - [Example calibration file](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/examples/calibration.example.json)
+  - [Validation history and evidence](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/validation-history.md)
 - [Using the vane](#using-the-vane)
   - [Continuous readings](#continuous-readings)
   - [Single and counted readings](#single-and-counted-readings)
   - [Diagnostics and reporting](#diagnostics-and-reporting)
 - [Python API](#python-api)
-- [Hardware reference](docs/hardware.md)
-  - [Troubleshooting](docs/hardware.md#troubleshooting)
-  - [Installation and command reference](docs/hardware.md#installation-and-command-reference)
-  - [Finding the vane pair](docs/hardware.md#finding-the-vane-pair)
-  - [DFR0553 board](docs/hardware.md#the-dfr0553-board)
-  - [Divider and input limits](docs/hardware.md#divider-and-input-limits)
-  - [Address and cascading](docs/hardware.md#address-and-cascading)
-  - [Calibration and mounting](docs/hardware.md#calibration-and-mounting)
-  - [Bench resistance measurements](docs/hardware.md#bench-resistance-sweep)
-  - [Power consumption](docs/hardware.md#power-consumption)
+- [Hardware reference](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md)
+  - [Troubleshooting](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#troubleshooting)
+  - [Installation and command reference](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#installation-and-command-reference)
+  - [Finding the vane pair](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#finding-the-vane-pair)
+  - [DFR0553 board](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#the-dfr0553-board)
+  - [Divider and input limits](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#divider-and-input-limits)
+  - [Address and cascading](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#address-and-cascading)
+  - [Calibration and mounting](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#calibration-and-mounting)
+  - [Bench resistance measurements](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#bench-resistance-sweep)
+  - [Power consumption](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#power-consumption)
 - [Development and contributing](#development-and-contributing)
-- [Changelog](CHANGELOG.md)
-- [Upstream driver reference](vendor/README.md)
+- [Changelog](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/CHANGELOG.md)
+- [Upstream driver reference](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/vendor/README.md)
 - [Licence](#licence)
 
 ## Hardware setup
@@ -108,17 +108,17 @@ installation options, manual setup, offsets and other commands, see the
   Its address switch selects `0x48` (default) or `0x49`. The ADS1115 chip
   supports addresses `0x48`–`0x4B`; other addresses work only with
   ADS1115-compatible register devices. See the
-  [address and compatibility notes](docs/hardware.md#address-and-cascading).
+  [address and compatibility notes](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#address-and-cascading).
 - A **4.7 kΩ resistor**, connecting leads, an A1 jumper and a multimeter.
 - A compass and a fan or hair dryer on cold for calibration.
 
-See the [bill of materials](BOM.md) for connectors and tools.
+See the [bill of materials](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/BOM.md) for connectors and tools.
 
 ### Wiring
 
 **Disconnect power first.** Find the vane's two wires with a multimeter; do
 not assume its RJ11 pinout or wire colours. See
-[finding the vane pair](docs/hardware.md#finding-the-vane-pair).
+[finding the vane pair](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#finding-the-vane-pair).
 
 1. Connect the DFR0553 I²C VCC, SDA, SCL and GND to the Pi's 3V3 (pin 1),
    SDA (pin 3), SCL (pin 5) and GND (pin 6), respectively.
@@ -131,10 +131,10 @@ not assume its RJ11 pinout or wire colours. See
 not cable colours. **Register compatibility does not make boards electrically
 interchangeable:** check another board's supply, pull-ups, series resistors and
 input loading before wiring it
-([board compatibility](docs/hardware.md#the-dfr0553-board)).
+([board compatibility](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#the-dfr0553-board)).
 Setup must use the fitted pull-up value; recalibrate if it changes.
 
-![Raspberry Pi wiring](docs/wiring/raspberry-pi-wiring.svg)
+![Raspberry Pi wiring](https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/main/docs/wiring/raspberry-pi-wiring.svg)
 
 ## Calibration and verification
 
@@ -153,7 +153,7 @@ unreliable readings because the published resistance values may not match the
 vane. Calibration is strongly recommended before relying on wind-direction
 data.
 
-Follow the [illustrated calibration process](docs/calibration-process.md) for
+Follow the [illustrated calibration process](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/calibration-process.md) for
 the physical marking procedure, guided setup and verification. After setup,
 turn the vane to several known directions and confirm that the reported
 compass points agree. Calibration does not independently prove heading
@@ -175,7 +175,7 @@ accuracy, so check the result against a known reference before relying on it.
 > The previously reported rotation spread came from runs on earlier versions,
 > before this guard was in place. Heading accuracy has not yet been checked
 > against an independent reference. See
-> [detailed validation history](docs/validation-history.md#evidence-status).
+> [detailed validation history](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/validation-history.md#evidence-status).
 
 ## Using the vane
 
@@ -209,8 +209,8 @@ Run `misol-vane diagnose` and include its output when reporting a problem. It
 collects the versions, I²C addresses, ADC configuration, per-channel voltages
 and raw counts, measured supply range and calibration details in one place.
 For symptoms, causes and fixes, see
-[troubleshooting](docs/hardware.md#troubleshooting) and
-[reporting a hardware issue](docs/hardware.md#installation-and-command-reference).
+[troubleshooting](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#troubleshooting) and
+[reporting a hardware issue](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#installation-and-command-reference).
 
 ## Python API
 
@@ -234,17 +234,17 @@ ADC errors raise an exception.
 
 ## Documentation
 
-- [Calibration process](docs/calibration-process.md) — illustrated physical
+- [Calibration process](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/calibration-process.md) — illustrated physical
   marking, guided setup and verification, with an
-  [example calibration file](docs/examples/calibration.example.json).
-- [Troubleshooting](docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
-- [Hardware notes](docs/hardware.md) — electrical calculations, calibration,
+  [example calibration file](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/examples/calibration.example.json).
+- [Troubleshooting](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md#troubleshooting) — symptoms, causes and fixes.
+- [Hardware notes](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/hardware.md) — electrical calculations, calibration,
   compatibility and evidence.
-- [Validation history](docs/validation-history.md) — dated test results,
+- [Validation history](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/docs/validation-history.md) — dated test results,
   hardware evidence and outstanding checks.
-- [Bill of materials](BOM.md) — parts and tools.
-- [Wiring diagrams](docs/wiring/) — schematics and expected voltages.
-- [Changelog](CHANGELOG.md) and [upstream driver reference](vendor/README.md).
+- [Bill of materials](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/BOM.md) — parts and tools.
+- [Wiring diagrams](https://github.com/ikeysolomon/misol-wind-vane-ads1115/tree/main/docs/wiring/) — schematics and expected voltages.
+- [Changelog](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/CHANGELOG.md) and [upstream driver reference](https://github.com/ikeysolomon/misol-wind-vane-ads1115/blob/main/vendor/README.md).
 
 ## Development and contributing
 

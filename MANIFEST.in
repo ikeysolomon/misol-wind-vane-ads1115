@@ -2,3 +2,7 @@ graft docs
 include BOM.md
 include CHANGELOG.md
 include vendor/README.md
+include tests/conftest.py
+graft scripts
+graft tools
+global-exclude __pycache__ *.py[cod]
