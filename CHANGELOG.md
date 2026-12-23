@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.9
+
+- Added `misol_vane.integration.load_vane()` for applications that read the
+  vane in-process, such as indi-allsky.
+- README links and images now work on PyPI.
+- The source package now includes the test configuration, scripts and tools.
+
 ## 0.2.8
 
 - The unmoved-vane check now compares each capture with every earlier mark's
