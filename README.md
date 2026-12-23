@@ -17,11 +17,11 @@ If the hardware is already set up, go straight to
 
 ## Raspberry Pi quick start
 
-1. Download and review the installer for the current **v0.2.9** release:
+1. Download and review the installer for the current **v0.2.10** release:
 
    ```sh
    curl -fsSLo /tmp/misol-vane-install.sh \
-     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.9/scripts/install-linux.sh
+     https://raw.githubusercontent.com/ikeysolomon/misol-wind-vane-ads1115/v0.2.10/scripts/install-linux.sh
    cat /tmp/misol-vane-install.sh
    ```
 
@@ -238,6 +238,17 @@ I²C resources are released even if a read fails. Hardware settings saved by
 setup are loaded automatically; pass arguments to `load_vane()` only when you
 need to supply defaults or select a different calibration file with
 `table_path`.
+
+Use `calibration_is_nominal()` to warn users who have not calibrated. It returns
+`True` when the nominal reference table is in use, including when no calibration
+file is installed. Pass the same `table_path` you give `load_vane()`, if any.
+
+```python
+from misol_vane.integration import calibration_is_nominal
+
+if calibration_is_nominal():
+    print("Vane is uncalibrated; run misol-vane setup")
+```
 
 ### Low-level API
 

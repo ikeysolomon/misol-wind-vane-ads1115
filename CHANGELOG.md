@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.10
+
+- Added `misol_vane.integration.calibration_is_nominal()` so applications can
+  tell whether the vane is uncalibrated. Like `load_vane()`, it raises
+  `ValueError` for a `table_path` that does not exist.
+
 ## 0.2.9
 
 - Added `misol_vane.integration.load_vane()` for applications that read the
