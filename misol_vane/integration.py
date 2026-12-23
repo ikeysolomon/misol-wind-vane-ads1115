@@ -7,13 +7,35 @@ It adds no behaviour of its own: the vane is configured exactly as
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
 
 from .ads1115 import ADS1115
 from .cli import _SupplyCheckedADC, make_adc, make_vane, prepare_read
 from .cli_config import WindVane, build_parser, default_calibration_path
 
-__all__ = ["default_calibration_path", "load_vane"]
+__all__ = ["calibration_is_nominal", "default_calibration_path", "load_vane"]
+
+
+
+def calibration_is_nominal(table_path: Path | None = None) -> bool:
+    """Return whether the installed calibration uses the nominal reference table.
+
+    A missing calibration file means the built-in nominal table is in use.
+    Existing files without nominal provenance are treated as calibrated or
+    externally supplied, matching the calibration format's provenance rules.
+    """
+    path = default_calibration_path() if table_path is None else Path(table_path)
+    if not path.is_file():
+        return True
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return False
+    metadata = data.get("metadata", {})
+    if not isinstance(metadata, dict):
+        return False
+    return metadata.get("table_source") == "nominal"
 
 
 def load_vane(
