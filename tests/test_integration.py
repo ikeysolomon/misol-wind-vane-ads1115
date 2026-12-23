@@ -31,9 +31,13 @@ def write(tmp_path, **metadata):
     (tmp_path / "calibration.json").write_text(json.dumps(data))
 
 
-
 def test_calibration_is_nominal_when_file_is_missing():
     assert integration.calibration_is_nominal()
+
+
+def test_calibration_provenance_of_a_missing_explicit_table_raises(tmp_path):
+    with pytest.raises(ValueError, match="does not exist"):
+        integration.calibration_is_nominal(tmp_path / "missing.json")
 
 
 def test_calibration_provenance_is_interpreted_by_integration_api(tmp_path):

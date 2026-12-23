@@ -17,17 +17,20 @@ from .cli_config import WindVane, build_parser, default_calibration_path
 __all__ = ["calibration_is_nominal", "default_calibration_path", "load_vane"]
 
 
-
 def calibration_is_nominal(table_path: Path | None = None) -> bool:
     """Return whether the installed calibration uses the nominal reference table.
 
     A missing calibration file means the built-in nominal table is in use.
     Existing files without nominal provenance are treated as calibrated or
     externally supplied, matching the calibration format's provenance rules.
+    Raises ValueError for a ``table_path`` that does not exist, or a file that
+    is not valid JSON.
     """
     path = default_calibration_path() if table_path is None else Path(table_path)
     if not path.is_file():
-        return True
+        if table_path is None:
+            return True
+        raise ValueError(f"calibration file {path} does not exist")
 
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
