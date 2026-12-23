@@ -31,6 +31,28 @@ def write(tmp_path, **metadata):
     (tmp_path / "calibration.json").write_text(json.dumps(data))
 
 
+
+def test_calibration_is_nominal_when_file_is_missing():
+    assert integration.calibration_is_nominal()
+
+
+def test_calibration_provenance_is_interpreted_by_integration_api(tmp_path):
+    write(tmp_path, table_source="nominal")
+    assert integration.calibration_is_nominal()
+
+    write(tmp_path, table_source="published_rotated")
+    assert not integration.calibration_is_nominal()
+
+    write(tmp_path)
+    assert not integration.calibration_is_nominal()
+
+
+def test_malformed_calibration_provenance_raises(tmp_path):
+    (tmp_path / "calibration.json").write_text("{")
+    with pytest.raises(json.JSONDecodeError):
+        integration.calibration_is_nominal()
+
+
 def test_without_calibration_uses_arguments_and_nominal_table():
     vane, adc = integration.load_vane(address=0x49, channel=2)
     assert (adc.args.address, adc.args.channel) == (0x49, 2)
