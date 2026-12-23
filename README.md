@@ -214,6 +214,33 @@ For symptoms, causes and fixes, see
 
 ## Python API
 
+### Application integration
+
+Applications can use `load_vane()` to open the ADC and load the installed
+calibration using the same configuration as `misol-vane read`. With the
+default settings, it reads the calibration file written by `misol-vane setup`
+(`~/.config/misol-vane/calibration.json`). Both commands honour
+`XDG_CONFIG_HOME` and `MISOL_VANE_CALIBRATION`, so run them as the same user
+with the same environment if they need to share a calibration file.
+
+```python
+from misol_vane.integration import load_vane
+
+vane, adc = load_vane()
+try:
+    print(vane.read())
+finally:
+    adc.close()
+```
+
+The returned vane is ready to read. Close the ADC in a `finally` block so the
+I²C resources are released even if a read fails. Hardware settings saved by
+setup are loaded automatically; pass arguments to `load_vane()` only when you
+need to supply defaults or select a different calibration file with
+`table_path`.
+
+### Low-level API
+
 ```python
 from pathlib import Path
 from misol_vane import ADS1115, DirectionTable, WindVane
