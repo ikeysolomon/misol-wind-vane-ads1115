@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import math
 import os
 import sys
 import tempfile
@@ -18,9 +17,12 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from . import setup_display
+from ._runtime import (
+    REFERENCE_SUPPLY_MAX_VOLTS, REFERENCE_SUPPLY_MIN_VOLTS, REFERENCE_SUPPLY_VOLTS,
+    _SupplyCheckedADC, prepare_read,
+)
 from .ads1115 import (
-    ADS1115Error, ADS1115TimeoutError, GAINS, MAX_I2C_ADDRESS, MIN_I2C_ADDRESS,
-    scan_i2c_addresses,
+    ADS1115Error, ADS1115TimeoutError, scan_i2c_addresses,
 )
 from .cli_config import DEFAULT_IO_RETRIES, SupplyFaultError, build_parser, default_calibration_path, make_adc, make_vane, pullup_ohms
 from .diagnose import collect_diagnostics, format_report
@@ -33,42 +35,10 @@ from .setup_workflow import (
 )
 from .vane import (
     DEFAULT_PULLUP_OHMS, NOMINAL_RESISTANCES, DirectionTable, VaneReading,
-    compass_point, divider_ratio, finite_number,
+    compass_point, divider_ratio,
 )
-from .validation import validate_channel
 
-REFERENCE_SUPPLY_MIN_VOLTS = 2.9
-REFERENCE_SUPPLY_MAX_VOLTS = 3.6
-REFERENCE_SUPPLY_VOLTS = 3.3
 READ_RETRY_DELAY_SECONDS = 0.1
-
-
-class _SupplyCheckedADC:
-    def __init__(self, adc, supply_channel: int, expected_supply: float) -> None:
-        self.adc = adc
-        self.supply_channel = supply_channel
-        self.minimum = expected_supply * (REFERENCE_SUPPLY_MIN_VOLTS / REFERENCE_SUPPLY_VOLTS)
-        self.maximum = expected_supply * (REFERENCE_SUPPLY_MAX_VOLTS / REFERENCE_SUPPLY_VOLTS)
-
-    def read_config_register(self) -> int:
-        return self.adc.read_config_register()
-
-    def read_voltage(self, channel: int) -> float:
-        voltage = self.adc.read_voltage(channel)
-        if channel == self.supply_channel:
-            expected = f"{self.minimum:g}-{self.maximum:g} V"
-            try:
-                voltage = finite_number(voltage, f"A{channel} supply")
-            except ValueError as error:
-                raise SupplyFaultError(
-                    f"A{channel} supply must read {expected}; check the supply jumper and voltage."
-                ) from error
-            if not self.minimum <= voltage <= self.maximum:
-                raise SupplyFaultError(
-                    f"A{channel} supply reads {voltage:.3f} V, expected {expected}; "
-                    "check the supply jumper and voltage."
-                )
-        return voltage
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:
@@ -142,103 +112,6 @@ def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
         "verify them and run misol-vane setup to calibrate.\n"
     )
     return 0
-
-
-def _option_supplied(argv: Sequence[str], option: str) -> bool:
-    return any(value == option or value.startswith(option + "=") for value in argv)
-
-
-def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
-    table_path = args.table
-    installed = default_calibration_path()
-    if table_path is None and not args.nominal and installed.is_file():
-        table_path = installed
-    try:
-        if table_path is None:
-            args._loaded_table = None
-            args._table_path = None
-            if not args.nominal:
-                err.write(f"No installed calibration file found at {installed}.\n")
-            err.write(
-                "Warning: using uncalibrated nominal table; headings may be rotated. "
-                "Verify headings and run misol-vane setup.\n"
-            )
-            return True
-        data = json.loads(table_path.read_text())
-        table = DirectionTable.from_json(json.dumps(data))
-        metadata = data.get("metadata", {}) if isinstance(data, dict) else {}
-        if not isinstance(metadata, dict):
-            raise ValueError("metadata must be an object")
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        err.write(
-            f"Can't use table {table_path}: {error!r}\n"
-            "Check that it is valid JSON created by `misol-vane setup` or "
-            "`misol-vane calibrate`, then retry.\n"
-        )
-        return False
-
-    settings = (
-        ("bus", "bus", int),
-        ("address", "i2c_address", int),
-        ("channel", "vane_channel", int),
-        ("supply_channel", "supply_sensing_channel", lambda value: value),
-        ("full_scale", "full_scale", float),
-        ("supply_voltage", "supply_voltage", float),
-    )
-    for attribute, key, convert in settings:
-        if key in metadata and not _option_supplied(argv, "--" + attribute.replace("_", "-")):
-            try:
-                setattr(args, attribute, convert(metadata[key]))
-            except (TypeError, ValueError) as error:
-                err.write(f"Can't use table {table_path}: invalid {key}: {error}\n")
-                return False
-    if args.bus < 0:
-        err.write(f"Can't use table {table_path}: bus must be 0 or greater\n")
-        return False
-    if not MIN_I2C_ADDRESS <= args.address <= MAX_I2C_ADDRESS:
-        err.write(
-            f"Can't use table {table_path}: i2c_address is outside "
-            f"0x{MIN_I2C_ADDRESS:02x}-0x{MAX_I2C_ADDRESS:02x}\n"
-        )
-        return False
-    try:
-        validate_channel(args.channel, "vane_channel")
-        if args.supply_channel is not None:
-            validate_channel(args.supply_channel, "supply_sensing_channel")
-    except ValueError as error:
-        err.write(f"Can't use table {table_path}: {error}\n")
-        return False
-    if args.full_scale not in GAINS:
-        err.write(f"Can't use table {table_path}: full_scale is not supported\n")
-        return False
-    if not math.isfinite(args.supply_voltage) or args.supply_voltage <= 0:
-        err.write(f"Can't use table {table_path}: supply_voltage must be finite and positive\n")
-        return False
-    if "declination_deg" in metadata and not _option_supplied(argv, "--offset"):
-        try:
-            declination = finite_number(metadata["declination_deg"], "declination_deg")
-        except ValueError as error:
-            err.write(f"Can't use table {table_path}: invalid declination_deg: {error}\n")
-            return False
-        args.offset = declination
-        err.write(
-            f"Applying the saved magnetic declination {declination:+.1f} deg, so headings are relative "
-            "to true north. Pass --offset to use a different value.\n"
-        )
-    args._loaded_table = table
-    args._table_path = table_path
-    if table_path == installed:
-        err.write(f"Using installed calibration {table_path}\n")
-    if metadata.get("table_source") == "nominal":
-        err.write(
-            "Warning: this table is uncalibrated; headings may be rotated. "
-            "Verify headings and run misol-vane setup.\n"
-        )
-        if args.supply_channel is not None:
-            err.write(f"Supply sensing uses A{args.supply_channel}; ensure its supply jumper is fitted.\n")
-    if args.pullup is not None:
-        err.write("Warning: --pullup is ignored with --table; the table already reflects the fitted resistor.\n")
-    return True
 
 
 def _read_with_retries(vane, args, sleep: Callable[[float], None], err):

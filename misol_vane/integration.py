@@ -11,8 +11,9 @@ import json
 from pathlib import Path
 
 from .ads1115 import ADS1115
-from .cli import _SupplyCheckedADC, make_adc, make_vane, prepare_read
-from .cli_config import WindVane, build_parser, default_calibration_path
+from ._runtime import _SupplyCheckedADC, prepare_read
+from .cli_config import build_parser, default_calibration_path, make_adc, make_vane
+from .vane import WindVane
 
 __all__ = ["calibration_is_nominal", "default_calibration_path", "load_vane"]
 
@@ -47,11 +48,17 @@ def load_vane(
     channel: int = 0,
     supply_channel: int | None = None,
     table_path: Path | None = None,
+    bus: int | None = None,
+    full_scale: float | None = None,
+    supply_voltage: float | None = None,
+    pullup: float | None = None,
 ) -> tuple[WindVane, ADS1115]:
     """Return ``(vane, adc)`` ready for ``vane.read()``; call ``adc.close()`` when done.
 
     The arguments are defaults. Settings saved in the calibration file replace
-    them, as they do for ``misol-vane read``. Raises ValueError for an unusable
+    them, as they do for ``misol-vane read``. ``None`` keeps the command's
+    default. ``pullup`` (ohms) only affects the built-in nominal table: a
+    calibration file already reflects the fitted resistor. Raises ValueError for an unusable
     calibration or settings, and OSError or ADS1115Error if the bus can't open.
     """
     argv = ["read"]
@@ -60,6 +67,12 @@ def load_vane(
     args.channel = channel
     args.supply_channel = supply_channel
     args.table = table_path
+    for name, value in (
+        ("bus", bus), ("full_scale", full_scale),
+        ("supply_voltage", supply_voltage), ("pullup", pullup),
+    ):
+        if value is not None:
+            setattr(args, name, value)
     messages = io.StringIO()
     if not prepare_read(args, argv, messages):
         raise ValueError(messages.getvalue().strip())

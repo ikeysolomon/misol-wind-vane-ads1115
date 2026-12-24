@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPOSITORY_URL="${MISOL_VANE_REPOSITORY_URL:-https://github.com/ikeysolomon/misol-wind-vane-ads1115.git}"
-REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.10}"
+REPOSITORY_REF="${MISOL_VANE_REPOSITORY_REF:-v0.2.11}"
 SOURCE_DIR="${MISOL_VANE_SOURCE_DIR:-$HOME/.local/src/misol-wind-vane-ads1115}"
 VENV_DIR="${MISOL_VANE_VENV_DIR:-$HOME/.local/share/misol-wind-vane-venv}"
 BIN_DIR="${MISOL_VANE_BIN_DIR:-$HOME/.local/bin}"
@@ -29,7 +29,7 @@ Options:
 
 Environment overrides:
   MISOL_VANE_SOURCE_DIR  Source checkout destination
-  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.10)
+  MISOL_VANE_REPOSITORY_REF  Tag or branch to install (default v0.2.11)
   MISOL_VANE_VENV_DIR    Virtual environment destination
   MISOL_VANE_BIN_DIR     Directory for the misol-vane command link
   MISOL_VANE_I2C_BUS     Bus used for setup (default 1)
