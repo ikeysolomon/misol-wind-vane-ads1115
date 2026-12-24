@@ -239,6 +239,10 @@ setup are loaded automatically; pass arguments to `load_vane()` only when you
 need to supply defaults or select a different calibration file with
 `table_path`.
 
+`load_vane()` also accepts `bus`, `full_scale`, `supply_voltage` and `pullup`
+(ohms). Saved settings replace the first three. `pullup` only affects the
+built-in nominal table, because a saved table already reflects the resistor.
+
 Use `calibration_is_nominal()` to warn users who have not calibrated. It returns
 `True` when the nominal reference table is in use, including when no calibration
 file is installed. Pass the same `table_path` you give `load_vane()`, if any.
