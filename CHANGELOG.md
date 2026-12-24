@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.11
 
 - `load_vane()` now accepts `bus`, `full_scale`, `supply_voltage` and `pullup`.
 - Moved the runtime configuration shared by the CLI and `load_vane()` into an
