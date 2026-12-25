@@ -51,6 +51,7 @@ def parse_address(value: str) -> int:
 
 
 def _calibration_samples(value: str) -> int:
+    """Parse a calibration sample count and enforce the minimum capture size."""
     count = int(value)
     if count < MIN_CALIBRATION_SAMPLES:
         raise argparse.ArgumentTypeError(
@@ -60,6 +61,7 @@ def _calibration_samples(value: str) -> int:
 
 
 def _declination_value(value: str) -> float:
+    """Parse an explicit magnetic declination; accepted skip values mean zero."""
     if value.strip().lower() in ("none", "skip", "off"):
         return 0.0
     try:
@@ -75,6 +77,7 @@ def _declination_value(value: str) -> float:
 
 
 def _positive_ratio(value: str) -> float:
+    """Parse a finite positive ratio used by calibration options."""
     number = float(value)
     if not (math.isfinite(number) and number > 0):
         raise argparse.ArgumentTypeError(
@@ -104,6 +107,7 @@ _positive_int = _finite(int, 0, False, "a positive whole number")
 
 
 def default_calibration_path() -> Path:
+    """Return the configured calibration path or the platform's default location."""
     configured = os.environ.get("MISOL_VANE_CALIBRATION")
     if configured:
         return Path(configured).expanduser()
