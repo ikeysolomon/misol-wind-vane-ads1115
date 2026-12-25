@@ -52,11 +52,21 @@ def _sample_channels(
 
 
 def _summary(values: list[float], full_scale: float) -> dict | None:
+    """Summarise usable voltage samples, or return None when there are none.
+
+    Keeping empty channels explicit lets the report distinguish an unmeasured
+    input from one that consistently reads zero.
+    """
     if not values:
         return None
     mean = sum(values) / len(values)
 
     def counts(volts: float) -> int:
+    """Convert a voltage to approximate ADS1115 counts for diagnostic context.
+
+    The count estimate helps compare a reading with the converter's resolution;
+    it is not used for vane decoding.
+    """
         return round(volts * ADC_COUNTS_AT_FULL_SCALE / full_scale)
 
     return {
