@@ -117,6 +117,7 @@ def default_calibration_path() -> Path:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Define CLI options and defaults shared by normal commands and setup."""
     parser = argparse.ArgumentParser(
         prog="misol-vane", description=CLI_DESCRIPTION, allow_abbrev=False
     )
@@ -254,13 +255,21 @@ def make_adc(args: argparse.Namespace) -> ADS1115:
 
 
 def pullup_ohms(args: argparse.Namespace) -> float:
-    """Return the selected pull-up resistance, or the default in ohms."""
+    """Return the pull-up used by the electrical model, in ohms.
+
+    None means the user did not choose a value, which matters because the
+    pull-up option is not applicable once a measured calibration table is loaded.
+    """
     # --pullup defaults to None so cmd_read can tell whether it was given.
     return DEFAULT_PULLUP_OHMS if args.pullup is None else args.pullup
 
 
 def make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = None) -> WindVane:
-    """Create a vane reader using the parsed hardware and calibration options."""
+    """Build the reader from one parsed set of hardware and calibration choices.
+
+    Keeping this construction in one place prevents the CLI and guided setup
+    from quietly using different channel, supply or offset settings.
+    """
     return WindVane(
         adc,
         channel=args.channel,
