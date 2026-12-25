@@ -57,6 +57,7 @@ FAULT_SHORT = "short"
 
 
 class VoltageSource(Protocol):
+    """Minimal ADC interface required by the vane reader."""
     def read_voltage(self, channel: int) -> float: ...
 
 
@@ -397,6 +398,7 @@ def median(values: Sequence[float]) -> float:
 
 
 def _medians(measurements: Sequence[tuple[float, Sequence[float]]]) -> list[tuple[float, float]]:
+    """Reduce each measured heading to its median ratio after validating samples."""
     positions = []
     for heading, ratios in measurements:
         heading = finite_number(heading, "heading_deg")
@@ -431,6 +433,7 @@ def check_calibration_faults(
 
 
 def _check_measured_separation(positions: list[tuple[float, float]], min_separation: float) -> None:
+    """Reject ratio pairs too close to decode reliably, including across the table boundary."""
     ordered = sorted(positions, key=lambda p: p[1])
     problems = []
     headings: set[float] = set()
@@ -476,10 +479,12 @@ _WINDOW_EPSILON = 1e-9
 
 
 def _angle_difference(a: float, b: float) -> float:
+    """Return the smallest absolute angular distance, accounting for wraparound."""
     return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
 def _circular_mean(angles: Sequence[float], weights: Sequence[float] | None = None) -> float:
+    """Return the circular mean in degrees, optionally weighting each angle."""
     weights = weights if weights is not None else [1.0] * len(angles)
     x = sum(w * math.cos(math.radians(a)) for a, w in zip(angles, weights))
     y = sum(w * math.sin(math.radians(a)) for a, w in zip(angles, weights))
@@ -536,6 +541,7 @@ class MarkEvidence:
         )
 
     def to_dict(self) -> dict:
+        """Return the evidence in a JSON-compatible mapping."""
         return {
             "counts": {f"{rotation:g}": count for rotation, count in self.counts},
             "unmatched": self.unmatched,
@@ -625,6 +631,7 @@ def _mark_centre(evidence: MarkEvidence) -> float | None:
 
 @dataclass(frozen=True)
 class MarkSummary:
+    """Per-heading sample count and whether its inferred rotation joins the consensus."""
     heading: float
     samples: int
     centre: float | None
@@ -655,6 +662,7 @@ class RotationEstimate:
 
     @property
     def scattered(self) -> bool:
+        """Whether the agreeing marks' spread exceeds the calibration warning threshold."""
         return self.spread is not None and self.spread > SCATTER_WARNING_DEG
 
 
