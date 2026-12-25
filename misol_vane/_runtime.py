@@ -18,6 +18,11 @@ REFERENCE_SUPPLY_VOLTS = 3.3
 
 
 class _SupplyCheckedADC:
+    """Add a voltage-range check to the ADC channel used to sense the divider supply.
+    
+    The wrapper lets reads fail early when the supply jumper is misplaced or the
+    measured rail is outside the expected range, without changing the ADC driver.
+    """
     def __init__(self, adc, supply_channel: int, expected_supply: float) -> None:
         self.adc = adc
         self.supply_channel = supply_channel
@@ -28,6 +33,7 @@ class _SupplyCheckedADC:
         return self.adc.read_config_register()
 
     def read_voltage(self, channel: int) -> float:
+        """Read a channel and validate the supply channel against its allowed range."""
         voltage = self.adc.read_voltage(channel)
         if channel == self.supply_channel:
             expected = f"{self.minimum:g}-{self.maximum:g} V"
@@ -50,6 +56,11 @@ def _option_supplied(argv: Sequence[str], option: str) -> bool:
 
 
 def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
+    """Load calibration and apply saved hardware settings unless CLI options override them.
+    
+    A missing table falls back to the nominal table with a warning. Invalid
+    calibration or settings are reported to ``err`` and return False.
+    """
     table_path = args.table
     installed = default_calibration_path()
     if table_path is None and not args.nominal and installed.is_file():
