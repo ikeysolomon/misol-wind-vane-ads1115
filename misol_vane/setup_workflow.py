@@ -355,7 +355,11 @@ SAME_READING_TOLERANCE = 0.003
 
 
 def _direction_name(heading: float) -> str:
-    """Return a readable compass name for a heading used in setup prompts."""
+    """Turn a heading into words that are easy to follow while positioning the vane.
+
+    Setup is performed beside the hardware, so prompts should say north-east
+    rather than ask the user to interpret a numeric angle.
+    """
     return "-".join(_WORDS[letter] for letter in compass_point(heading))
 
 
@@ -413,7 +417,10 @@ def _record_ratios(
 
 
 def _heading_distance(a: float, b: float) -> float:
-    """Return the shortest angular distance between two headings."""
+    """Measure the smaller gap between two compass headings, including wraparound.
+
+    For example, 359 degrees is one degree from north, not 359 degrees away.
+    """
     return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
@@ -427,7 +434,11 @@ def _is_requested(table_heading: float | None, requested: float) -> bool:
 
 
 def confirm_setup_installation(out, input_fn: Callable[[str], str]) -> bool:
-    """Ask before installing a table whose electrical checks passed but headings are unverified."""
+    """Require an explicit choice before installing an electrically checked, unverified table.
+
+    Electrical checks can show that the vane and divider behave plausibly, but
+    they cannot prove that the displayed headings match real compass directions.
+    """
     out.write(
         "Calibration checks passed. Headings are not independently verified; "
         "check them before relying on the table.\n"
