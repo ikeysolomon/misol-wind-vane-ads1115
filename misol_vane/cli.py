@@ -42,6 +42,7 @@ READ_RETRY_DELAY_SECONDS = 0.1
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:
+    """Print the nominal resistance table and its decoding tolerances."""
     pullup = pullup_ohms(args)
     out.write(f"Pull-up {pullup:g} ohm, supply {args.supply_voltage:g} V\n\n")
     out.write("|   Heading | Point | Vane resistance |  Ratio | Voltage |\n")
@@ -64,6 +65,7 @@ def cmd_table(args: argparse.Namespace, out) -> int:
 
 
 def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
+    """Install the nominal table only when no calibration file already exists."""
     path = default_calibration_path()
     data = json.loads(DirectionTable.from_resistances().to_json())
     data["metadata"] = {
@@ -115,6 +117,7 @@ def cmd_install_defaults(args: argparse.Namespace, out, err) -> int:
 
 
 def _read_with_retries(vane, args, sleep: Callable[[float], None], err):
+    """Retry supply and I/O faults using their separately configured retry limits."""
     supply_attempts = 0
     io_attempts = 0
     # A bad supply voltage points at wiring, so it fails at once unless retries are asked for.
@@ -152,6 +155,7 @@ def _format_reading(reading: VaneReading) -> str:
 
 
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
+    """Read continuously or for a fixed count, printing text or JSON results."""
     vane = make_vane(args, adc, args._loaded_table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance
@@ -197,6 +201,7 @@ def cmd_diagnose(
     args: argparse.Namespace, argv: Sequence[str], adc_factory, address_scanner,
     sleep: Callable[[float], None], out,
 ) -> int:
+    """Collect hardware and calibration diagnostics, reporting invalid calibration too."""
     notes = io.StringIO()
     problems: list[str] = []
     if not prepare_read(args, argv, notes):
@@ -225,6 +230,7 @@ def main(
     err=None,
     address_scanner: Callable[[int], list[int]] = scan_i2c_addresses,
 ) -> int:
+    """Parse the command, run its workflow and close any ADC opened for it."""
     out = out or sys.stdout
     err = err or sys.stderr
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
