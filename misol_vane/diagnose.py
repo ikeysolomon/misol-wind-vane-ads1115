@@ -62,11 +62,11 @@ def _summary(values: list[float], full_scale: float) -> dict | None:
     mean = sum(values) / len(values)
 
     def counts(volts: float) -> int:
-    """Convert a voltage to approximate ADS1115 counts for diagnostic context.
+        """Convert a voltage to approximate ADS1115 counts for diagnostic context.
 
-    The count estimate helps compare a reading with the converter's resolution;
-    it is not used for vane decoding.
-    """
+        The count estimate helps compare a reading with the converter's resolution;
+        it is not used for vane decoding.
+        """
         return round(volts * ADC_COUNTS_AT_FULL_SCALE / full_scale)
 
     return {
