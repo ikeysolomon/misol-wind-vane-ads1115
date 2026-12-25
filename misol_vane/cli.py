@@ -212,7 +212,11 @@ def cmd_diagnose(
     args: argparse.Namespace, argv: Sequence[str], adc_factory, address_scanner,
     sleep: Callable[[float], None], out,
 ) -> int:
-    """Collect hardware and calibration diagnostics, reporting invalid calibration too."""
+    """Run diagnostics even when the installed calibration cannot be loaded.
+
+    A damaged calibration is one of the things this command is meant to expose,
+    so it is recorded as a problem while the remaining hardware checks continue.
+    """
     notes = io.StringIO()
     problems: list[str] = []
     if not prepare_read(args, argv, notes):
@@ -241,7 +245,11 @@ def main(
     err=None,
     address_scanner: Callable[[int], list[int]] = scan_i2c_addresses,
 ) -> int:
-    """Parse the command, run its workflow and close any ADC opened for it."""
+    """Dispatch one CLI command and keep ADC cleanup in the command boundary.
+
+    Centralising cleanup means commands that open hardware release it on both
+    normal completion and errors, rather than relying on every caller to do so.
+    """
     out = out or sys.stdout
     err = err or sys.stderr
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
