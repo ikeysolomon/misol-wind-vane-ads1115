@@ -143,6 +143,12 @@ class ADS1115:
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Configure a single-shot reader.
+        
+        An integer ``bus`` is opened and owned by this instance; an injected bus
+        object remains caller-owned. ``sleep`` and ``monotonic`` are injectable so
+        conversion timing can be tested without real delays.
+        """
         if (isinstance(full_scale, bool) or not isinstance(full_scale, (int, float))
                 or full_scale not in GAINS):
             raise ValueError(
@@ -261,12 +267,15 @@ class ADS1115:
         self._bus = None
 
     def __enter__(self) -> "ADS1115":
+        """Return this reader for use as a context manager."""
         return self
 
     def __exit__(self, *exc: object) -> None:
+        """Close the reader when leaving the context, including after an exception."""
         self.close()
 
     def _require_bus(self) -> I2CBus:
+        """Return the active bus or raise if this reader has been closed."""
         if self._bus is None:
             raise ADS1115Error("ADS1115 is closed")
         return self._bus
