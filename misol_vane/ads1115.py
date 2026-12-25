@@ -56,6 +56,8 @@ MAX_I2C_ADDRESS = 0x77
 
 
 class I2CBus(Protocol):
+    """The small SMBus surface used here, also implemented by test doubles."""
+
     def write_quick(self, address: int) -> None: ...
 
     def read_byte(self, address: int) -> int: ...
@@ -225,7 +227,12 @@ class ADS1115:
         return (data[0] << 8) | data[1]
 
     def read_raw(self, channel: int) -> int:
-        """Read a conversion; readiness must be observed before the polling deadline."""
+        """Read one signed conversion, waiting for the chip rather than guessing its timing.
+
+        The initial wait covers one conversion period; the OS-ready bit then
+        confirms completion. Returning before that bit is set can expose the
+        previous conversion and silently report the wrong vane direction.
+        """
         bus = self._require_bus()
         config = self.config_word(channel)
         bus.write_i2c_block_data(self.address, REG_CONFIG, [config >> 8, config & 0xFF])
@@ -248,7 +255,12 @@ class ADS1115:
         return code_to_signed(data[0], data[1])
 
     def read_voltage(self, channel: int) -> float:
-        """Return the input voltage; raises ADS1115Error if the input is at or beyond full scale."""
+        """Convert one ADC result to volts and reject a saturated reading.
+
+        A full-scale code is not a trustworthy voltage measurement. Treating it
+        as a real value could make a clipped input look like a valid vane
+        resistance, so callers get an explicit hardware error instead.
+        """
         code = self.read_raw(channel)
         if code >= 32767 or code <= -32768:
             # A clipped code would be decoded as a real, wrong voltage.
