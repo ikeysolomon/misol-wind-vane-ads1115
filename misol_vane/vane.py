@@ -97,7 +97,11 @@ def divider_ratio(resistance_ohms: float, pullup_ohms: float) -> float:
 
 
 def compass_point(heading_deg: float) -> str:
-    """Return the nearest compass point; reject non-finite or Boolean headings."""
+    """Name the nearest 16-point compass sector for a heading.
+
+    The sector labels are used in prompts and reports, where a familiar
+    direction is easier to act on than a decimal angle.
+    """
     heading_deg = finite_number(heading_deg, "heading_deg")
     return COMPASS_POINTS[int(((heading_deg % 360.0) + 11.25) // 22.5) % 16]
 
@@ -305,7 +309,12 @@ class WindVane:
             raise RuntimeError(f"{what} {channel} returned {value!r}, not a finite voltage") from None
 
     def read_ratio(self) -> tuple[float, float, float]:
-        """Return the divider ratio, vane voltage and measured or assumed supply voltage."""
+        """Measure the divider and normalise it against the supply voltage.
+
+        Using a ratio compensates for ordinary supply variation; when a separate
+        supply channel is configured, it also avoids silently relying on a
+        nominal voltage that may not match the actual wiring.
+        """
         voltage = self._read_channel(self.channel, "vane channel")
         supply = self.supply_voltage
         if self.supply_channel is not None:
@@ -318,7 +327,11 @@ class WindVane:
         return voltage / supply, voltage, supply
 
     def read(self) -> VaneReading:
-        """Read and decode one direction, applying the configured heading offset."""
+        """Take one sample and apply the configured correction to its decoded heading.
+
+        raw_heading_deg is retained separately so callers can distinguish the
+        table's electrical decoding from a compass or declination adjustment.
+        """
         ratio, voltage, supply = self.read_ratio()
         raw, fault = self.table.match(ratio)
         heading = None if raw is None else (raw + self.offset_deg) % 360.0
