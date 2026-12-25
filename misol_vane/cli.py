@@ -42,7 +42,12 @@ READ_RETRY_DELAY_SECONDS = 0.1
 
 
 def cmd_table(args: argparse.Namespace, out) -> int:
-    """Print the nominal resistance table and its decoding tolerances."""
+    """Show the nominal ladder and how much electrical separation it provides.
+
+    This is a reference for checking the expected resistor values and seeing
+    why a small ratio gap makes two adjacent directions harder to distinguish.
+    It is not a substitute for a table measured from the user's own vane.
+    """
     pullup = pullup_ohms(args)
     out.write(f"Pull-up {pullup:g} ohm, supply {args.supply_voltage:g} V\n\n")
     out.write("|   Heading | Point | Vane resistance |  Ratio | Voltage |\n")
@@ -146,6 +151,7 @@ def _read_with_retries(vane, args, sleep: Callable[[float], None], err):
 
 
 def _format_reading(reading: VaneReading) -> str:
+    """Format one reading consistently for the human-readable CLI output."""
     if reading.fault:
         return f"FAULT {reading.fault:5}  ratio {reading.ratio:.4f}  {reading.voltage:.3f} V"
     return (
@@ -155,7 +161,12 @@ def _format_reading(reading: VaneReading) -> str:
 
 
 def cmd_read(args, adc, out, sleep: Callable[[float], None], err) -> int:
-    """Read continuously or for a fixed count, printing text or JSON results."""
+    """Read the vane and report each result in the requested output format.
+
+    The warning about an assumed supply is important: a wrong supply voltage
+    scales every divider ratio and can move a reading across a direction
+    boundary even when the vane and pull-up are otherwise correct.
+    """
     vane = make_vane(args, adc, args._loaded_table)
     if args.supply_channel is None:
         tolerance = vane.table.supply_tolerance
