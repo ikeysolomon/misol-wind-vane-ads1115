@@ -35,6 +35,7 @@ PROVENANCE_KEYS = (
 def _sample_channels(
     adc, samples: int, interval: float, sleep: Callable[[float], None],
 ) -> tuple[dict[int, list[float]], dict[int, str]]:
+    """Sample each ADC channel, stopping only the channel that encounters an error."""
     volts: dict[int, list[float]] = {channel: [] for channel in range(4)}
     errors: dict[int, str] = {}
     for index in range(samples):
@@ -70,6 +71,7 @@ def _summary(values: list[float], full_scale: float) -> dict | None:
 
 
 def _calibration_section(table: DirectionTable, table_path: Path | None, warnings: list[str]) -> dict:
+    """Summarise the active table and include provenance when its file is readable."""
     section: dict = {
         "path": None if table_path is None else str(table_path),
         "source": "nominal (uncalibrated)" if table_path is None else "calibration file",
@@ -217,6 +219,7 @@ def collect_diagnostics(
 
 
 def format_report(report: dict) -> str:
+    """Render the structured diagnostic report as a human-readable text summary."""
     lines = [
         "misol-vane diagnostics",
         f"Software: misol-vane {report['software_version']}",
