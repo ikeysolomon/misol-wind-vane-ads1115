@@ -185,7 +185,12 @@ class DirectionTable:
         resistances: Iterable[tuple[float, float]] = NOMINAL_RESISTANCES,
         pullup_ohms: float = DEFAULT_PULLUP_OHMS,
     ) -> "DirectionTable":
-        """Build a table from heading/resistance pairs and a fitted pull-up."""
+        """Convert measured resistance values into the ratios used by the decoder.
+
+        The pull-up is part of the divider equation, so the same vane resistance
+        produces a different ratio with a different fitted resistor. Keeping the
+        conversion here prevents callers from building inconsistent tables.
+        """
         pullup_ohms = finite_number(pullup_ohms, "pullup_ohms", positive=True)
         return cls(
             (h, divider_ratio(finite_number(r, "resistance", positive=True), pullup_ohms))
@@ -300,6 +305,11 @@ class WindVane:
         self.offset_deg = offset_deg
 
     def _read_channel(self, channel: int, what: str) -> float:
+        """Read one input and reject invalid voltages before they reach the decoder.
+
+        NaN compares false against ordinary thresholds, which could otherwise
+        let the nearest-match logic return an arbitrary direction as if valid.
+        """
         # NaN would otherwise compare False against every threshold and match()
         # could report an arbitrary table entry as a valid direction.
         value = self.adc.read_voltage(channel)
