@@ -116,7 +116,12 @@ def collect_diagnostics(
     supply_limits: tuple[float, float],
     notes: list[str],
 ) -> dict:
-    """Gather a report without stopping at the first problem."""
+    """Gather a report without stopping at the first problem.
+
+    Diagnostics should still show the rest of the hardware state when one
+    channel or the saved calibration is faulty; collecting independent checks
+    gives the user enough context to fix the setup in one visit.
+    """
     warnings: list[str] = []
     report: dict = {
         "software_version": __version__,
