@@ -78,6 +78,7 @@ def _calibration_metadata(
     args: argparse.Namespace, nominal_electrical_offset_deg: float | None,
     vote: RotationEstimate | None = None, inferred_from_marks: bool = False,
 ) -> dict:
+    """Build provenance metadata describing the source and settings of a calibration."""
     metadata = {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "bus": args.bus,
@@ -127,6 +128,7 @@ def _serialize_calibration(
     vote: RotationEstimate | None = None,
     inferred_from_marks: bool = False,
 ) -> str:
+    """Combine a direction table with its calibration provenance for installation."""
     metadata = _calibration_metadata(args, nominal_electrical_offset_deg, vote, inferred_from_marks)
     data = json.loads(table.to_json())
     data["metadata"] = metadata
@@ -177,6 +179,7 @@ def _read_command(args: argparse.Namespace) -> str:
 
 
 def _confidence(vote: RotationEstimate) -> str:
+    """Describe how many measured marks support the proposed table rotation."""
     total = len(vote.marks)
     if vote.agreeing >= total:
         return f"high, all {total} marks agree"
@@ -191,6 +194,7 @@ def _confidence(vote: RotationEstimate) -> str:
 def _write_vote(
     out, vote: RotationEstimate, previous_agreeing: int | None = None, redone: list[float] | None = None,
 ) -> None:
+    """Print the current rotation estimate, agreement, and marks that need another capture."""
     out.write("\nThe samples at each mark point to a rotation of the published table:\n\n")
     out.write("|   Mark | Point | Samples | Rotation | Agrees |\n")
     out.write("|-------:|:-----:|--------:|---------:|:------:|\n")
@@ -233,6 +237,7 @@ EVIDENCE_MAX_AGE_DAYS = 7
 
 
 def _evidence_key(args: argparse.Namespace) -> dict:
+    """Return the hardware and calibration settings that make saved evidence reusable."""
     # A sensed supply is measured on every sample, so the assumed voltage only matters without sensing.
     return {
         "bus": args.bus, "address": args.address, "channel": args.channel,
@@ -262,6 +267,7 @@ def _load_evidence(path: Path, args: argparse.Namespace) -> tuple[dict[float, Ma
 
 
 def _save_evidence(path: Path, args: argparse.Namespace, evidence: dict[float, MarkEvidence]) -> None:
+    """Persist per-mark evidence so an interrupted calibration can resume safely."""
     data = {
         "version": 1,
         "updated": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -276,6 +282,7 @@ def _save_evidence(path: Path, args: argparse.Namespace, evidence: dict[float, M
 
 
 def _forget_evidence(path: Path) -> None:
+    """Remove saved calibration evidence after it is no longer applicable."""
     try:
         path.unlink()
     except OSError:
@@ -348,6 +355,7 @@ SAME_READING_TOLERANCE = 0.003
 
 
 def _direction_name(heading: float) -> str:
+    """Return a readable compass name for a heading used in setup prompts."""
     return "-".join(_WORDS[letter] for letter in compass_point(heading))
 
 
@@ -358,6 +366,7 @@ def _sample_ratios(
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = time.monotonic,
 ) -> list[float]:
+    """Capture a batch of divider ratios at the currently selected vane position."""
     attempts = 0
     while True:
         try:
@@ -380,6 +389,7 @@ def _record_ratios(
     sleep: Callable[[float], None],
     monotonic: Callable[[], float],
 ) -> list[float]:
+    """Capture and retain repeated sample batches for one calibration mark."""
     out.write("  Recording in 3...")
     out.flush()
     sleep(1.0)
@@ -403,6 +413,7 @@ def _record_ratios(
 
 
 def _heading_distance(a: float, b: float) -> float:
+    """Return the shortest angular distance between two headings."""
     return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
@@ -416,6 +427,7 @@ def _is_requested(table_heading: float | None, requested: float) -> bool:
 
 
 def confirm_setup_installation(out, input_fn: Callable[[str], str]) -> bool:
+    """Ask before installing a table whose electrical checks passed but headings are unverified."""
     out.write(
         "Calibration checks passed. Headings are not independently verified; "
         "check them before relying on the table.\n"
@@ -549,6 +561,11 @@ def cmd_calibrate(
     sleep: Callable[[float], None] = time.sleep,
     confirm_install: Callable[[DirectionTable], bool] | None = None,
 ) -> int:
+    """Guide the user through eight cardinal marks and create the resulting direction table.
+    
+    When the readings match the published resistance ladder, the workflow estimates
+    its rotational offset. Otherwise it can build a table from the measured marks.
+    """
     vane = make_vane(args, adc)
     headings = list(CARDINAL_HEADINGS)
     interactive_setup = args.command == "setup"
@@ -765,6 +782,7 @@ def cmd_setup(
     address_scanner: Callable[[int], list[int]],
     err,
 ) -> bool:
+    """Run the guided hardware setup, choose wiring options, then calibrate and install."""
     out.write(SETUP_SPLASH.format(version=__version__) + "\n")
     setup_display.heading(out, 1, "Connect and configure", 5 if args.verify else 4)
     answer = input_fn(
@@ -928,6 +946,7 @@ def _select_declination(args: argparse.Namespace, out, input_fn: Callable[[str],
 def _select_setup_supply_channel(
     args: argparse.Namespace, out, input_fn: Callable[[str], str]
 ) -> None:
+    """Select the ADC channel used to measure the divider supply, or disable sensing."""
     out.write(f"\nWhich ADS1115 channel has the supply-sense jumper? "
               f"(A{args.channel} is the vane input)\n")
     for channel in range(4):
