@@ -78,7 +78,12 @@ def _calibration_metadata(
     args: argparse.Namespace, nominal_electrical_offset_deg: float | None,
     vote: RotationEstimate | None = None, inferred_from_marks: bool = False,
 ) -> dict:
-    """Build provenance metadata describing the source and settings of a calibration."""
+    """Record how this table was produced and which hardware settings it assumes.
+
+    The table alone cannot explain whether its values were measured or inferred,
+    or which wiring they belong to. Keeping that provenance beside the entries
+    lets later reads restore the right settings and lets users assess confidence.
+    """
     metadata = {
         "calibration_date": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "bus": args.bus,
@@ -128,7 +133,11 @@ def _serialize_calibration(
     vote: RotationEstimate | None = None,
     inferred_from_marks: bool = False,
 ) -> str:
-    """Combine a direction table with its calibration provenance for installation."""
+    """Serialise the table and its provenance as the installed calibration file.
+
+    Keeping metadata in the same JSON document prevents the electrical values
+    from becoming separated from the settings and evidence needed to interpret them.
+    """
     metadata = _calibration_metadata(args, nominal_electrical_offset_deg, vote, inferred_from_marks)
     data = json.loads(table.to_json())
     data["metadata"] = metadata
@@ -293,7 +302,11 @@ def _write_expected_readings(
     out, vote: RotationEstimate, marks: list[float], captures: dict[float, list[list[float]]],
     pullup: float,
 ) -> None:
-    """For poor marks, say what each last read and what the estimated rotation says it should read."""
+    """Compare each poor mark's latest sample with the value predicted by the estimate.
+
+    Showing the expected value helps the user tell a missed position from a
+    wiring or resistor problem before spending time repeating every mark.
+    """
     if vote.rotation is None:
         return
     published = dict(DirectionTable.from_resistances(pullup_ohms=pullup).entries)
@@ -370,7 +383,11 @@ def _sample_ratios(
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = time.monotonic,
 ) -> list[float]:
-    """Capture a batch of divider ratios at the currently selected vane position."""
+    """Capture a complete sample batch, retrying transient read failures when possible.
+
+    A calibration mark needs a consistent set of samples; returning a partial
+    batch would make its median look more reliable than the evidence supports.
+    """
     attempts = 0
     while True:
         try:
@@ -393,7 +410,11 @@ def _record_ratios(
     sleep: Callable[[float], None],
     monotonic: Callable[[], float],
 ) -> list[float]:
-    """Capture and retain repeated sample batches for one calibration mark."""
+    """Take the requested readings while giving the user time to steady the vane.
+
+    The delay separates the prompt from the measurement, reducing the chance
+    that movement during positioning is included in the calibration samples.
+    """
     out.write("  Recording in 3...")
     out.flush()
     sleep(1.0)
@@ -859,6 +880,12 @@ def cmd_setup(
 
 
 def _select_setup_pullup(args: argparse.Namespace, out, input_fn: Callable[[str], str]) -> None:
+    """Choose the resistor value used to interpret the vane's voltage divider.
+
+    The value must match the resistor actually fitted to the circuit; choosing
+    a convenient default instead would shift every calculated ratio and corrupt
+    the calibration even if all compass marks were positioned correctly.
+    """
     out.write("\nSelect the pull-up resistor fitted to the vane input:\n")
     # --pullup, when given, is what pressing Enter selects.
     preferred = pullup_ohms(args)
