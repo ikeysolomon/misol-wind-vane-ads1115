@@ -30,6 +30,11 @@ class _SupplyCheckedADC:
         self.maximum = expected_supply * (REFERENCE_SUPPLY_MAX_VOLTS / REFERENCE_SUPPLY_VOLTS)
 
     def read_config_register(self) -> int:
+        """Expose the register read used by diagnostics without bypassing this wrapper.
+
+        The supply check belongs on voltage reads; register inspection is still
+        needed to tell whether the ADC is responding like an ADS1115.
+        """
         return self.adc.read_config_register()
 
     def read_voltage(self, channel: int) -> float:
@@ -52,6 +57,11 @@ class _SupplyCheckedADC:
 
 
 def _option_supplied(argv: Sequence[str], option: str) -> bool:
+    """Tell whether the user explicitly set an option, including --name=value.
+
+    Calibration metadata supplies defaults, but an explicit command-line choice
+    must win even when it happens to equal the parser's normal default.
+    """
     return any(value == option or value.startswith(option + "=") for value in argv)
 
 
