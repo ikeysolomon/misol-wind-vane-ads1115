@@ -28,7 +28,10 @@ def _metadata_number(value, name: str) -> float:
     """Read a finite JSON number without accepting bools or numeric strings."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{name} must be finite") from error
     if not math.isfinite(number):
         raise ValueError(f"{name} must be finite")
     return number
@@ -134,7 +137,7 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
             else:
                 setattr(args, attribute, convert(value, key))
         except (TypeError, ValueError) as error:
-            err.write(f"Can't use table {table_path}: invalid {key}: {error}\\n")
+            err.write(f"Can't use table {table_path}: invalid {key}: {error}\n")
             return False
     if args.bus < 0:
         err.write(f"Can't use table {table_path}: bus must be 0 or greater\n")
