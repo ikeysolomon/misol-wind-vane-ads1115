@@ -57,6 +57,7 @@ def _run(tmp_path, monkeypatch, metadata, argv=()):
         ("full_scale", True),
         ("full_scale", "6.144"),
         ("full_scale", 2.0),
+        ("full_scale", 10**400),
         ("supply_voltage", True),
         ("supply_voltage", "3.3"),
         ("supply_voltage", 0),
@@ -71,6 +72,8 @@ def test_invalid_saved_hardware_metadata_is_rejected(tmp_path, monkeypatch, key,
 
     assert not ok
     assert key in error
+    assert error.endswith("\n")
+    assert "\\n" not in error
 
 
 def test_saved_supply_channel_can_be_explicitly_disabled(tmp_path, monkeypatch):
