@@ -17,6 +17,23 @@ REFERENCE_SUPPLY_MAX_VOLTS = 3.6
 REFERENCE_SUPPLY_VOLTS = 3.3
 
 
+def _metadata_integer(value, name: str) -> int:
+    """Read an integer setting without accepting bools, floats or numeric strings."""
+    if type(value) is not int:
+        raise ValueError(f"{name} must be an integer")
+    return value
+
+
+def _metadata_number(value, name: str) -> float:
+    """Read a finite JSON number without accepting bools or numeric strings."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be finite")
+    return number
+
+
 class _SupplyCheckedADC:
     """Add a voltage-range check to the ADC channel used to sense the divider supply.
     
@@ -100,20 +117,25 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         return False
 
     settings = (
-        ("bus", "bus", int),
-        ("address", "i2c_address", int),
-        ("channel", "vane_channel", int),
-        ("supply_channel", "supply_sensing_channel", lambda value: value),
-        ("full_scale", "full_scale", float),
-        ("supply_voltage", "supply_voltage", float),
+        ("bus", "bus", _metadata_integer),
+        ("address", "i2c_address", _metadata_integer),
+        ("channel", "vane_channel", _metadata_integer),
+        ("supply_channel", "supply_sensing_channel", _metadata_integer),
+        ("full_scale", "full_scale", _metadata_number),
+        ("supply_voltage", "supply_voltage", _metadata_number),
     )
     for attribute, key, convert in settings:
-        if key in metadata and not _option_supplied(argv, "--" + attribute.replace("_", "-")):
-            try:
-                setattr(args, attribute, convert(metadata[key]))
-            except (TypeError, ValueError) as error:
-                err.write(f"Can't use table {table_path}: invalid {key}: {error}\n")
-                return False
+        if key not in metadata or _option_supplied(argv, "--" + attribute.replace("_", "-")):
+            continue
+        try:
+            value = metadata[key]
+            if attribute == "supply_channel" and value is None:
+                setattr(args, attribute, None)
+            else:
+                setattr(args, attribute, convert(value, key))
+        except (TypeError, ValueError) as error:
+            err.write(f"Can't use table {table_path}: invalid {key}: {error}\\n")
+            return False
     if args.bus < 0:
         err.write(f"Can't use table {table_path}: bus must be 0 or greater\n")
         return False
@@ -138,7 +160,7 @@ def prepare_read(args: argparse.Namespace, argv: Sequence[str], err) -> bool:
         return False
     if "declination_deg" in metadata and not _option_supplied(argv, "--offset"):
         try:
-            declination = finite_number(metadata["declination_deg"], "declination_deg")
+            declination = _metadata_number(metadata["declination_deg"], "declination_deg")
         except ValueError as error:
             err.write(f"Can't use table {table_path}: invalid declination_deg: {error}\n")
             return False
