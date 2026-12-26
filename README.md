@@ -297,7 +297,7 @@ python -m ruff check misol_vane tests tools
 python tools/make_diagrams.py  # after changing the vane table or diagram code
 ```
 
-CI tests Python 3.11, 3.12 and 3.13 on x86-64. Simulated tests do not establish
+CI tests Python 3.11, 3.12, 3.13 and 3.14 on x86-64. Simulated tests do not establish
 physical heading accuracy. CI also builds and inspects the wheel and source
 distribution, then smoke-tests the installed wheel. The version tests check
 the release references in this README, the installer and the changelog
