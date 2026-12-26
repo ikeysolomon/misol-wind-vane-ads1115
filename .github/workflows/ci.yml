@@ -37,8 +37,19 @@ jobs:
         if: matrix.python-version == '3.13'
         run: pip install mypy smbus2 && python -m mypy
       - name: Mocked installer integration tests
+        if: matrix.python-version == '3.13'
+        run: python -m pytest -q --cov=misol_vane --cov-branch --cov-append tests/test_installer.py
+      - name: Mocked installer integration tests
+        if: matrix.python-version != '3.13'
         run: python -m pytest -q tests/test_installer.py
+      - name: Python tests with coverage report
+        if: matrix.python-version == '3.13'
+        run: >-
+          python -m pytest -q --cov=misol_vane --cov-branch --cov-append
+          --cov-report=term-missing:skip-covered --cov-report=xml
+          --ignore=tests/test_installer.py
       - name: Python tests
+        if: matrix.python-version != '3.13'
         run: python -m pytest -q --ignore=tests/test_installer.py
 
   packaging:
