@@ -44,8 +44,9 @@ def _run(tmp_path, monkeypatch, metadata, argv=()):
         ("bus", -1),
         ("i2c_address", 72.5),
         ("i2c_address", True),
-        ("i2c_address", 0x47),
-        ("i2c_address", 0x4C),
+        ("i2c_address", 0x02),
+        ("i2c_address", 0x78),
+        ("i2c_address", 0x80),
         ("vane_channel", 1.5),
         ("vane_channel", True),
         ("vane_channel", "1"),
@@ -100,4 +101,4 @@ def test_explicit_cli_setting_overrides_invalid_saved_metadata(tmp_path, monkeyp
     ok, args, _ = _run(tmp_path, monkeypatch, {"bus": 1.5}, argv=("--bus=2",))
 
     assert ok
-    assert args.bus == 1
+    assert args.bus == 2
