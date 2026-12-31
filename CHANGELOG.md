@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.12
+
+- Add `read --mount-offset` to apply an additional mounting correction on top
+  of saved magnetic declination; `--offset` retains its existing replacement
+  behaviour.
+- Check the ADS1115 ready bit before enforcing the polling deadline, accepting
+  a conversion that completed while the host was busy.
+- Reject malformed calibration metadata with strict JSON number and integer
+  types, rather than coercing strings or other values.
+- Keep the installer pinned to the matching v0.2.12 release.
+
 ## 0.2.11
 
 - `load_vane()` now accepts `bus`, `full_scale`, `supply_voltage` and `pullup`.
