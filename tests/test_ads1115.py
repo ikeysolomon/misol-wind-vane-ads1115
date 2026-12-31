@@ -143,10 +143,23 @@ def test_times_out_when_conversion_never_finishes():
         adc.read_raw(0)
 
 
-def test_ready_conversion_is_accepted_even_if_the_poll_starts_after_deadline():
-    # A delayed poll can still observe a completed conversion; the ready bit wins.
-    bus = FakeBus(code=100, busy_polls=6)
-    adc = make_adc(bus, timeout=1 / 128 + TIMEOUT_MARGIN)
+def test_ready_conversion_is_accepted_even_if_the_status_read_finishes_after_deadline():
+    # Simulate the host being descheduled while the I2C status read is in progress.
+    clock = {"now": 0.0}
+
+    class DelayedReadyBus(FakeBus):
+        def read_i2c_block_data(self, address, register, length):
+            if register == ads1115.REG_CONFIG:
+                clock["now"] = 1 / 128 + TIMEOUT_MARGIN + 0.001
+            return super().read_i2c_block_data(address, register, length)
+
+    bus = DelayedReadyBus(code=100)
+    adc = ADS1115(
+        bus=bus,
+        sleep=lambda seconds: None,
+        monotonic=lambda: clock["now"],
+        timeout=1 / 128 + TIMEOUT_MARGIN,
+    )
 
     assert adc.read_raw(0) == 100
 
