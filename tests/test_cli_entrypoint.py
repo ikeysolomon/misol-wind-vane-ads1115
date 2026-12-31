@@ -33,6 +33,7 @@ def test_installed_console_script(command, tmp_path):
 
     assert run("--version").stdout.strip() == f"misol-vane {__version__}"
     assert "Vane resistance" in run("table").stdout
+    assert "--mount-offset" in run("read", "--help").stdout
     for subcommand in ("setup", "calibrate"):
         help_text = run(subcommand, "--help").stdout
         assert "--samples" in help_text
