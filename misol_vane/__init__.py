@@ -1,4 +1,7 @@
-"""Configurable Raspberry Pi driver for analogue wind vanes using ADS1115 ADCs."""
+"""Configurable Raspberry Pi driver for analogue wind vanes using ADS1115 ADCs.
+
+The package version is the single source used by packaging and release automation.
+"""
 
 from .ads1115 import ADS1115, ADS1115Error, ADS1115TimeoutError
 from .vane import (
