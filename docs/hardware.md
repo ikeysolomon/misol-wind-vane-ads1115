@@ -18,7 +18,7 @@ For details, see:
 | ADC cannot be opened | I²C is disabled or the user lacks permission | Check `/dev/i2c-1` and I²C group access; enable I²C and reconnect after any group change |
 | ADC reports a full-scale error | Input exceeds the selected ADC range | Use `--full-scale 4.096` or a larger range, confirm 3V3 power and recheck the divider wiring; never exceed the input voltage limit |
 | Supply voltage is incorrect or headings shift | A1 is not sensing the supply or wiring is wrong | Connect A1 signal to A1 `+` and select A1 in setup; otherwise measure the rail and configure `--supply-voltage` |
-| Headings are consistently rotated | Housing is not aligned with the nominal table | Calibrate with the housing fixed in place, or use `--offset` to add a heading correction |
+| Headings are consistently rotated | Housing is not aligned with the nominal table | Calibrate with the housing fixed in place, or use `--mount-offset` to add a correction without replacing saved magnetic declination |
 | Direction jumps between positions | Poor calibration, electrical noise, loose joints or wrong pull-up value | Check the vane pair, resistor and joints; recalibrate with steady airflow and identify noise before adding a filter |
 | Open-circuit fault | Vane wire, RJ11 connection or joint is disconnected | Disconnect power, identify the vane pair and check continuity with a multimeter; repair or reseat the wiring |
 | Short-circuit fault | Vane or wiring is shorted, or A0 is connected to GND | Disconnect power and check for unintended connections between A0 signal and GND |
@@ -562,7 +562,8 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
   `metadata.declination_deg` and `metadata.declination_source` record an
   accepted magnetic declination (east positive; the source is `user` or
   `time zone <name> (World Magnetic Model)`); `read` adds it as the heading
-  offset unless `--offset` is given.
+  offset unless `--offset` is given. `--mount-offset` adds a further correction
+  on top of the saved declination or explicit `--offset` value.
   `metadata.live_verification` is `passed` when setup's optional live check
   passed, or `not_performed` when no live check was run.
   `samples_recorded_by_heading` records the readings taken at each mark,
@@ -678,8 +679,8 @@ force the shaft. The photo illustrates the setup, not a verified compass alignme
   the expected headings.
 - Calibrate with the housing fixed in its installed orientation, using a
   compass to find each heading. The table accounts for that orientation; if
-  the housing is rotated afterwards, recalibrate or correct the measured
-  rotation with `--offset`.
+  the housing is rotated afterwards, recalibrate or add a correction with
+  `--mount-offset` (which preserves the saved magnetic declination).
 - Readings outside the table are reported as faults: `open` above the midpoint
   between the highest ratio and 1 (for example a broken cable or switch), and
   `short` below half the lowest ratio (for example a pinched cable).
