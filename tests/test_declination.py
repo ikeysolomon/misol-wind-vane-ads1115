@@ -257,6 +257,21 @@ def test_an_explicit_offset_replaces_the_saved_declination(tmp_path, monkeypatch
     assert "Applying the saved magnetic declination" not in err
 
 
+def test_mount_offset_stacks_on_saved_declination(tmp_path, monkeypatch):
+    _, output, _, _ = run_setup(tmp_path, monkeypatch, [""])
+    code, reading, _ = read_json(output, "--mount-offset", "5")
+    assert code == 0
+    assert reading["heading_deg"] == pytest.approx(16.1)
+
+
+def test_mount_offset_stacks_on_explicit_offset_without_restoring_declination(tmp_path, monkeypatch):
+    _, output, _, _ = run_setup(tmp_path, monkeypatch, [""])
+    code, reading, err = read_json(output, "--offset", "2", "--mount-offset", "5")
+    assert code == 0
+    assert reading["heading_deg"] == pytest.approx(7.0)
+    assert "Applying the saved magnetic declination" not in err
+
+
 def test_a_table_without_a_declination_is_read_as_before(tmp_path, monkeypatch):
     _, output, _, _ = run_setup(tmp_path, monkeypatch, ["n"])
     code, reading, err = read_json(output)
