@@ -299,7 +299,7 @@ at compass south and turned clockwise as viewed from above (S → SW → W).
 | SE | 14.080 | SW: 16 |
 
 The first seven readings are within 0.7 % of the expected values, supporting
-a 90° mounting offset (`--offset -90`). The last reading matches nominal
+a 90° mounting offset (`--mount-offset -90`). The last reading matches nominal
 WSW (14.12 kΩ), 22.5° clockwise from the expected SW (16 kΩ). No return-to-start
 reading was recorded, so the heading map remains provisional.
 
