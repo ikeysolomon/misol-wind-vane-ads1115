@@ -150,7 +150,9 @@ def build_parser() -> argparse.ArgumentParser:
         "read", parents=[hw, divider], help="print vane readings", allow_abbrev=False
     )
     read.add_argument("--offset", type=_finite_float, default=0.0,
-                      help="degrees added to every heading to correct the mounting")
+                      help="replace the saved declination with this heading correction")
+    read.add_argument("--mount-offset", type=_finite_float, default=0.0,
+                      help="additional degrees added to the saved declination or --offset")
     table_options = read.add_mutually_exclusive_group()
     table_options.add_argument("--table", type=Path, help="calibration JSON from 'misol-vane calibrate'")
     table_options.add_argument("--nominal", action="store_true",
