@@ -278,5 +278,5 @@ def make_vane(args: argparse.Namespace, adc, table: Optional[DirectionTable] = N
         supply_voltage=args.supply_voltage,
         supply_channel=args.supply_channel,
         table=table or DirectionTable.from_resistances(pullup_ohms=pullup_ohms(args)),
-        offset_deg=getattr(args, "offset", 0.0),
+        offset_deg=getattr(args, "offset", 0.0) + getattr(args, "mount_offset", 0.0),
     )
