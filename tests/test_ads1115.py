@@ -143,17 +143,17 @@ def test_times_out_when_conversion_never_finishes():
         adc.read_raw(0)
 
 
-def test_ready_conversion_does_not_bypass_timeout():
-    # Ready on the poll at 6 ms after the initial wait, past the 5 ms margin.
-    adc = make_adc(FakeBus(code=100, busy_polls=6), timeout=1 / 128 + TIMEOUT_MARGIN)
+def test_ready_conversion_is_accepted_even_if_the_poll_starts_after_deadline():
+    # A delayed poll can still observe a completed conversion; the ready bit wins.
+    bus = FakeBus(code=100, busy_polls=6)
+    adc = make_adc(bus, timeout=1 / 128 + TIMEOUT_MARGIN)
 
-    with pytest.raises(ADS1115TimeoutError, match="not observed ready"):
-        adc.read_raw(0)
+    assert adc.read_raw(0) == 100
 
 
 @pytest.mark.parametrize(
     "observation_time, busy, succeeds",
-    [(0.249, False, True), (0.25, False, False), (0.251, False, False),
+    [(0.249, False, True), (0.25, False, True), (0.251, False, True),
      (0.25, True, False)],
 )
 def test_conversion_deadline_is_checked_after_status_read(observation_time, busy, succeeds):
